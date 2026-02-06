@@ -1,0 +1,19 @@
+# Clarion build output
+*.exe
+*.dll
+*.lib
+*.obj
+*.map
+*.res
+*.pdb
+*.exp
+*.log
+*.bak
+obj/
+map/
+bin/
+Debug/
+Release/
+*.~*
+~*
+*.tmp

@@ -1,0 +1,6 @@
+*.clw text eol=crlf
+*.inc text eol=crlf
+*.txt text eol=crlf
+*.cwproj text eol=crlf
+*.sln text eol=crlf
+*.md text eol=lf
