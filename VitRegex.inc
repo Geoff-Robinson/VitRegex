@@ -17,8 +17,8 @@
 ! The above copyright notice and this permission notice shall be included in
 ! all copies or substantial portions of the Software.
 !
-! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY of ANY KIND, EXPRESS OR
-! IMPLIED, INCLUDING BUT not LIMITED to THE WARRANTIES of MERCHANTABILITY,
+! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+! IMPLIED, INCLUDING BUT not LIMITED to THE WARRANTIES OF MERCHANTABILITY,
 ! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
 ! THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 ! LIABILITY, WHETHER IN AN ACTION of CONTRACT, TORT OR OTHERWISE, ARISING
@@ -26,18 +26,14 @@
 ! IN THE SOFTWARE.
 !
 !===============================================================================
-! requires Capesoft's stringTheory
+! requires Capesoft's StringTheory
 !===============================================================================
+! version 2026-03-05 version 1 - first public release
 ! version 2026-02-06 initial beta 1
-!   warning: BETA - a) things including interfaces and methods may/will change
-!                   b) more testing required
-!                   c) please notify the author of any bugs found along with
-!                      a test case demonstrating the bug.
-!                   d) I have found regex101.com to be good for checking results
 !
 !===============================================================================
 !
-! QUEUE INDEXING CONVENTIONS
+! queue INDEXING CONVENTIONS
 ! --------------------------
 ! matchGroups Queue:
 !   Position [1] = Group 0 (the full/complete match)
@@ -65,17 +61,23 @@
 ! Stores the tokenized/compiled representation of the regex pattern.
 ! Each token represents one element of the regex (literal, quantifier, group, etc.)
 !-------------------------------------------------------------------------------
-patternQType     QUEUE,TYPE
-tokenType         string(1)        ! Single character token type identifier (see TOKEN TYPES below)
-value             &StringTheory    ! The actual value/content of this token
-quantMin          long             ! Minimum repetitions for quantifiers (default 1)
-quantMax          long             ! Maximum repetitions for quantifiers (-1 = infinite, default 1)
-isNegated         BOOL             ! true if this is a negated character class [^...]
-isLazy            BOOL             ! true if quantifier is lazy (*?, +?, ??, {n,m}?)
-groupID           long             ! Capturing group ID (0 = non-capturing, >0 = capturing group number)
-caseInsensitive   BOOL             ! true if (?i) mode active when this token compiled
-isAtomic          BOOL             ! true if possessive quantifier (*+, ++, ?+, {n,m}+) or atomic group (?>)
-                end
+patternQType       queue,type
+tokenType           string(1)        ! Single character token type identifier (see TOKEN TYPES below)
+value               &StringTheory    ! The actual value/content of this token
+quantMin            long             ! Minimum repetitions for quantifiers (default 1)
+quantMax            long             ! Maximum repetitions for quantifiers (-1 = infinite, default 1)
+isLazy              bool             ! true if quantifier is lazy (*?, +?, ??, {{n,m}?)
+groupID             long             ! Capturing group ID (0 = non-capturing, >0 = capturing group number)
+noCase              bool             ! true if (?i) mode active when this token compiled
+isAtomic            bool             ! true if possessive quantifier (*+, ++, ?+, {{n,m}+) or atomic group (?>)
+linkIndex           long             ! Index of matching bracket or end of alternation
+bitmap              string(32)       ! bitmap for character classes - has 256 bits
+nextAltIndex        long
+minLen              long
+maxLen              long
+tokenDotAll         bool             ! true if (?s) dotall mode active when this token compiled
+tokenMultiLine      bool             ! true if (?m) multiline mode active when this token compiled
+                   end
 
 !-------------------------------------------------------------------------------
 ! TOKEN TYPES (tokenType field values):
@@ -92,13 +94,14 @@ isAtomic          BOOL             ! true if possessive quantifier (*+, ++, ?+, 
 ! 'Z' = Non-whitespace (\S) - matches anything except whitespace
 ! 'C' = Character class ([...]) - value contains the class definition
 ! 'G' = Group delimiter - value is '(' or ')'
-! 'Q' = Assertion (lookahead/lookbehind) - value indicates type ('=', '!', '<=', '<!')
-! 'R' = Backreference (\1-\9 or \k<name>) - value is the group number to reference
+! 'Q' = Assertion (lookahead/lookbehind) - value indicates type ('=', '!', '<<=', '<<!')
+! 'R' = Backreference (\1-\9 or \k<<name>) - value is the group number to reference
 ! 'N' = Start anchor (^)
 ! 'E' = End anchor ($)
 ! 'B' = Word boundary (\b)
 ! 'V' = Non-word boundary (\B)
 ! 'O' = Alternation operator (|)
+! 'K' = \K reset match start - zero-width, resets where the match is reported to start
 !-------------------------------------------------------------------------------
 
 !-------------------------------------------------------------------------------
@@ -108,7 +111,7 @@ isAtomic          BOOL             ! true if possessive quantifier (*+, ++, ?+, 
 ! Position [1] is always Group 0 (full match).
 ! Position [2] is Group 1, etc.
 !-------------------------------------------------------------------------------
-matchGroupQType QUEUE,TYPE
+matchGroupQType queue,type
 startPos          long             ! Starting position in text (1-based, 0 = not matched)
 endPos            long             ! Ending position in text (inclusive)
 groupID           long             ! The group ID this entry represents (0 = full match)
@@ -121,27 +124,28 @@ groupID           long             ! The group ID this entry represents (0 = ful
 ! Pushed when entering a group, popped when exiting successfully.
 ! Restored on backtrack failures.
 !-------------------------------------------------------------------------------
-groupStackQType  QUEUE,TYPE
+groupStackQType  queue,type
 groupID           long             ! Which group this stack entry belongs to
 startTextPos      long             ! Text position where this group started matching
 startPatternPos   long             ! Pattern position of the opening '('
                  end
 
 !-------------------------------------------------------------------------------
-! stPoolQType - stringTheory Object Pool
+! stPoolQType - StringTheory Object Pool
 !-------------------------------------------------------------------------------
-! Memory optimization: reuses stringTheory objects instead of constantly
+! Memory optimisation: reuses StringTheory objects instead of constantly
 ! allocating/deallocating them during pattern compilation.
 !-------------------------------------------------------------------------------
-stPoolQType      QUEUE,TYPE
-st                &StringTheory    ! Pooled stringTheory object
+stPoolQType      queue,type
+st                &StringTheory    ! Pooled StringTheory object
                  end
 
-
+!===============================================================================
 !===============================================================================
 ! VitRegex CLASS - Main Regular Expression Engine
 !===============================================================================
-VitRegex         CLASS,TYPE,MODULE('VitRegex.clw'),LINK('VitRegex.clw',stringTheoryLinkMode),DLL(stringTheoryDLLMode)
+!===============================================================================
+vitRegex         CLASS,TYPE,MODULE('VitRegex.clw'),LINK('VitRegex.clw',StringTheoryLinkMode),DLL(StringTheoryDLLMode)
 
 !-------------------------------------------------------------------------------
 ! Class Data Members
@@ -149,55 +153,158 @@ VitRegex         CLASS,TYPE,MODULE('VitRegex.clw'),LINK('VitRegex.clw',stringThe
 patterns           &patternQType     ! Compiled pattern tokens
 matchGroups        &matchGroupQType  ! Captured group results (matchGroups[1]=Group 0, [2]=Group 1, etc.)
 groupStack         &groupStackQType  ! Stack for handling recursive group backtracking
-stPool             &stPoolQType      ! Object pool for stringTheory instances
+stPool             &stPoolQType      ! Object pool for StringTheory instances
 compiledPattern    &StringTheory     ! The original regex pattern that was compiled
 lastError          &StringTheory     ! Last error message from compilation or matching
-stTmp              &StringTheory     ! Temporary stringTheory for internal use
-GroupNames         &StringTheory     ! Named groups storage (uses lines queue: [1]=name for Group 1, [2]=Group 2, etc.)
+stTmp              &StringTheory     ! Temporary StringTheory for internal use
+groupNames         &StringTheory     ! Named groups storage (uses lines queue: [1]=name for Group 1, [2]=Group 2, etc.)
+passedText         &StringTheory     ! Copy of haystack text passed to findPos by string value
 matchedText        &string           ! Reference to the text that was matched (for backreferences)
 compilerRetCode    bool              ! Last compilation result (true = success)
 groupCounter       long              ! Counter for assigning group IDs during compilation
-caseInsensitive    bool              ! Global case-insensitive mode flag (set by (?i))
+noCase             bool              ! Global case-insensitive mode flag (set by (?i))
 multiLine          bool              ! Multiline mode flag (set by (?m)) - ^ and $ match line boundaries
 dotAll             bool              ! DotAll mode flag (set by (?s)) - . matches newlines
 extendedMode       bool              ! Extended mode flag (set by (?x)) - ignore whitespace and allow comments
+isPureLiteral      bool              ! Pattern is just a simple literal string
+kAnchorPos         long              ! position set by \K (0 = not used)
+maxRecursionDepth  long(4096)        ! limit recursion depth to protect against pathological or untrusted regex patterns with catastrophic backtracking etc
+                                     !   note: you can alter the depth in code if you think a higher or lower limit is required
+recursionExceeded  bool              ! this flag is set to true when the depth has been exceeded - the searching stops and returns failed to match
+!-------------------------------------------------------------------------------
+! Optimisation Properties
+!-------------------------------------------------------------------------------
+literalPrefix       &StringTheory     ! The literal string to search for at START of pattern
+literalPrefixNoCase bool              ! Is prefix case-insensitive?
+literalSuffix       &StringTheory     ! Literal string at end of pattern
+literalSuffixNoCase bool              ! Is suffix case-insensitive?
+requiredToken       &StringTheory     ! A literal string that MUST exist somewhere in the pattern
+requiredTokenNoCase bool,dim(20)      ! Is required token N case-insensitive? (Array of 20)
+minMatchLength      long              ! Minimum possible match length (characters)
+firstCharSet        string(32)        ! Bitmap of characters that can start a match (256 bits)
+hasFirstCharSet     bool              ! True if firstCharSet was successfully calculated
 
 !-------------------------------------------------------------------------------
 ! Lifecycle Methods
 !-------------------------------------------------------------------------------
-Construct              Procedure()                              ! Constructor - initializes all queues and objects
-Destruct               Procedure()                              ! Destructor - cleans up all allocated memory
-Start                  Procedure()                              ! Resets all state for a new pattern compilation
+construct             Procedure()                               ! Constructor - initializes all queues and objects
+destruct              Procedure()                               ! Destructor - cleans up all allocated memory
+start                 Procedure()                               ! Resets all state for a new pattern compilation
 
 !-------------------------------------------------------------------------------
 ! Compilation Methods
 !-------------------------------------------------------------------------------
-CompileRegex           Procedure(*string pattern), BOOL         ! Compiles a regex pattern into internal token format
-CompileRegex           Procedure(string pattern), BOOL          ! Overload for value parameter
-CompileRegex           Procedure(StringTheory pattern), BOOL    ! Overload for stringTheory parameter
+compileRegex          Procedure(*string pattern), bool, proc      ! Compiles a regex pattern into internal token format
+compileRegex          Procedure(string pattern),  bool, proc      ! Overload for value parameter
+compileRegex          Procedure(StringTheory pattern), bool, proc ! Overload for StringTheory parameter
 
 !-------------------------------------------------------------------------------
 ! Internal Compilation Support
 !-------------------------------------------------------------------------------
-FreePatterns           Procedure()                              ! Releases all pattern tokens and returns stringTheory objects to pool
-InitialiseMatchGroups  Procedure()                              ! Resets match group positions (keeps groupID intact)
+freePatterns          Procedure()                               ! Releases all pattern tokens and returns StringTheory objects to pool
+linkPatterns          Procedure()                               ! Post-compile: Pre-calculates jumps for brackets and alternation
+analyseLiteralPrefix  Procedure()                               ! Analyses pattern for literal prefix optimisation
+analyseLiteralSuffix  Procedure()                               ! Analyses pattern for literal suffix
+analyseRequiredToken  Procedure()                               ! Analyses pattern for any required literal anywhere
+analyseMinLength      Procedure()                               ! Calculates minimum match length
+analyseFirstCharSet   Procedure()                               ! Calculates first character set bitmap
+scanForAlternation    Procedure(long pStartPos), bool           ! scan pattern for top-level alternations - returns true/false
+initialiseMatchGroups Procedure()                               ! Resets match group positions (keeps groupID intact)
+analyseSubPatternLengths Procedure(long pStart, long pEnd, *long pMin, *long pMax)
 
 !-------------------------------------------------------------------------------
 ! Matching Methods
 !-------------------------------------------------------------------------------
-! All Match methods return the 1-based position where the match was found (0 = no match)
+! All findPos methods return the 1-based position where the match was found (0 = no match)
 !-------------------------------------------------------------------------------
-Match                  Procedure(StringTheory pSt, string pRegex, long pStart=1), long           ! Compile pattern and match
-Match                  Procedure(stringTheory pSt, *string pRegex, long pStart=1), long          ! Overload
-Match                  Procedure(stringTheory pSt, stringTheory pRegex, long pStart=1), long     ! Overload
-Match                  Procedure(StringTheory pSt, long pStart=1), long                          ! Match using pre-compiled pattern
-Match                  Procedure(*string pText, long pStart=1), long                             ! Match string using pre-compiled pattern
+findPos               Procedure(StringTheory pSt, string pRegex,  long pStart), long, proc        ! Compile pattern and match
+findPos               Procedure(StringTheory pSt, *string pRegex, long pStart), long, proc        ! Overload
+findPos               Procedure(StringTheory pSt, StringTheory pRegex, long pStart=1), long, proc ! Overload
+findPos               Procedure(StringTheory pSt, long pStart=1), long, proc                      ! Match using pre-compiled pattern
+findPos               Procedure(string pText,  long pStart=1), long, proc                         ! Match string using pre-compiled pattern
+findPos               Procedure(string pText, string pRegex, long pStart), long, proc
+! the following one does the actual work
+findPos               Procedure(*string pText, long pStart=1), long, proc                         ! Match string using pre-compiled pattern
 
 !-------------------------------------------------------------------------------
-! Core Matching Engine (RECURSIVE)
+! Match Methods
 !-------------------------------------------------------------------------------
-! This is the heart of the regex engine. It uses recursive backtracking to
-! try all possible match paths until it finds a match or exhausts all options.
+! The following methods return the matched text or '' if no match
+!-------------------------------------------------------------------------------
+match        Procedure(StringTheory pSt, string pRegex, long pStart),string
+match        Procedure(StringTheory pSt, *string pRegex, long pStart),string
+match        Procedure(StringTheory pSt, StringTheory pRegex, long pStart),string
+match        Procedure(StringTheory pSt, long pStart=1),string
+match        Procedure(string  pText, long pStart=1),string
+match        Procedure(string  pText, string pRegex, long pStart=1),string
+! the following one does the actual work
+match        Procedure(*string pText, long pStart=1),string
+
+!-------------------------------------------------------------------------------
+! MatchPosition Methods
+!-------------------------------------------------------------------------------
+! The following methods return the start and end positions of the match.
+! RETURNS the matched text and sets position parameters.
+! pStart is both IN (search start) and OUT (match start position).
+! pEnd is OUT only (match end position).
+! Sets pStart=0 and pEnd=0 if no match found.
+!-------------------------------------------------------------------------------
+matchPositions        Procedure(StringTheory pSt, string pRegex, *long pStart, *long pEnd),string
+matchPositions        Procedure(StringTheory pSt, *string pRegex, *long pStart, *long pEnd),string
+matchPositions        Procedure(StringTheory pSt, StringTheory pRegex, *long pStart, *long pEnd),string
+matchPositions        Procedure(StringTheory pSt, *long pStart, *long pEnd),string
+matchPositions        Procedure(string  pText, *long pStart, *long pEnd),string
+! the following one does the actual work
+matchPositions        Procedure(*string pText, *long pStart, *long pEnd),string
+
+!-------------------------------------------------------------------------------
+! MatchAll Methods
+!-------------------------------------------------------------------------------
+! Finds ALL occurrences of the pattern in the text.
+! Results are stored in pText's lines queue.
+! Returns the number of matches found.
+!
+! pPositions mode:
+!   false (default) = stores matched text strings
+!   true = stores position pairs (startPos, endPos)
+!
+! pGroup:
+!   can pass digits
+!     0 = return full matches (Group 0)
+!     N = return only Group N captures
+!   or a group Name
+!     if passing a group name it will be converted internally to a group number
+!-------------------------------------------------------------------------------
+!-------------------------------------------------------------------------------
+! matchAll versions using precompiled regex:
+matchAll              Procedure(StringTheory pText),long,proc
+matchAll              Procedure(StringTheory pText, long pStart),long,proc
+matchAll              Procedure(StringTheory pText, long pStart=1, bool pPositions),long,proc
+
+! matchAll versions specifying the regex - these will compile the regex (if necessary) first
+matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex),long,proc
+matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart),long,proc
+matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart=1, bool pPositions),long,proc
+matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart=1, bool pPositions=false, string pGroup),long,proc
+
+matchAllRegex         Procedure(StringTheory pText, string pRegex),long,proc
+matchAllRegex         Procedure(StringTheory pText, string pRegex, long pStart),long,proc
+matchAllRegex         Procedure(StringTheory pText, string pRegex, long pStart=1, bool pPositions),long,proc
+matchAllRegex         Procedure(StringTheory pText, string pRegex, long pStart=1, bool pPositions=false, string pGroup),long,proc
+
+matchAllRegex         Procedure(StringTheory pText, *string pRegex),long,proc
+matchAllRegex         Procedure(StringTheory pText, *string pRegex, long pStart),long,proc
+matchAllRegex         Procedure(StringTheory pText, *string pRegex, long pStart=1, bool pPositions),long,proc
+matchAllRegex         Procedure(StringTheory pText, *string pRegex, long pStart=1, bool pPositions=false, string pGroup),long,proc
+
+! the following one does the actual work:
+matchAll              Procedure(StringTheory pText, long pStart=1, bool pPositions=false, string pGroup),long,proc
+
+!-------------------------------------------------------------------------------
+! TryMatch - Core Matching Engine (RECURSIVE)
+!-------------------------------------------------------------------------------
+! tryMatch is the beating heart of the regex engine. It uses recursive backtracking
+! to try all possible match paths until it finds a match or exhausts all options.
 !
 ! ALGORITHM OVERVIEW:
 ! 1. Check if we've reached the end of pattern (success case)
@@ -209,44 +316,50 @@ Match                  Procedure(*string pText, long pStart=1), long            
 !    - Alternation
 ! 4. Handle quantifiers (greedy, lazy, possessive)
 ! 5. Handle simple matches (literals, character classes, anchors)
-! 6. On failure, try next alternation branch if available
+! 6. On failure, try next alternation branch (if available)
 !-------------------------------------------------------------------------------
-TryMatch               Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0), BOOL
+tryMatch              Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0), bool
 
 !-------------------------------------------------------------------------------
-! MatchAll Methods
+! Split Methods
 !-------------------------------------------------------------------------------
-! Finds ALL occurrences of the pattern in the text.
+! Splits text on regex pattern matches, returning the text BETWEEN matches.
 ! Results are stored in pText's lines queue.
-! Returns the number of matches found.
+! Returns the number of parts found.
 !
-! pPositions mode:
-!   false = stores matched text strings
-!   true = stores position pairs (startPos, endPos)
+! EXAMPLE:
+!   text.setValue('apple,banana,cherry')
+!   regex.split(text, ',')
+!   ! Result: text.lines contains ['apple', 'banana', 'cherry']
+!   !         mind you, for a simple split like that you could just use the standard st.split
+!   !         so save VitRegex.split for more complex boundaries
 !
-! pGroupNumber:
-!   0 = return full matches (Group 0)
-!   N = return only Group N captures
+!   text.setValue('one123two456three')
+!   regex.split(text, '\d+')
+!   ! Result: text.lines contains ['one', 'two', 'three']
+!
 !-------------------------------------------------------------------------------
-MatchAll               Procedure(StringTheory pText, *string pGroupName, bool pPositions=false), long
-MatchAll               Procedure(StringTheory pText, string pGroupName, bool pPositions=false), long
-MatchAll               Procedure(StringTheory pText, long pStart=1, bool pPositions=false, long pGroupNumber=0),long
+split                 Procedure(StringTheory pText, string pRegex, long pStart), long, proc
+split                 Procedure(StringTheory pText, *string pRegex, long pStart), long, proc
+split                 Procedure(StringTheory pText, StringTheory pRegex, long pStart=1), long, proc
+! the following one does the actual work
+split                 Procedure(StringTheory pText, long pStart=1), long, proc  ! uses precompiled regex
 
 !-------------------------------------------------------------------------------
 ! Group Access Methods
 !-------------------------------------------------------------------------------
 ! REMEMBER THE INDEXING:
 !   GetGroup(0) returns the full match (stored in matchGroups[1])
-!   GetGroup(1) returns first group (stored in matchGroups[2])
-!   GetGroup(N) returns Nth group (stored in matchGroups[N+1])
+!   GetGroup(1) returns first group    (stored in matchGroups[2])
+!   GetGroup(N) returns Nth group      (stored in matchGroups[N+1])
 !-------------------------------------------------------------------------------
-GetGroupIndex          Procedure(string pName), long            ! Returns group number for a named group (0 if not found)
-GetGroupIndex          Procedure(*string pName), long           ! Overload
-GetGroup               Procedure(long pIndex),string            ! Returns captured text for group N (0-based index)
+getGroupIndex         Procedure(string pName), long              ! Returns group number for a named group (0 if not found)
+getGroupIndex         Procedure(*string pName), long             ! Overload
+getGroup              Procedure(long pIndex),string              ! Returns captured text for group N (0-based index)
 
-GetNamedGroup          Procedure(*string pName), string         ! Returns captured text for named group
-GetNamedGroup          Procedure(string pName), string          ! Overload
-GetNamedGroup          Procedure(StringTheory pName), string    ! Overload
+getNamedGroup         Procedure(*string pName), string           ! Returns captured text for named group
+getNamedGroup         Procedure(string pName), string            ! Overload
+getNamedGroup         Procedure(StringTheory pName), string      ! Overload
 
 !-------------------------------------------------------------------------------
 ! Replace Methods
@@ -254,51 +367,55 @@ GetNamedGroup          Procedure(StringTheory pName), string    ! Overload
 ! Replaces all matches in pText with pReplacement string.
 ! Replacement can include:
 !   $0 or $& = full match
-!   $1-$9 = captured groups
+!   $1-$9 or higher = captured groups
 !   ${name} = named groups
 ! Returns the number of replacements made.
 !-------------------------------------------------------------------------------
-Replace                Procedure(StringTheory pText, string pRegex, string pReplacement,long pStart=1), long
-GetSubstitution        Procedure(*string pTemplate),string      ! Internal: processes replacement template with group substitutions
+replace               Procedure(StringTheory pText, string pRegex,  string pReplacement, long pStart), long, proc
+replace               Procedure(StringTheory pText, *string pRegex, string pReplacement, long pStart), long, proc
+replace               Procedure(StringTheory pText, StringTheory pRegex, string pReplacement, long pStart=1), long, proc
+! the following one does the actual work
+replace               Procedure(StringTheory pText, string pReplacement, long pStart=1), long, proc  ! uses precompiled regex
+
+getSubstitution       Procedure(*string pTemplate),string        ! Internal: processes replacement template with group substitutions
 
 !-------------------------------------------------------------------------------
 ! Character Classification Methods
 !-------------------------------------------------------------------------------
 ! These implement the character class checks for escape sequences
 !-------------------------------------------------------------------------------
-isDigit                Procedure(String pChar),BOOL             ! \d - matches [0-9]
-isWordChar             Procedure(String pChar),BOOL             ! \w - matches [a-zA-Z0-9_]
-isWhiteSpace           Procedure(String pChar),BOOL             ! \s - matches space, tab, CR, LF
-isHorizontalWhitespace Procedure(String pChar),BOOL             ! \h - matches space, tab, non-breaking space
-isVerticalWhitespace   Procedure(String pChar),BOOL             ! \v - matches LF, VT, FF, CR
+!isDigit                 Procedure(string pChar),bool             ! \d - matches [0-9]
+isWordChar              Procedure(string pChar),bool              ! \w - matches [a-zA-Z0-9_]
+!isWhiteSpace            Procedure(string pChar),bool             ! \s - matches space, tab, CR, LF
+!isHorizontalWhitespace  Procedure(string pChar),bool             ! \h - matches space, tab, non-breaking space
+isVerticalWhitespace    Procedure(string pChar),bool              ! \v - matches LF, VT, FF, CR
 
 !-------------------------------------------------------------------------------
 ! Pattern Matching Support
 !-------------------------------------------------------------------------------
-CheckChar              Procedure(string pChar, string pTokenType, long patternPos),BOOL  ! Tests if character matches token
+checkChar             Procedure(string pChar, string pTokenType, *StringTheory pTokenValue, bool pNoCase, bool pDotAll),BOOL
+checkLineBreak        Procedure(*string pText, long pPos, long pLen),long ! returns 0 or 1 (cr or lf) or 2 (crlf)
 
 !-------------------------------------------------------------------------------
 ! Pattern Navigation Helpers
 !-------------------------------------------------------------------------------
 ! These methods navigate through the compiled pattern structure
 !-------------------------------------------------------------------------------
-GetNextAlt             Procedure(long pStart, long pEnd), long  ! Finds next alternation (|) at same nesting level
-GetMatchingBracket     Procedure(long pStart), long             ! Finds closing ) for an opening ( (or vice versa)
-GetEndOfAltLevel       Procedure(long pStart, long pEnd), long  ! Finds end of current alternation level
+getNextAlt            Procedure(long pStart, long pEnd), long   ! Finds next alternation (|) at same nesting level
 
 !-------------------------------------------------------------------------------
 ! Debugging and Utility
 !-------------------------------------------------------------------------------
-DebugInfo              Procedure(stringTheory pSt, bool pTrace=true, bool pLog=true, <string pFileName>)  ! Dumps pattern info
+debugInfo             Procedure(StringTheory pSt, bool pTrace=true, bool pLog=true, <string pFileName>)  ! Dumps pattern info
 
-Pad                    Procedure(stringTheory pText, long pLen),string   ! Pads text to specified length
-Pad                    Procedure(string pText, long pLen),string         ! Overload
-Pad                    Procedure(*string pText, long pLen),string        ! Overload
-timeStamp              Procedure(),string                                ! Returns formatted timestamp string
+pad                   Procedure(StringTheory pText, long pLen),string   ! Pads text to specified length
+pad                   Procedure(string pText, long pLen),string         ! Overload
+pad                   Procedure(*string pText, long pLen),string        ! Overload
+timeStamp             Procedure(),string                                ! Returns formatted timestamp string
 
 !-------------------------------------------------------------------------------
 ! Object Pool Management
 !-------------------------------------------------------------------------------
-getStFromPool          Procedure(),*stringTheory               ! Gets a stringTheory object from pool (or creates new)
-addStToPool            Procedure(stringTheory pSt)             ! Returns a stringTheory object to the pool
+getStFromPool         Procedure(),*StringTheory                ! Gets a StringTheory object from pool (or creates new)
+returnStToPool        Procedure(StringTheory pSt)              ! Returns a StringTheory object to the pool
  end
