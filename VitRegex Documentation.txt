@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.0
-                              5th March 2026
+                                Version 1.01
+                              10th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -363,12 +363,12 @@ THREAD SAFETY NOTE
 
   Each VitRegex instance is fully self-contained. Both VitRegex and
   StringTheory make use of queues and strings which are not intrinsically
-  thread safe so it is definitely not recommended to share a single 
-  instance across threads - at least without doing some external 
+  thread safe so it is definitely not recommended to share a single
+  instance across threads - at least without doing some external
   synchronisation (and even that is not recommended as a queue pointer
   could be moved on a different thread)  In other words do *not* define
   a global VitRegex (or StringTheory) object, but declare the objects
-  locally within the procedure being called on a given thread.  
+  locally within the procedure being called on a given thread.
 
 -------------------------------------------------------------------------------
 2.2 Basic Matching
@@ -1201,7 +1201,7 @@ matchPositions() -> string
     The matched text, or an empty string if no match.
 
   NOTE
-    pStart and pEnd *must* be long variables as they are passed by 
+    pStart and pEnd *must* be long variables as they are passed by
     reference/address and not by value.
 
   ITERATION PATTERN
@@ -2352,22 +2352,22 @@ Date Conversion Example:
   regex.replace(text, pattern, replacement, 1)
   ! Result: 'Date: 12/25/2024'
 
-Jane's date matcher from ClarionHub 
-see: https://clarionhub.com/t/stringtheory-regex-help-finding-date-in-text/8689 
+Jane's date matcher from ClarionHub
+see: https://clarionhub.com/t/stringtheory-regex-help-finding-date-in-text/8689
 
   pattern = '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?' & |
             '|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|'   & |
             'Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
 
   actually this is an interesting example as Jane actually gave two regex patterns:
-  
+
   '\d{{1,2}\/\d{{1,2}\/\d{{2,4}'
 
   '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
 
 
 we can combine the two into one regex using the alternation operator (|). It is best practice
-to wrap each of the original expressions inside a non-capturing group (?: ... ). This 
+to wrap each of the original expressions inside a non-capturing group (?: ... ). This
 prevents the | operator from accidentally evaluating parts of your original regexes out
 of order and keeps everything neatly contained as two distinct options...
 
@@ -2382,7 +2382,7 @@ and then do a test to find all matches:
   st.setValue('and neither 1/3/2026 extracts the date submitted as either Sep 10, 2025 or October 16th, 2025 or 09/10/2025.')
 
   matches = regex.matchAll(st) ! uses pre-compiled regex pattern
-  st.join('" , "')             ! combine the matched dates from the lines queue into the main string 
+  st.join('" , "')             ! combine the matched dates from the lines queue into the main string
   st.enclose('"','"')          ! quotes at start and end
   if matches = 4 and st.getValue() = '"1/3/2026" , "Sep 10, 2025" , "October 16th, 2025" , "09/10/2025"'
     stop('happy days')
@@ -2404,7 +2404,7 @@ Mastercard:
   pattern = '5[1-5]\d{{14}'
   or:      '5[1-5]\d{{2}-?\d{{4}-?\d{{4}-?\d{{4}'
 
-  actually Mastercard expanded their BIN range a few years ago and they now 
+  actually Mastercard expanded their BIN range a few years ago and they now
   also use the 2221-2720 range.
 
   Updated Pattern: '5[1-5]\d{{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d{{2}|7[01]\d|720)\d{{12}'
@@ -3475,7 +3475,16 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
-  Version 1.0 -- 2026-03-05 First public release
+  Version 1.01 -- 2026-03-10 bugfix release
+    VitRegex.clw                            5816 lines
+    VitRegex debug version with tracing.clw 6018 lines
+
+    thanks to MarkS who used GitHub Copilot to analyse the code and
+    found a bug with a stale patterns queue buffer.  Appreciated.
+    Various other minor enhancements and some dead code removed.
+
+
+  Version 1.00 -- 2026-03-05 First public release
 
     VitRegex.clw                            5928 lines
     VitRegex debug version with tracing.clw 6131 lines

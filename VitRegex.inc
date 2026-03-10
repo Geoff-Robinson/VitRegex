@@ -28,7 +28,8 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-05 version 1 - first public release
+! version 2026-03-10 version 1.1 - bugfix release (thanks to MarkS.)
+! version 2026-03-05 version 1.0 - first public release
 ! version 2026-02-06 initial beta 1
 !
 !===============================================================================
@@ -178,8 +179,11 @@ literalPrefix       &StringTheory     ! The literal string to search for at STAR
 literalPrefixNoCase bool              ! Is prefix case-insensitive?
 literalSuffix       &StringTheory     ! Literal string at end of pattern
 literalSuffixNoCase bool              ! Is suffix case-insensitive?
-requiredToken       &StringTheory     ! A literal string that MUST exist somewhere in the pattern
-requiredTokenNoCase bool,dim(20)      ! Is required token N case-insensitive? (Array of 20)
+requiredToken       &StringTheory     ! A literal string that MUST exist somewhere in the pattern.  Note we use the lines queue.
+requiredTokenNoCase bool,dim(10)      ! Is required token N case-insensitive? (Array of 10) Note: collects literal strings that must exist
+                                      !  somewhere in the text for a match to be possible. The engine uses this to do a fast pre-scan
+                                      !  rejection before calling tryMatch. In practice, finding 2?3 required tokens is already a great
+                                      !  optimisation, and finding even 5 would be exceptional. (have reduced to 10 but could go lower)
 minMatchLength      long              ! Minimum possible match length (characters)
 firstCharSet        string(32)        ! Bitmap of characters that can start a match (256 bits)
 hasFirstCharSet     bool              ! True if firstCharSet was successfully calculated
@@ -376,8 +380,6 @@ replace               Procedure(StringTheory pText, *string pRegex, string pRepl
 replace               Procedure(StringTheory pText, StringTheory pRegex, string pReplacement, long pStart=1), long, proc
 ! the following one does the actual work
 replace               Procedure(StringTheory pText, string pReplacement, long pStart=1), long, proc  ! uses precompiled regex
-
-getSubstitution       Procedure(*string pTemplate),string        ! Internal: processes replacement template with group substitutions
 
 !-------------------------------------------------------------------------------
 ! Character Classification Methods

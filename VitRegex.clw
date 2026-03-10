@@ -28,7 +28,8 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-05 version 1 - first public release
+! version 2026-03-10 version 1.1 - bugfix release (thanks to MarkS.)
+! version 2026-03-05 version 1.0 - first public release
 ! version 2026-02-06 initial beta 1
 !
 MEMBER
@@ -435,14 +436,13 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
         case b                       ! inlined code for: if self.isWhiteSpace(c) then cycle.
         of 32 orof 9 orof 13 orof 10 ! <space> orof <tab> orof <carriage return> orof <line feed> ! space tab CR LF
           cycle
-        end
-
-        ! Handle comments: # to end of line
-        if c = '#'
+        of 35 ! #
+          ! Handle comments: # to end of line
           loop while x < len
             x += 1
             ! Stop at CR or LF
-            case val(pRegex[x])
+            c = pRegex[x]
+            case b  ! val(pRegex[x])
             of 13 orof 10
               break
             end
@@ -610,7 +610,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
         end
 
         if y and y > x+1
-          ! Save closing bracket position NOW before bitmap loop mucks with x and y!
+          ! Save closing bracket position NOW - x and y are reused as scratch vars in the bitmap loop below
           closingBracket = y
           ! Create character class token
           tokenType = 'C'
@@ -1614,7 +1614,7 @@ currentNoCase    bool(false)  ! Track case sensitivity for the accumulation
   end
 
   loop x = skipTo + 1 to records(self.patterns)
-    ! Stop if we have collected the maximum allowed tokens
+    ! Stop if we have collected the maximum allowed tokens - we stop currently at 10 tokens (adequate for all practical patterns)
     if tokenCount >= maximum(self.requiredTokenNoCase,1) then break.
 
     ! Skip contents of optional/negative blocks
@@ -1624,7 +1624,7 @@ currentNoCase    bool(false)  ! Track case sensitivity for the accumulation
 
     ! Alternation (|) kills global requirement analysis
     if self.patterns.tokenType = 'O'
-      self.requiredToken.free(true)
+      self.requiredToken.free(true) ! true clears lines queue
       return
     end
 
@@ -3868,6 +3868,7 @@ count      long(0)                                                              
 i          long,auto
 j          long,auto
 c          string(1),auto
+b          byte,over(c)
 grpIdx     long,auto
 nameEnd    long,auto
 litStart   long,auto
@@ -4020,7 +4021,7 @@ sVal       string(4),over(len)
     loop while i <= stTemplate._dataEnd
       c = stTemplate.valuePtr[i]
       i += 1
-      case val(c)
+      case b ! val(c)
       of 76                                                                     ! 'L' ! Literal
         ! Read 4-byte length (long value)
         sval = stTemplate.valuePtr[i : i+3]                                     ! get len
@@ -4087,117 +4088,6 @@ sVal       string(4),over(len)
   return count
 
 !===============================================================================
-! VitRegex.getSubstitution - Process Replacement Template
-!===============================================================================
-! Processes a replacement template and substitutes group references.
-!
-! SUBSTITUTIONS:
-!   $0 or $& = full match (matchGroups[1])
-!   $1-$9+ = captured groups (matchGroups[2] through matchGroups[N+1])
-!   ${{name} = named group
-!   $$ = literal $
-!===============================================================================
-vitRegex.getSubstitution Procedure(*string pTemplate)
-!===============================================================================
-x       long
-j       long,auto
-c       string(1)
-grpIdx  long,auto
-nameend long
-  code
-  self.stTmp.free()
-
-  ! Process each character in the template
-  loop x = 1 to size(pTemplate)
-    c = pTemplate[x]
-
-    if c = '$' and x < size(pTemplate)
-      !-------------------------------------------------------------------------
-      ! CHECK FOR $$ (LITERAL DOLLAR SIGN)
-      !-------------------------------------------------------------------------
-      if pTemplate[x+1] = '$'
-        ! $$ = literal $
-        self.stTmp.append('$')
-        x += 1  ! Skip the second $
-        cycle
-      end
-
-      !-------------------------------------------------------------------------
-      ! Dollar sign - check for substitution
-      !-------------------------------------------------------------------------
-      case val(pTemplate[x+1])
-      !-------------------------------------------------------------------------
-      ! $& = Full match (Group 0)
-      !-------------------------------------------------------------------------
-      of 38                                                     ! '&'
-        get(self.matchGroups, 1)                                ! Group 0 is at position [1]
-        if self.matchGroups.endPos >= self.matchGroups.startPos ! Guard against zero-width matches (end < start) causing string slicing crash
-          self.stTmp.append(self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos])
-        end
-        x += 1
-
-      !-------------------------------------------------------------------------
-      ! $0-$9+ = Captured groups
-      !-------------------------------------------------------------------------
-      of 48 to 57                                               ! '0' to '9'
-        grpIdx = 0
-        j = x + 1
-        loop while j <= size(pTemplate)
-          if val(pTemplate[j]) >= 48 and val(pTemplate[j]) <= 57
-            grpIdx = grpIdx * 10 + (val(pTemplate[j]) - 48)
-            j += 1
-          else
-            break
-          end
-        end
-
-        ! Convert parsed integer to queue index
-        ! Group N is at matchGroups[N+1]
-        grpIdx += 1                                      ! 0 -> 1, 1 -> 2, etc.
-
-        if grpIdx <= records(self.matchGroups)
-          get(self.matchGroups, grpIdx)
-          ! Only substitute if group actually matched
-          if self.matchGroups.startPos > 0 and self.matchGroups.startPos <= self.matchGroups.endPos
-            self.stTmp.append(self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos])
-          end
-        end
-        x = j - 1                                        ! Advance x to the final digit consumed
-
-      !-------------------------------------------------------------------------
-      ! ${{name} = Named group
-      !-------------------------------------------------------------------------
-      of 123 ! '{{' where this is a SINGLE character
-        nameEnd = x+1
-        loop
-          nameend = self.stTmp.findChar('}', nameEnd+1,,pTemplate)
-          if ~nameEnd then self.stTmp.append('$'); break.   ! No closing }
-          if pTemplate[nameEnd - 1] = '\' then cycle.       ! Escaped }
-
-          ! Substitute the named group value
-          self.stTmp.append(self.getNamedGroup(pTemplate[x+2 : nameend-1]))
-          x = nameend
-          break
-        end
-
-      ! Unknown $sequence - output literal$
-      else
-        self.stTmp.append('$')
-      end
-    else
-      ! Regular character - just append
-      self.stTmp.append(c)
-    end
-  end
-
-  ! Return the result
-  if self.stTmp._dataend
-    return self.stTmp.valuePtr[1 : self.stTmp._dataend]
-  else
-    return ''
-  end
-
-!===============================================================================
 ! VitRegex.tryMatch - Core Recursive Matching Engine
 !===============================================================================
 ! This is the heart of the regex engine. Uses recursive backtracking to
@@ -4255,9 +4145,6 @@ checkPos           long,auto
 x                  long,auto
 z                  long,auto
 oldKAnchorPos      long,auto
-tokenDotAll        bool,auto
-tokenMultiLine     bool,auto
-savedDotAll        bool,auto
 assertionType      string(3),auto
 c                  string(1),auto
 b                  byte,over(c)
@@ -4266,7 +4153,6 @@ pos                  long
                    end
 cChar              string(1),auto
 bChar              byte,over(cChar)
-savedPatternValue  &StringTheory
   code
 
   ! Guard against deep recursion - could be either innocent or malicious
@@ -4301,10 +4187,6 @@ savedPatternValue  &StringTheory
   ! Get current pattern token
   get(self.patterns, patternPos)
   c = self.patterns.tokenType
-
-  ! Save per-token mode flags BEFORE any recursive call corrupts self.patterns
-  tokenDotAll    = self.patterns.tokenDotAll
-  tokenMultiLine = self.patterns.tokenMultiLine
 
   !-----------------------------------------------------------------------------
   ! HANDLE SPECIAL TOKEN TYPES
@@ -4780,8 +4662,10 @@ savedPatternValue  &StringTheory
 
     ! Save reference to pattern value BEFORE any recursive calls
     ! Recursive calls modify self.patterns, so we must preserve this
-    savedPatternValue &= self.patterns.value
-    savedDotAll        = self.patterns.tokenDotAll
+!    savedPatternValue &= self.patterns.value
+!    savedDotAll        = self.patterns.tokenDotAll
+!    savedBitmap        = self.patterns.bitmap      !  save for lazy 'C' case
+!    savedNoCase        = self.patterns.noCase      !  save for lazy 'L' case
     !---------------------------------------------------------------------------
     ! LAZY MATCHING: Match as few as possible
     !---------------------------------------------------------------------------
@@ -4794,12 +4678,12 @@ savedPatternValue  &StringTheory
         if matchCount >= qMin
           ! Calculate where the rest pattern should start (like greedy does)
           if c = 'L'
-            z = savedPatternValue._dataEnd
+            z = self.patterns.value._dataEnd
             if z < 1 then z = 1.
             checkPos = textPos + (matchCount * z)
           elsif c = 'R'
             ! Backreference case
-            refIdx = savedPatternValue.getValue() + 1
+            refIdx = self.patterns.value.getValue() + 1
             get(self.matchGroups, refIdx)
             if errorcode() or self.matchGroups.startPos < 1
               refLen = 0
@@ -4822,6 +4706,7 @@ savedPatternValue  &StringTheory
           if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1)
             return true  ! Success with minimal matches
           end
+          get(self.patterns, patternPos) ! restore queue buffer
         end
 
         ! Can't match rest - try matching one more of this token
@@ -4834,33 +4719,33 @@ savedPatternValue  &StringTheory
         case b                                           ! val(c)      note: not bchar/val(cChar) !!
         of 76                                            ! 'L' !literal
           ! Optimised string Check
-          if savedPatternValue._dataEnd = 1              ! single char
-            if self.patterns.noCase                      !  Text needs vrToLower(), Pattern is ALREADY Lower() from Compile
-              if vrToLower(bChar) <> val(savedPatternValue.valuePtr[1]) then break.
+          if self.patterns.value._dataEnd = 1              ! single char
+            if self.patterns.noCase                               !  Text needs vrToLower(), Pattern is ALREADY Lower() from Compile
+              if vrToLower(bChar) <> val(self.patterns.value.valuePtr[1]) then break.
             else
-              if cChar <> savedPatternValue.valuePtr[1]
+              if cChar <> self.patterns.value.valuePtr[1]
                 break
               end
             end
           else
             ! multichar literal
-            z = scanPos + savedPatternValue._dataEnd - 1 ! endPos
+            z = scanPos + self.patterns.value._dataEnd - 1 ! endPos
             if z > len then break.
             if self.patterns.noCase
-              if vrMemiCmp(address(savedPatternValue.valuePtr), address(pText)+scanPos-1,savedPatternValue._dataEnd)
+              if vrMemiCmp(address(self.patterns.value.valuePtr), address(pText)+scanPos-1,self.patterns.value._dataEnd)
                ! note memicmp returns 0 for match so non-zero means buffers differ
                 break
               end
-            elsif vrMemCmp(address(savedPatternValue.valuePtr), address(pText)+scanPos-1,savedPatternValue._dataEnd)
+            elsif vrMemCmp(address(self.patterns.value.valuePtr), address(pText)+scanPos-1,self.patterns.value._dataEnd)
               ! note memcmp returns 0 for match so non-zero means buffers differ
               break
             end
           end
-          scanPos += savedPatternValue._dataEnd
+          scanPos += self.patterns.value._dataEnd
           matchCount += 1
 
         of 65                           ! 'A' - ANY CHARACTER (.)
-          if ~savedDotAll               ! not dotAll so matches everything except newLines (dotAll matches everything)
+          if ~self.patterns.tokenDotAll               ! not dotAll so matches everything except newLines (dotAll matches everything)
            case bChar
             of 10 to 13                 !  \v = LF, VT, FF, CR (we Inline isVerticalWhitespace)
               break
@@ -4952,7 +4837,7 @@ savedPatternValue  &StringTheory
 
         of 67                           ! 'C' - CHARACTER CLASS ([...]) using bitmap lookup constructed at regex compile time
           z = bChar
-          if band(val(self.patterns.bitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+          if band(val(self.patterns.bitMap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
             scanPos += 1
             matchCount += 1
           else
@@ -4960,7 +4845,7 @@ savedPatternValue  &StringTheory
           end
 
         of 82                           ! 'R' - Backreference (LAZY version)
-          refIdx = savedPatternValue.getValue() + 1
+          refIdx = self.patterns.value.getValue() + 1
           if refIdx > records(self.matchGroups)
             break
           end
@@ -4994,7 +4879,7 @@ savedPatternValue  &StringTheory
           matchCount += 1
 
         else  ! Fall back to using checkChar
-          if self.checkChar(pText[scanPos], c, savedPatternValue, self.patterns.noCase, savedDotAll)
+          if self.checkChar(pText[scanPos], c, self.patterns.value, self.patterns.noCase, self.patterns.tokenDotAll)
             scanPos += 1
             matchCount += 1
           else
@@ -5025,31 +4910,31 @@ savedPatternValue  &StringTheory
 
         case b                                           ! tokenType, not character value
         of 76                                            ! 'L' - Literal
-          if savedPatternValue._dataEnd = 1
+          if self.patterns.value._dataEnd = 1
             if self.patterns.noCase
-              if vrToLower(bChar) <> val(savedPatternValue.valuePtr[1]) then break.
+              if vrToLower(bChar) <> val(self.patterns.value.valuePtr[1]) then break.
             else
-              if cChar <> savedPatternValue.valuePtr[1] then break.
+              if cChar <> self.patterns.value.valuePtr[1] then break.
             end
           else
             ! multichar literal
-            z = scanPos + savedPatternValue._dataEnd - 1 ! endPos
+            z = scanPos + self.patterns.value._dataEnd - 1 ! endPos
             if z > len then break.
             if self.patterns.noCase
-              if vrMemiCmp(address(savedPatternValue.valuePtr), address(pText)+scanPos-1,savedPatternValue._dataEnd)
+              if vrMemiCmp(address(self.patterns.value.valuePtr), address(pText)+scanPos-1,self.patterns.value._dataEnd)
                ! note memicmp returns 0 for match so non-zero means buffers differ
                 break
               end
-            elsif vrMemCmp(address(savedPatternValue.valuePtr), address(pText)+scanPos-1,savedPatternValue._dataEnd)
+            elsif vrMemCmp(address(self.patterns.value.valuePtr), address(pText)+scanPos-1,self.patterns.value._dataEnd)
               ! note memcmp returns 0 for match so non-zero means buffers differ
               break
             end
           end
-          scanPos += savedPatternValue._dataEnd
+          scanPos += self.patterns.value._dataEnd
           matchCount += 1
 
         of 65      ! 'A' - Any character
-          if ~savedDotAll
+          if ~self.patterns.tokenDotAll
             case bChar
             of 10 to 13
               break
@@ -5149,7 +5034,7 @@ savedPatternValue  &StringTheory
           end
 
         of 82      ! 'R' - Backreference
-          refIdx = savedPatternValue.getValue() + 1
+          refIdx = self.patterns.value.getValue() + 1
           if refIdx > records(self.matchGroups)
             break  ! Invalid reference
           end
@@ -5195,7 +5080,7 @@ savedPatternValue  &StringTheory
           matchCount += 1
 
         else  ! Fallback for other token types
-          if self.checkChar(pText[scanPos], c, savedPatternValue, self.patterns.noCase, savedDotAll)
+          if self.checkChar(pText[scanPos], c, self.patterns.value, self.patterns.noCase, self.patterns.tokenDotAll)
             scanPos += 1
             matchCount += 1
           else
@@ -5206,14 +5091,16 @@ savedPatternValue  &StringTheory
 
       ! Try each match count from max down to min (backtracking)
       loop while matchCount >= qMin
+        get(self.patterns, patternPos)           !  restore after previous tryMatch
+
         ! Calculate correct check position based on Token Type and Count
         if c = 'L'
-           z = savedPatternValue._dataEnd
+           z = self.patterns.value._dataEnd
            if z < 1 then z = 1.
            checkPos = textPos + (matchCount * z)
         elsif c = 'R'
            ! note: Backreferences consume refLen characters per match, not 1 character!
-           refIdx = savedPatternValue.getValue() + 1
+           refIdx = self.patterns.value.getValue() + 1
            get(self.matchGroups, refIdx)
            if errorcode() or self.matchGroups.startPos < 1
              refLen = 0
@@ -5257,7 +5144,7 @@ savedPatternValue  &StringTheory
   ! 'N' - START of LINE ANCHOR (^)
   !-----------------------------------------------------------------------------
   of 78  ! 'N' (Start of string/line ^)
-    if tokenMultiLine
+    if self.patterns.tokenMultiLine
       ! In multiline mode, ^ matches after any newline, but not between <13> and <10>
       if textPos = 1 or (textPos > 1 and self.isVerticalWhitespace(pText[textPos-1]) and |
          (textPos > len or val(pText[textPos-1]) <> 13 or val(pText[textPos]) <> 10))
@@ -5272,7 +5159,7 @@ savedPatternValue  &StringTheory
   ! 'E' - end of LINE ANCHOR ($)
   !-----------------------------------------------------------------------------
   of 69  ! 'E' (End of string/line $)
-    if tokenMultiLine
+    if self.patterns.tokenMultiLine
       ! $ matches before any newline, but not between <13> and <10>
       if textPos > len or (self.isVerticalWhitespace(pText[textPos]) and |
          (textPos = 1 or val(pText[textPos-1]) <> 13 or val(pText[textPos]) <> 10))
@@ -5383,7 +5270,7 @@ savedPatternValue  &StringTheory
   else
     ! fallback to checkChar character matching for character classes, escape sequences, etc.
     if textPos > 0 and textPos <= len
-      if self.checkChar(pText[textPos], c, self.patterns.value, self.patterns.noCase, tokenDotAll) and |
+      if self.checkChar(pText[textPos], c, self.patterns.value, self.patterns.noCase, self.patterns.tokenDotAll) and |
          self.tryMatch(pText, textPos + 1, patternPos+1, patternEnd, depth+1)
         return true
       end
@@ -5837,6 +5724,7 @@ qMax    string(10)
     self.stTmp.split('<13,10>')
     loop x = 1 to self.stTmp.records()
       get(self.stTmp.lines,x)
+      self.lastError.trace(self.stTmp.lines.line)  ! note: do *not* use stTmp.trace as it will be removed from non-tracing version
     end
   end
 
