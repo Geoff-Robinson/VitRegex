@@ -28,8 +28,9 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-10 version 1.1 - bugfix release (thanks to MarkS.)
-! version 2026-03-05 version 1.0 - first public release
+! version 2026-03-11 version 1.02 - optimisations and fixes
+! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
+! version 2026-03-05 version 1.00 - first public release
 ! version 2026-02-06 initial beta 1
 !
 !===============================================================================
@@ -172,6 +173,7 @@ kAnchorPos         long              ! position set by \K (0 = not used)
 maxRecursionDepth  long(4096)        ! limit recursion depth to protect against pathological or untrusted regex patterns with catastrophic backtracking etc
                                      !   note: you can alter the depth in code if you think a higher or lower limit is required
 recursionExceeded  bool              ! this flag is set to true when the depth has been exceeded - the searching stops and returns failed to match
+matchAttemptStart  long              ! text position where current findPos attempt started
 !-------------------------------------------------------------------------------
 ! Optimisation Properties
 !-------------------------------------------------------------------------------

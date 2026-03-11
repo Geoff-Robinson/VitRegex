@@ -28,7 +28,17 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-10 version 1.1 - bugfix release (thanks to MarkS.)
+! version 2026-03-11 version 1.02
+!  - limit quantifier specs to less than a million (999999 is plenty)
+!  - fix:  []] means "character class containing ]" as the first character
+!          inside [...] should be treated as the literal ], not the closing
+!          bracket. Fixed so now []] matches ] and [^]] matches anything except ]
+!  - analyseMinLength previously bailed out when it hit top-level alternation
+!    considering it "too complex".  This is fixed now to track minimum length
+!    across *all* branches and use the smallest.
+!  - fix: regex ^a(bc+|b[eh])g|.h$ on 'abh' should match bh
+!  - fix: potential "nested groups" catastrophic backtracking problem
+! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
 ! version 2026-03-05 version 1.0 - first public release
 ! version 2026-02-06 initial beta 1
 !
@@ -525,14 +535,42 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
               get(self.patterns, y)
 
               ! First number is the minimum
-              self.patterns.quantMin = tokenValue.getLine(1)
+              ! guard against overflow - say quantifiers must be under a million
+              tokenValue.setValueFromLine(1)
+              if tokenValue._dataEnd > 6  ! more than 999999 so a million or more
+                self.lastError.setValue('[VitRegex.compileRegex] Minimum quantifier is too large (must be under a million): (' & |
+                      tokenValue.getvalue() & ') at position ' & x & ' in: ' & pRegex)
+                self.lastError.trace()
+                self.compilerRetCode = false
+                return false
+              end
+
+              if tokenValue._dataEnd
+                self.patterns.quantMin = tokenValue.valuePtr[1 : tokenValue._dataEnd]
+              else
+                self.patterns.quantMin = 0
+              end
 
               ! Handle the different forms
               case tokenValue.records()
               of 1                                                                  ! {n} - exact count
                 self.patterns.quantMax = self.patterns.quantMin
-              of 2                                                                  ! {n,m} or {n,}
-                self.patterns.quantMax = tokenValue.getLine(2)
+              of 2
+                tokenValue.setValueFromLine(2)
+                if tokenValue._dataEnd > 6  ! more than 999999 so a million or more
+                  self.lastError.setValue('[VitRegex.compileRegex] Maximum quantifier is too large (must be under a million): (' & |
+                        tokenValue.getvalue() & ') at position ' & x & ' in: ' & pRegex)
+                  self.lastError.trace()
+                  self.compilerRetCode = false
+                  return false
+                end
+                                                                 ! {n,m} or {n,}
+                if tokenValue._dataEnd
+                  self.patterns.quantMax = tokenValue.valuePtr[1 : tokenValue._dataEnd]
+                else
+                  self.patterns.quantMax = 0
+                end
+
                 if ~self.patterns.quantMax
                   self.patterns.quantMax = -1                                       ! {n,} means infinite
                 elsif self.patterns.quantMax < self.patterns.quantMin
@@ -599,6 +637,12 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
         loop
           y = self.stTmp.findChar(']', y+1,,pRegex)
           if ~y then break.
+
+          ! ] as the FIRST char inside [ (or first after [^) is a literal, not the closer.
+          ! Standard regex rule: []] matches ] and [^]] matches anything except ]
+          if y = x + 1 then cycle.                               ! ] immediately after [
+          if y = x + 2 and pRegex[x+1] = '^' then cycle.         ! ] immediately after [^
+
           if pRegex[y-1] = '\'
             ! Check if the ] is *really* escaped, allowing for when a \ is escaping itself (e.g., [\\])
             z = 1
@@ -1573,11 +1617,12 @@ x   long,auto
       if self.patterns.linkIndex > x and self.patterns.linkIndex <= pEnd
         x = self.patterns.linkIndex
       end
+    elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
+      return 0    ! we hit unmatched closing bracket ? left current group scope
     end
 
     x += 1
   end
-
   return 0        ! No alternation found
 
 !===============================================================================
@@ -2052,6 +2097,8 @@ groupMinLen    long,auto
 closingPos     long,auto
 altStart       long,auto
 altEnd         long,auto
+topAltMinLen   long(-1)    ! minimum across top-level branches (-1 = not yet set)
+hasTopLevelAlt bool(false) ! set to true when we encounter a top-level alternation
   code
   self.minMatchLength = 0
 
@@ -2210,12 +2257,18 @@ altEnd         long,auto
     end
 
     !---------------------------------------------------------------------------
-    ! TOP-LEVEL ALTERNATION: Stop here (too complex to analyse accurately)
+    ! TOP-LEVEL ALTERNATION: track minimum across all branches
     !---------------------------------------------------------------------------
     if self.patterns.tokenType = 'O'
-      ! Top-level alternation makes analysis complex and my head is already spinning
-      ! so we'll stop here and use what we have so far as a conservative estimate
-      break
+      hasTopLevelAlt = true
+      ! minLen now holds the accumulated length of the branch we just finished.
+      ! Record it as a candidate minimum.
+      if topAltMinLen = -1 or minLen < topAltMinLen
+        topAltMinLen = minLen
+      end
+      minLen = 0   ! reset accumulator for the next branch
+      x += 1
+      cycle
     end
 
     !---------------------------------------------------------------------------
@@ -2238,7 +2291,16 @@ altEnd         long,auto
     end
     x += 1
   end
-  self.minMatchLength = minLen
+
+  if hasTopLevelAlt
+    ! Do the final branch comparison (the last branch never hit an 'O')
+    if topAltMinLen = -1 or minLen < topAltMinLen
+      topAltMinLen = minLen
+    end
+    self.minMatchLength = topAltMinLen
+  else
+    self.minMatchLength = minLen
+  end
 
 ? if self.minMatchLength > 0
 ?   self.stTmp.trace('[VitRegex.analyseMinLength] Minimum match length: ' & |
@@ -2462,11 +2524,9 @@ foundChar      bool,auto
         ! 'A' - . (any character)
         !-----------------------------------------------------------------------
         of 65
-          if self.dotAll
-            clear(tmpBitmap, 1)                   ! Matches all 256 characters
-          else
+          clear(tmpBitmap, 1)                   ! Matches all 256 characters
+          if ~self.dotAll
             ! Matches all except vertical whitespace
-            clear(tmpBitmap, 1)
             loop charVal = 10 to 13               ! Clear LF, VT, FF, CR
               tmpBytes[bshift(charVal, -3) + 1] = |
                 band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
@@ -2995,6 +3055,8 @@ matchStart    long,auto
 
 ? self.stTmp.trace('[VitRegex.findPos] Start: ' & pStart & ' TextLen: ' & size(pText))
 ? self.stTmp.trace('[VitRegex.findPos] pText = [' & pText & ']')
+? self.stTmp.SetValue(pText)
+? self.stTmp.traceHex()
 
   ! Reset all match positions (but keep group structure)
   self.initialiseMatchGroups()
@@ -3127,7 +3189,7 @@ matchStart    long,auto
   !-----------------------------------------------------------------------------
   get(self.patterns, 1)
 
-  if ~errorcode() and self.patterns.tokenType = 'N' and ~self.multiLine
+  if ~errorcode() and self.patterns.tokenType = 'N' and ~self.multiLine and ~self.scanForAlternation(1)
     ! Anchored pattern can *only* match at position 1
     ! note: that ^ always matches at position 1 of the text, *not* at the search
     !       start position.  IOW the pStart parameter tells VitRegex where to
@@ -3138,6 +3200,7 @@ matchStart    long,auto
     !    In normal    mode: ^ only matches at position 1 (absolute)
     !    In multiline mode: ^ matches at position 1 *and* after any \n
     if pStart <> 1 then return 0.
+    self.matchAttemptStart = 1
     if self.TryMatch(pText, 1, 1)
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, 1)
       get(self.matchGroups, 1)
@@ -3191,6 +3254,7 @@ matchStart    long,auto
       ! Try full pattern match at this candidate position
       !-------------------------------------------------------------------------
       self.kAnchorPos = 0                                                     ! Reset \K for each attempt
+      self.matchAttemptStart = x
       if self.TryMatch(pText, x, 1)
         matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
         get(self.matchGroups, 1)
@@ -3285,6 +3349,7 @@ matchStart    long,auto
     end
 
     self.kAnchorPos = 0              ! Reset \K for each attempt
+    self.matchAttemptStart = x
     if self.TryMatch(pText, x, 1)
       ! Match found! Record the starting position
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
@@ -4518,7 +4583,14 @@ bChar              byte,over(cChar)
           return false
         end
 
-        ! For qMin=qMax=1, fall through to alternation check (Strategy 2)
+        ! For qMin=qMax=1: check top-level alternation and return immediately.
+        ! Do *NOT* fall through to Strategy 2 - its greedy phase redundantly
+        ! retries the group content, causing O(2^N) calls with N nested groups.
+        nextAlt = self.getNextAlt(patternPos, patternEnd)
+        if nextAlt and textPos = self.matchAttemptStart
+          return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
+        end
+        return false
       end
 
       !-------------------------------------------------------------------------
@@ -4654,7 +4726,9 @@ bChar              byte,over(cChar)
 
       ! All attempts failed - try alternation
       nextAlt = self.getNextAlt(patternPos, patternEnd)
-      if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1).
+      if nextAlt and textPos = self.matchAttemptStart
+        return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
+      end
       return false
 
     elsif self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'

@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.01
-                              10th March 2026
+                                Version 1.02
+                              11th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -13,13 +13,13 @@ TABLE OF CONTENTS
 1. INTRODUCTION AND FOREWORD
 
 2. QUICK START GUIDE
-   2.1 Installation and Setup
-   2.2 Basic Matching
-   2.3 Extracting Groups
-   2.4 Find and Replace
-   2.5 Find All Matches
-   2.6 Splitting Text
-   2.7 Your First Pattern
+   2.1 Your First Pattern
+   2.2 Installation and Setup
+   2.3 Basic Matching
+   2.4 Extracting Groups
+   2.5 Find and Replace
+   2.6 Find All Matches
+   2.7 Splitting Text
 
 3. PATTERN SYNTAX REFERENCE
    3.1  Literals and Special Characters
@@ -303,10 +303,51 @@ vitessegr AT gmail DOT com
 This section gets you up and running with VitRegex as quickly as possible.
 
 Later sections provide complete reference material. If you are already familiar
-with regular expressions, section 2.2 may be all you need to begin.
+with regular expressions, section 2.3 may be all you need to begin.
 
 -------------------------------------------------------------------------------
-2.1 Installation and Setup
+2.1 Your First Pattern
+-------------------------------------------------------------------------------
+
+If you are new to regular expressions, here is a brief orientation.
+
+A regex pattern describes the shape of text you want to find. Most characters
+in a pattern simply match themselves:
+
+    'hello'                 matches the exact text:  hello
+
+Special characters let you describe flexible shapes:
+
+    '\d+'                   matches one or more digits:  42  999  0
+    '\w+'                   matches one or more word characters:  Hello  foo_bar
+    '\d{{4}-\d{{2}-\d{{2}'  matches a date shape:  2026-02-06
+
+Parentheses group and capture:
+
+    '(\d{{4})-(\d{{2})-(\d{{2})'  captures year, month, day separately
+
+The pipe character | means "or":
+
+    'cat|dog'       matches either:  cat  or  dog
+
+Square brackets match a set of characters:
+
+    '[aeiou]'       matches any single vowel
+    '[0-9]'         matches any single digit (same as \d)
+    '[^aeiou]'      matches any character that is NOT a vowel
+
+A good resource for learning and testing patterns is https://regex101.com
+select the PCRE2 flavour, which is probably the closest to VitRegex.
+
+See section 3 (Pattern Syntax Reference) for the complete syntax guide.
+
+Also there are heaps of online resources - for example this YouTube video gives
+you a good start in seven minutes (OK actually 7'25" but who is counting?)
+
+https://www.youtube.com/watch?v=IzBk58Eorr4
+
+-------------------------------------------------------------------------------
+2.2 Installation and Setup
 -------------------------------------------------------------------------------
 
 REQUIREMENTS
@@ -371,7 +412,7 @@ THREAD SAFETY NOTE
   locally within the procedure being called on a given thread.
 
 -------------------------------------------------------------------------------
-2.2 Basic Matching
+2.3 Basic Matching
 -------------------------------------------------------------------------------
 
 The simplest use case: test whether a pattern occurs in a string and find
@@ -417,7 +458,7 @@ TESTING WITH A FRESH COMPILE EACH TIME
   for details.
 
 -------------------------------------------------------------------------------
-2.3 Extracting Groups
+2.4 Extracting Groups
 -------------------------------------------------------------------------------
 
 Parentheses in the pattern create capturing groups. After a successful match,
@@ -443,7 +484,7 @@ string literals, so \d{4} in a pattern is written '\d{{4}' in Clarion code.
 See Appendix H for the complete escaping rules.
 
 -------------------------------------------------------------------------------
-2.4 Find and Replace
+2.5 Find and Replace
 -------------------------------------------------------------------------------
 
 replace() modifies a StringTheory object in place and returns the number of
@@ -466,7 +507,7 @@ The replacement string can reference captured groups using $1, $2, etc.:
 See section 4.5 and Appendix G for full replacement syntax details.
 
 -------------------------------------------------------------------------------
-2.5 Find All Matches
+2.6 Find All Matches
 -------------------------------------------------------------------------------
 
 matchAllRegex() finds every non-overlapping match and stores them in a
@@ -492,7 +533,7 @@ To return a specific captured group rather than the full match:
 See section 4.4 for the complete matchAll / matchAllRegex API.
 
 -------------------------------------------------------------------------------
-2.6 Splitting Text
+2.7 Splitting Text
 -------------------------------------------------------------------------------
 
 split() divides text at each pattern match and stores the pieces in the
@@ -518,42 +559,6 @@ If the pattern does not match anywhere, split() returns the original text as a
 single entry.
 
 See section 4.4 for the complete split() API.
-
--------------------------------------------------------------------------------
-2.7 Your First Pattern
--------------------------------------------------------------------------------
-
-If you are new to regular expressions, here is a brief orientation.
-
-A regex pattern describes the shape of text you want to find. Most characters
-in a pattern simply match themselves:
-
-    'hello'                 matches the exact text:  hello
-
-Special characters let you describe flexible shapes:
-
-    '\d+'                   matches one or more digits:  42  999  0
-    '\w+'                   matches one or more word characters:  Hello  foo_bar
-    '\d{{4}-\d{{2}-\d{{2}'  matches a date shape:  2026-02-06
-
-Parentheses group and capture:
-
-    '(\d{{4})-(\d{{2})-(\d{{2})'  captures year, month, day separately
-
-The pipe character | means "or":
-
-    'cat|dog'       matches either:  cat  or  dog
-
-Square brackets match a set of characters:
-
-    '[aeiou]'       matches any single vowel
-    '[0-9]'         matches any single digit (same as \d)
-    '[^aeiou]'      matches any character that is NOT a vowel
-
-A good resource for learning and testing patterns is https://regex101.com
-select the PCRE2 flavour, which is probably the closest to VitRegex.
-
-See section 3 (Pattern Syntax Reference) for the complete syntax guide.
 
 ===============================================================================
 3. PATTERN SYNTAX REFERENCE
@@ -3475,6 +3480,21 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+  Version 1.02 -- 2026-03-11 enhancements and bugfixes
+    VitRegex.clw                            5888 lines
+    VitRegex debug version with tracing.clw 6092 lines
+
+  - limit quantifier specs to less than a million (999999 is plenty)
+  - fix:  []] means "character class containing ]" as the first character
+          inside [...] should be treated as the literal ], not the closing
+          bracket. Fixed so now []] matches ] and [^]] matches anything except ]
+  - analyseMinLength previously bailed out when it hit top-level alternation
+    considering it "too complex".  This is fixed now to track minimum length
+    across *all* branches and use the smallest.
+  - fix: regex ^a(bc+|b[eh])g|.h$ on 'abh' should match bh
+  - fix: potential "nested groups" catastrophic backtracking problem
+
+
   Version 1.01 -- 2026-03-10 bugfix release
     VitRegex.clw                            5816 lines
     VitRegex debug version with tracing.clw 6018 lines
@@ -4048,5 +4068,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.0 -- 5th March 2026
+End of VitRegex Documentation -- Version 1.02 -- 11th March 2026
 ===============================================================================
