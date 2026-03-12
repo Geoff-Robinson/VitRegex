@@ -28,6 +28,11 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! version 2026-03-13 version 1.03
+!  - couple of fixes and minor optimisations
+!  - added remainingIters to groupStackQType used for iterations remaining
+!    where we have {n} exact repeats
+!
 ! version 2026-03-11 version 1.02
 !  - limit quantifier specs to less than a million (999999 is plenty)
 !  - fix:  []] means "character class containing ]" as the first character
@@ -38,8 +43,11 @@
 !    across *all* branches and use the smallest.
 !  - fix: regex ^a(bc+|b[eh])g|.h$ on 'abh' should match bh
 !  - fix: potential "nested groups" catastrophic backtracking problem
+!
 ! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
+!
 ! version 2026-03-05 version 1.0 - first public release
+!
 ! version 2026-02-06 initial beta 1
 !
 MEMBER
@@ -390,7 +398,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
       ! Syntax: \k<groupname>
       !-------------------------------------------------------------------------
       of 107 ! 'k'
-        if x + 1 <= len and pRegex[x+1] = '<<'
+        if x < len and pRegex[x+1] = '<<'
           nameEnd = self.stTmp.findChar('>', x+2,,pRegex)
           if nameEnd > x+2
             ! Extract the group name
@@ -688,7 +696,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
             ! HANDLE ESCAPE SEQUENCES
             !-------------------------------------------------------------------
             if tokenValue.valuePtr[hx1] = '\'
-              if hx1 + 1 <= tokenValue._dataEnd
+              if hx1 < tokenValue._dataEnd
                 case val(tokenValue.valuePtr[hx1+1])
                 !---------------------------------------------------------------
                 ! CLASS ESCAPES - Cannot be used in ranges
@@ -823,13 +831,12 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
                 ! At this point: hx2 = start char value, z = escape length
                 ! Check if followed by '-' indicating a range
                 !---------------------------------------------------------------
-                if hx1 + z <= tokenValue._dataEnd and tokenValue.valuePtr[hx1 + z] = '-' and |
-                   hx1 + z + 1 <= tokenValue._dataEnd
+                if hx1 + z < tokenValue._dataEnd and tokenValue.valuePtr[hx1 + z] = '-'
                   ! This is a range! Parse the end value
                   y = hx1 + z + 1    ! Position after the '-'
 
                   ! Check if range end is also an escape sequence
-                  if tokenValue.valuePtr[y] = '\' and y + 1 <= tokenValue._dataEnd
+                  if tokenValue.valuePtr[y] = '\' and y < tokenValue._dataEnd
                     case val(tokenValue.valuePtr[y+1])
                     of 110 ; x = 10  ! \n
                     of 114 ; x = 13  ! \r
@@ -4389,7 +4396,7 @@ bChar              byte,over(cChar)
           ! Now try skipping the group entirely (zero repetitions).
           ! Clear this group's capture for the "not matched" case.
           if thisGroupID > 0
-            if thisGroupID + 1 <= records(self.matchGroups)
+            if thisGroupID < records(self.matchGroups)
               get(self.matchGroups, thisGroupID + 1)
               if ~errorcode()
                 self.matchGroups.startPos = 0
@@ -4405,14 +4412,74 @@ bChar              byte,over(cChar)
           return false
         end
 
-        ! For qMin=qMax=1: check top-level alternation and return immediately.
+        ! For qMin=qMax=1: check alternation and return immediately.
         ! Do *NOT* fall through to Strategy 2 - its greedy phase redundantly
         ! retries the group content, causing O(2^N) calls with N nested groups.
+        !
+        ! TWO-STEP ALTERNATION SEARCH:
+        !
+        ! Step 1 - Pre-calculated sibling (no guard needed).
+        !   The token immediately before patternPos was processed by linkPatterns
+        !   Pass 3, which stored the next '|' at the SAME level in nextAltIndex.
+        !   e.g. group 5 (..) at token 12 inside group 4 ((..)|(.)):
+        !        token 11 nextAltIndex=16 (the '|' between (..) and (.))
+        !        textPos may be 2 here while matchAttemptStart=1, so the old
+        !        guard (textPos = matchAttemptStart) would incorrectly block this.
+        !
+        ! Step 2 - Linear-scan fallback (guarded).
+        !   If no pre-calculated sibling, getNextAlt linear scan may escape the
+        !   current group scope and find an outer '|'.  Only allow it when we
+        !   are still at the original attempt start position.
+        !   e.g. ^a(bc+|b[eh])g|.h$ : token before group is literal 'a' with
+        !        nextAltIndex=0; linear scan finds the outer '|' at a higher level.
+        if patternPos > 1
+          get(self.patterns, patternPos - 1)
+          if ~errorcode() and self.patterns.nextAltIndex > 0 and self.patterns.nextAltIndex <= patternEnd
+            return self.tryMatch(pText, textPos, self.patterns.nextAltIndex+1, patternEnd, depth+1)
+          end
+        end
         nextAlt = self.getNextAlt(patternPos, patternEnd)
         if nextAlt and textPos = self.matchAttemptStart
           return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
         end
         return false
+
+      elsif qMin > 1 and ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+        !-----------------------------------------------------------------------
+        ! STRATEGY 3: Flow-Through Recursion for {n}, {n,} and {n,m} (n>1)
+        !-----------------------------------------------------------------------
+        ! Used when qMin > 1: {n} exact, {n,} unbounded, {n,m} range
+        !
+        ! Strategy 2 matches each iteration in isolation, preventing inner
+        ! alternations from backtracking across iteration boundaries.
+        ! e.g. ((..)|(.)){2} on 'aa': Strategy 2 greedily picks (..) for
+        ! iteration 1, consuming both chars, leaving nothing for iteration 2.
+        ! e.g. X(.?){8,}Y on X1234567Y: Strategy 2 greedily consumes Y inside
+        !      the group, leaving nothing for the literal Y continuation.
+        ! Strategy 3 uses flow-through recursion (like Strategy 1) with a
+        ! remainingIters counter in the groupStack so the closing bracket
+        ! loops back for required iterations, then runs a greedy extra-
+        ! iterations phase for {n,} / {n,m} before trying the continuation.
+        !-----------------------------------------------------------------------
+        clear(self.groupStack)
+        self.groupStack.groupID          = thisGroupID
+        self.groupStack.startTextPos     = textPos
+        self.groupStack.startPatternPos  = patternPos
+        self.groupStack.remainingIters   = qMin
+        add(self.groupStack)
+
+        ! Jump into first iteration content
+        retVal = self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
+
+        ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
+        get(self.groupStack, records(self.groupStack))
+        if ~errorcode() and self.groupStack.groupID = thisGroupID
+            delete(self.groupStack)
+        end
+
+        if retVal then return true.
+        return false
+
       end
 
       !-------------------------------------------------------------------------
@@ -4444,16 +4511,26 @@ bChar              byte,over(cChar)
            get(self.matchGroups, 1)  ! Get where this group match ended
            nextPos = self.matchGroups.endPos + 1
 
-           ! Zero-width infinite loop guard
-           if nextPos = scanPos then break.
-
-           ! Store this match position and continue
+           ! Store this match position
            ! OPTIMISATION: Use local Queue instead of ST object
            matchesQueue.pos = nextPos
            add(matchesQueue)
+           matchCount += 1
+
+           ! Zero-width infinite loop guard - prevent infinite looping when a group
+           ! matches zero characters (e.g. (a*)+ on 'x' where a* always matches empty).
+           !
+           ! We break only once matchCount >= qMin, because:
+           !   - We need at least qMin iterations to satisfy the quantifier minimum.
+           !   - Additional zero-width matches beyond qMin all land at the same position
+           !     and produce no new backtrack candidate, so they are pointless.
+           ! Examples:
+           !   (a*)+   on 'x': qMin=1, breaks after 1st zero-width (matchCount=1 >= 1)
+           !   (a*){2} on 'x': qMin=2, allows 1st (matchCount=1 < 2), breaks on 2nd
+           !   (a*)*   on 'x': qMin=0, breaks after 1st zero-width (matchCount=1 >= 0)
+           if nextPos = scanPos and matchCount >= qMin then break.
 
            scanPos = nextPos
-           matchCount += 1
         else
            break  ! Can't match any more
         end
@@ -4482,7 +4559,7 @@ bChar              byte,over(cChar)
            ! Note: We must set the groupId explicitly to prevent corruption
            !-----------------------------------------------------------------------
            if thisGroupID > 0
-            if thisGroupID + 1 <= records(self.matchGroups)
+            if thisGroupID < records(self.matchGroups)
               get(self.matchGroups, thisGroupID + 1)  ! Remember: Group N at position N+1
               if ~errorcode()
                 if z > 0
@@ -4521,7 +4598,7 @@ bChar              byte,over(cChar)
              checkPos = matchesQueue.pos
           end
           if thisGroupID > 0
-            if thisGroupID + 1 <= records(self.matchGroups)
+            if thisGroupID < records(self.matchGroups)
               get(self.matchGroups, thisGroupID + 1)
               if ~errorcode()
                 if z > 0
@@ -4547,8 +4624,19 @@ bChar              byte,over(cChar)
       end
 
       ! All attempts failed - try alternation
+      ! Two situations warrant trying a sibling alternation:
+      !
+      ! 1. matchCount < qMin: group never met its minimum repetitions.
+      !    e.g. ((z)+|a)* on 'zabcde' - inner (z)+ fails at textPos=2, must try '|a'.
+      !    textPos != matchAttemptStart in these nested calls so the old guard
+      !    (textPos = matchAttemptStart) blocked this case incorrectly.
+      !
+      ! 2. textPos = matchAttemptStart: group met minimum but the overall match from
+      !    this starting position failed. Try the top-level sibling branch.
+      !    e.g. (?>a+?)b|aaaaab on 'aaaaab' - atomic group matches 1 'a', 'b' fails,
+      !    matchCount=1 >= qMin=1 but we still need to try '|aaaaab' at pos=1.
       nextAlt = self.getNextAlt(patternPos, patternEnd)
-      if nextAlt and textPos = self.matchAttemptStart
+      if nextAlt and (matchCount < qMin or textPos = self.matchAttemptStart)
         return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
       end
       return false
@@ -4573,7 +4661,7 @@ bChar              byte,over(cChar)
         ! SAVE AND UPDATE GROUP CAPTURE
         !-----------------------------------------------------------------------
         if thisGroupID > 0
-           if thisGroupID + 1 <= records(self.matchGroups)
+           if thisGroupID < records(self.matchGroups)
              get(self.matchGroups, thisGroupID + 1)
              ! Save old values for backtracking
              oldStart = self.matchGroups.startPos
@@ -4590,7 +4678,149 @@ bChar              byte,over(cChar)
         ! Pop the stack (group successfully matched)
         delete(self.groupStack)
 
-        ! Try to match rest of pattern
+        !-----------------------------------------------------------------------
+        ! Strategy 3: Exact repetition {n} - loop back for next iteration
+        !-----------------------------------------------------------------------
+        ! If remainingIters > 1, this was not the last iteration.  Push a new
+        ! stack entry with remainingIters decremented and recurse into the
+        ! group content again (foundStackEntry = opening bracket patternPos).
+        ! On failure the backtrack below restores state and returns false,
+        ! which causes the caller (previous closing bracket or opening bracket)
+        ! to try an inner alternation - exactly as Strategy 1 does for {1}.
+        !-----------------------------------------------------------------------
+        if self.groupStack.remainingIters > 1
+          ! checkPos = itersLeft (reuse local; z already holds startTextPos from above)
+          checkPos = self.groupStack.remainingIters
+          clear(self.groupStack)
+          self.groupStack.groupID         = thisGroupID
+          self.groupStack.startTextPos    = textPos
+          self.groupStack.startPatternPos = foundStackEntry
+          self.groupStack.remainingIters  = checkPos - 1
+          add(self.groupStack)
+
+          retVal = self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1)
+
+          ! Pop stack after the iteration attempt
+          get(self.groupStack, records(self.groupStack))
+          if ~errorcode() and self.groupStack.groupID = thisGroupID
+            delete(self.groupStack)
+          end
+
+          if retVal then return true.
+
+          ! Next iteration failed - restore capture and return false so the
+          ! caller (previous closing bracket) can try inner alternation.
+          if thisGroupID > 0
+            if thisGroupID < records(self.matchGroups)
+              get(self.matchGroups, thisGroupID + 1)
+              if ~errorcode()
+                self.matchGroups.startPos = oldStart
+                self.matchGroups.endPos   = oldEnd
+                put(self.matchGroups)
+              end
+            end
+          end
+          ! Restore stack entry (z = startTextPos, foundStackEntry = openBracket pos)
+          self.groupStack.groupID         = thisGroupID
+          self.groupStack.startTextPos    = z
+          self.groupStack.startPatternPos = foundStackEntry
+          self.groupStack.remainingIters  = checkPos  ! original remaining count
+          add(self.groupStack)
+          return false
+        end
+
+        ! Last required iteration complete.
+        ! Reload self.patterns to closing bracket - recursive calls have changed it.
+        ! Save quantMin/quantMax into local vars NOW - each recursive call inside the
+        ! extra-iterations loop will corrupt self.patterns again.
+        ! qMin/qMax are unused in the closing-bracket invocation so we reuse them.
+        get(self.patterns, patternPos)
+        qMin = self.patterns.quantMin
+        qMax = self.patterns.quantMax
+        !
+        ! For {n,} and {n,m} (quantMin > 1 and quantMax != quantMin):
+        !   Run a greedy extra-iterations phase then backtrack, so the
+        !   continuation can be tried with 0..extra additional repetitions.
+        !   This handles e.g. X(.?){8,}Y on X123456789Y where 9 chars need
+        !   9 iterations but only 8 were required.
+        !
+        ! For {n} exact (quantMin = quantMax):
+        !   Just try the continuation directly (no extras allowed).
+        !-----------------------------------------------------------------------
+        if qMin > 1 and qMax <> qMin
+          !---------------------------------------------------------------------
+          ! EXTRA ITERATIONS: greedy phase for the {n,} / {n,m} surplus
+          !---------------------------------------------------------------------
+          ! matchCount, scanPos, nextPos are unused local vars - reuse them here.
+          ! foundStackEntry = opening bracket position;
+          ! patternPos      = closing bracket position;
+          ! qMin/qMax       = closing bracket quantifiers (saved before loop).
+          !---------------------------------------------------------------------
+          free(matchesQueue)
+          scanPos    = textPos
+          matchCount = 0
+          loop
+            ! Respect upper bound for {n,m} (qMax already saved; safe across recursive calls)
+            if qMax <> -1 and matchCount >= (qMax - qMin) then break.
+            ! Match one extra iteration in isolation (like Strategy 2 greedy phase)
+            if self.tryMatch(pText, scanPos, foundStackEntry+1, patternPos-1, depth+1)
+              get(self.matchGroups, 1)
+              nextPos = self.matchGroups.endPos + 1
+              matchesQueue.pos = nextPos
+              add(matchesQueue)
+              matchCount += 1
+              if nextPos = scanPos then break.  ! zero-width guard - always safe since extras are optional
+              scanPos = nextPos
+            else
+              break
+            end
+          end
+
+          !---------------------------------------------------------------------
+          ! EXTRA ITERATIONS: greedy backtrack - try most extras first
+          !---------------------------------------------------------------------
+          loop z = matchCount to 0 by -1   ! Note: reusing z; original startTextPos no longer needed
+            if z = 0
+              checkPos = textPos            ! No extra iterations: start continuation right after required iters
+              ! Restore capture to last-required-iteration value
+              if thisGroupID > 0
+                if thisGroupID < records(self.matchGroups)
+                  get(self.matchGroups, thisGroupID + 1)
+                  if ~errorcode()
+                    ! z=0 so no extra match: restore back to the required-iters capture
+                    self.matchGroups.startPos = oldStart
+                    self.matchGroups.endPos   = oldEnd
+                    put(self.matchGroups)
+                  end
+                end
+              end
+            else
+              get(matchesQueue, z)
+              checkPos = matchesQueue.pos
+              ! Update capture to reflect z extra iterations
+              if thisGroupID > 0
+                if thisGroupID < records(self.matchGroups)
+                  get(self.matchGroups, thisGroupID + 1)
+                  if ~errorcode()
+                    if z = 1
+                      self.matchGroups.startPos = textPos
+                    else
+                      get(matchesQueue, z-1)
+                      self.matchGroups.startPos = matchesQueue.pos
+                    end
+                    get(matchesQueue, z)
+                    self.matchGroups.endPos = matchesQueue.pos - 1
+                    put(self.matchGroups)
+                  end
+                end
+              end
+            end
+            if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1) then return true.
+          end
+          return false  ! All extra-iteration counts failed
+        end
+
+        ! Exact repetition {n}: try continuation directly
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
           return true  ! Success!
         end
@@ -4606,7 +4836,7 @@ bChar              byte,over(cChar)
 
         ! Restore match group entry
         if thisGroupID > 0
-          if thisGroupID + 1 <= records(self.matchGroups)
+          if thisGroupID < records(self.matchGroups)
             get(self.matchGroups, thisGroupID + 1)
             self.matchGroups.startPos = oldStart
             self.matchGroups.endPos   = oldEnd

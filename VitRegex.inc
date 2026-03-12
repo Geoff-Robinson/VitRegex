@@ -28,6 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! version 2026-03-13 version 1.03 - optimisations and fixes
 ! version 2026-03-11 version 1.02 - optimisations and fixes
 ! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
 ! version 2026-03-05 version 1.00 - first public release
@@ -130,6 +131,7 @@ groupStackQType  queue,type
 groupID           long             ! Which group this stack entry belongs to
 startTextPos      long             ! Text position where this group started matching
 startPatternPos   long             ! Pattern position of the opening '('
+remainingIters    long             ! Strategy 3: iterations remaining for {n} exact repeats
                  end
 
 !-------------------------------------------------------------------------------
