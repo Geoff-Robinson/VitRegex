@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.03
-                              13th March 2026
+                                Version 1.04
+                              14th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -82,7 +82,17 @@ TABLE OF CONTENTS
    7.12 Using \K in Patterns
    7.13 Validation Patterns
 
-8. USAGE EXAMPLES
+8. PRACTICAL USAGE EXAMPLES
+   8.1  Email Address Validation
+   8.2  Log File Analysis
+   8.3  CSV Field Extraction
+   8.4  Template Substitution
+   8.5  Validating User Input
+   8.6  Reformatting Dates
+   8.7  Multi-Pattern Search (Pre-compiled)
+   8.8  Extracting Structured Data
+   8.9  Using \K to Replace Suffixes Without Touching Prefixes
+   8.10 Using \G for Strict Contiguous Tokenising
 
 9. TROUBLESHOOTING GUIDE
 
@@ -731,15 +741,30 @@ GREEDY vs LAZY vs POSSESSIVE
 3.4 Anchors
 -------------------------------------------------------------------------------
 
-Anchors are zero-width assertions -- they match a position in the text, not a
-character. They do not consume any characters.
+Anchors do not match any characters - instead, they assert that the engine is
+currently at a specific position in the string.  In other words Anchors are
+"zero-width assertions" - they match a *position* in the text, not a character
+(so they do *not* consume any characters).
 
-    Anchor  Meaning
-    ------  ----------------------------------------------------------------
-    ^       Start of string (or start of line in multiline mode (?m))
-    $       End of string (or end of line in multiline mode (?m))
-    \b      Word boundary -- transition between \w and \W (or text boundary)
-    \B      Non-word boundary -- position that is NOT a word boundary
+  ^     Matches the start of the string (or start of a line in Multiline mode).
+  $     Matches the end of the string (or end of a line in Multiline mode).
+  \A    Matches the absolute start of the string ONLY (ignores Multiline mode).
+  \z    Matches the absolute end of the string ONLY (ignores Multiline mode).
+  \Z    Matches the absolute end of the string, or just before a final newline.
+  \G    Matches the position where the previous match ended (or the starting
+        position if it is the first match attempt). Enforces contiguous matching.
+  \b    Word boundary: the position between a word char (\w) and non-word (\W).
+  \B    Non-word boundary: a position that is NOT a word boundary.
+
+Examples:
+  ^Hello       Matches "Hello" only if it is at the very beginning.
+  World$       Matches "World" only if it is at the very end.
+  \AHello      Matches "Hello" strictly at position 1.
+  foo\z        Matches "foo" only if it is the very last text in the buffer.
+  foo\Z        Matches "foo" even if the file ends with a trailing CRLF/LF.
+  \G\d+\s*     Matches contiguous numbers, aborting if non-numbers are found.
+  \bcat\b      Matches "cat" as a whole word (not "concatenate").
+
 
 IMPORTANT -- ^ AND SEARCH START POSITION
 
@@ -1731,8 +1756,10 @@ EXAMPLE
                 '(?<<day>   \d{{2}) # two digit day')
     regex.compileRegex(st)
 
-NOTE: The (?x) flag must appear at the point in the pattern where you want
-extended mode to begin. It can be disabled later with (?-x) if needed.
+NOTES: The (?x) flag must appear at the point in the pattern where you want
+       extended mode to begin. It can be disabled later with (?-x) if needed.
+
+       in this example crlf is just a variable or equate with '<13,10>'
 
 -------------------------------------------------------------------------------
 5.6 Case Insensitive Matching
@@ -2193,8 +2220,16 @@ Example Usage:
 
 Complex Version:
   pattern = |
-   '^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@('    & |
-   '?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+   '^[a-z0-9!#$%&''*+/=?^_`{{|}~-]+(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*@' & |
+   '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+
+  Gemini tells me that this pattern is the official W3C recommendation for
+  validating email addresses (based on the RFC 5322 specification). It is
+  highly robust and correctly handles edge cases like special characters in
+  the local part and complex domain structures.
+
+  See "8.1 Email Address Validation" in Section 8 PRACTICAL USAGE EXAMPLES for
+  implementation discussion on this.
 
 -------------------------------------------------------------------------------
 7.2 PHONE NUMBERS
@@ -2371,10 +2406,10 @@ see: https://clarionhub.com/t/stringtheory-regex-help-finding-date-in-text/8689
   '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
 
 
-we can combine the two into one regex using the alternation operator (|). It is best practice
-to wrap each of the original expressions inside a non-capturing group (?: ... ). This
-prevents the | operator from accidentally evaluating parts of your original regexes out
-of order and keeps everything neatly contained as two distinct options...
+we can combine the two into one regex using the alternation operator (|). It is best
+practice to wrap each of the original expressions inside a non-capturing group (?: ... ).
+This prevents the | operator from accidentally evaluating parts of your original regexes
+out of order and keeps everything neatly contained as two distinct options...
 
 and then do a test to find all matches:
 
@@ -2799,11 +2834,98 @@ Fixed-length string (exactly N characters):
 
 
 ===============================================================================
-8. USAGE EXAMPLES
+8. PRACTICAL USAGE EXAMPLES
 ===============================================================================
 
-EXAMPLE 1 -- LOG FILE ANALYSIS
+This section provides common real-world examples to demonstrate how to combine
+different VitRegex features to solve everyday string parsing problems.
 
+-------------------------------------------------------------------------------
+8.1 Email Address Validation
+-------------------------------------------------------------------------------
+
+Validating an email address requires anchoring the pattern to both the start
+and end of the string to ensure the entire string is evaluated, rather than
+just a matching substring.
+
+  st.setValue('test@example.com')
+
+  ! ^       = Start of string
+  ! [\w\.\-]+ = One or more word characters, dots, or hyphens
+  ! @       = Literal @ symbol
+  ! \.      = Literal dot
+  ! [\w]{{2,4}$ = 2 to 4 word characters at the end of the string
+
+  if regex.findPos(st, '^[\w\.\-]+@[\w\-]+\.[\w]{{2,4}$', 1) > 0
+    LogIt('Valid Email Address')
+  else
+    LogIt('Invalid Email Address')
+  end
+
+Earlier in Section 7 (Common Patterns Library) in 7.1 on email validation
+we had a more complex pattern that is the official W3C recommendation for
+validating email addresses (based on the RFC 5322 specification). It looked
+something like this:
+
+  pattern = |
+   '^[a-z0-9!#$%&''*+/=?^_`{{|}~-]+(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*@' & |
+   '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+
+  ! The pattern is joined across two lines for readability.
+  ! Remember that ' { and < are doubled up in Clarion strings so here '' is
+  ! used for the literal single quote and {{ is used for the literal left
+  ! brace.  Do not confuse the backtick (or grave accent) ` with a single
+  ! quote '.  According to the official internet standard for email addresses
+  ! (RFC 5322), the backtick is a perfectly valid character to use in the
+  ! "local part" (the username part before the @ symbol) of an email address.
+
+  st.setValue('user.name+tag@subdomain.example.com')
+
+  if regex.findPos(st, pattern, 1)
+    message('Standard pattern matched: ' & regex.getGroup(0))
+  else
+    message('Standard pattern failed.')
+  end
+
+  Aside: As an alternative you could have used regex.match() that returns
+         either the matched text or '' if no match.
+
+  Anyway that pattern is fairly complex and hard to read/understand and one
+  way to make this more readable (by humans) is to use extended mode.
+  (see Section 5.5 for more information on extended mode)
+
+  pattern = '(?x)                                                                        <13,10>' & |
+    '^                                       # Start of string                           <13,10>' & |
+    '[a-z0-9!#$%&''*+/=?^_`{{|}~-]+          # Local part: valid start chars             <13,10>' & |
+    '(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*   # Local part: optional dot-separated blocks <13,10>' & |
+    '@                                       # The @ symbol                              <13,10>' & |
+    '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+  # Domain: dot-separated subdomains          <13,10>' & |
+    '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?         # Domain: top-level domain                  <13,10>' & |
+    '$                                       # End of string'
+
+  st.setValue('user.name+tag@subdomain.example.com')
+
+  if regex.findPos(st, pattern, 1)
+    message('Extended pattern matched: ' & regex.getGroup(0))
+  else
+    message('Extended pattern failed.')
+  end
+
+  Of course if you are doing this in Clarion code, you could instead just put
+  comments after the continuation character and not worry about extended mode:
+
+  pattern = |
+    '^'                                      & | Start of string
+    '[a-z0-9!#$%&''*+/=?^_`{{|}~-]+'         & | Local part: valid start chars
+    '(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*'  & | Local part: optional dot-separated blocks
+    '@'                                      & | The @ symbol
+    '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+' & | Domain: dot-separated subdomains
+    '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?'        & | Domain: top-level domain
+    '$'                                        ! End of string'
+
+-------------------------------------------------------------------------------
+8.2 Log File Analysis
+-------------------------------------------------------------------------------
   Extract all ERROR lines from a log file and record their codes:
 
     log   StringTheory
@@ -2822,11 +2944,9 @@ EXAMPLE 1 -- LOG FILE ANALYSIS
         message(log.getLine(x))   ! do something with the error code
       end
 
-
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 2 -- CSV FIELD EXTRACTION
-
+-------------------------------------------------------------------------------
+8.3 CSV Field Extraction
+-------------------------------------------------------------------------------
   Split a CSV line, respecting quoted fields:
 
     line  = '"Smith, John",42,"New Zealand"'
@@ -2843,10 +2963,9 @@ EXAMPLE 2 -- CSV FIELD EXTRACTION
       if line[startPos : startPos] = ',' then startPos += 1.
     end
 
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 3 -- TEMPLATE SUBSTITUTION
-
+-------------------------------------------------------------------------------
+8.4 Template Substitution
+-------------------------------------------------------------------------------
   Replace named tokens in a template with values from a queue:
 
     result    StringTheory
@@ -2858,21 +2977,19 @@ EXAMPLE 3 -- TEMPLATE SUBSTITUTION
       regex.replace(result, '\{{LastName\}',  'Smith', 1)
       regex.replace(result, '\{{OrderNo\}',   '99887', 1)
 
-      ! Note: { and } in the PATTERN are literal metacharacters and theoretically must be
-      !       escaped with \. Remembering doubling of { to '{{' in a Clarion string literal
-      !       makes things tricky enough so VitRegex has the smarts to realise that if
-      !       there is not a numeric after the { then it can't be a quantifier so you don't
-      !       have to do those backslash escapes.  So instead you could more simply say:
+    ! Note: { and } in the PATTERN are literal metacharacters and theoretically must be
+    !       escaped with \. Remembering doubling of { to '{{' in a Clarion string literal
+    !       makes things tricky enough so VitRegex has the smarts to realise that if
+    !       there is not a numeric after the { then it can't be a quantifier so you don't
+    !       have to do those backslash escapes.  So instead you could more simply say:
 
       regex.replace(result, '{{FirstName}', 'John', 1)
       regex.replace(result, '{{LastName}',  'Smith', 1)
       regex.replace(result, '{{OrderNo}',   '99887', 1)
 
-
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 4 -- VALIDATING USER INPUT
-
+-------------------------------------------------------------------------------
+8.5 Validating User Input
+-------------------------------------------------------------------------------
   Accept input only if it is a valid NZ phone number:
 
     input   string(30)
@@ -2886,10 +3003,9 @@ EXAMPLE 4 -- VALIDATING USER INPUT
         message('Invalid format')
       end
 
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 5 -- REFORMATTING DATES
-
+-------------------------------------------------------------------------------
+8.6 Reformatting Dates
+-------------------------------------------------------------------------------
   Convert all dates in a document from US format (MM/DD/YYYY) to ISO format:
 
     st    StringTheory
@@ -2904,11 +3020,19 @@ EXAMPLE 5 -- REFORMATTING DATES
       regex.replace(st, '(\d{{1,2})\/(\d{{1,2})\/(\d{{4})', '$3-$2-$1', 1)
       st.saveFile('document_iso.txt')
 
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+-------------------------------------------------------------------------------
+8.7 Multi-Pattern Search (Pre-compiled)
+-------------------------------------------------------------------------------
+  To efficiently search for multiple different patterns across many records we
+  should use separate VitRegex object for each pattern.  This means we only
+  need to compile each regex just once. Otherwise, the engine needs to be
+  recompile the regex each time it's pattern changes.  VitRegex spends a lot of
+  time (relatively speaking) in the compilation phase checking for numerous
+  possible optimisations that really speed things up when it does the actual
+  searching - so it is important to not recompile unnecessarily.
 
-EXAMPLE 6 -- MULTI-PATTERN SEARCH (PRE-COMPILED)
-
-  Efficiently search for multiple different patterns across many records:
+  In this example we use three VitRegex objects to search for different
+  patterns in a log file:
 
     re1  VitRegex
     re2  VitRegex
@@ -2940,10 +3064,9 @@ EXAMPLE 6 -- MULTI-PATTERN SEARCH (PRE-COMPILED)
         end
       end
 
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 7 -- EXTRACTING STRUCTURED DATA
-
+-------------------------------------------------------------------------------
+8.8 Extracting Structured Data
+-------------------------------------------------------------------------------
   Parse a structured line format and build a queue of records:
 
     DataQ   queue, pre
@@ -2974,10 +3097,9 @@ EXAMPLE 7 -- EXTRACTING STRUCTURED DATA
         startPos = endPos + 1
       end
 
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
-EXAMPLE 8 -- USING \K TO REPLACE SUFFIXES WITHOUT TOUCHING PREFIXES
-
+-------------------------------------------------------------------------------
+8.9 Using \K to Replace Suffixes Without Touching Prefixes
+-------------------------------------------------------------------------------
   Anonymise account numbers while preserving the account type prefix:
 
     st    StringTheory
@@ -2994,6 +3116,58 @@ EXAMPLE 8 -- USING \K TO REPLACE SUFFIXES WITHOUT TOUCHING PREFIXES
 
       stResult.setValue(regex.match(st, 'REF:\s*\K[A-Z0-9]+', 1))
       ! From 'REF: AB12CD' returns 'AB12CD' without 'REF: '
+
+-------------------------------------------------------------------------------
+8.10 Using \G for Strict Contiguous Tokenising
+-------------------------------------------------------------------------------
+  When parsing data sequentially (like building a lexer, reading CSVs, or
+  extracting a list of numbers), you normally use a loop that updates the
+  'pStart' position after every match.
+
+  However, if there is unexpected "garbage" text in the middle of your string,
+  a normal regex will silently skip over the garbage to find the next valid
+  match. Sometimes that is exactly what you want but other times you may have
+  a strict format, and in this case may want to throw a validation error
+  rather than simply ignore bad data.
+
+  The \G anchor prevents the skipping of bad data by tethering the next match
+  EXACTLY to the end of the previous match (or the pStart position). If there
+  is a gap, it immediately fails and breaks the loop.
+
+  Example Scenario:
+  We want to extract all the numbers from a string, but we want to abort the
+  process if the string contains any invalid formatting.
+
+    st.setValue('123 456 error 789')
+    startPos = 1
+
+    ! \G      = Must start exactly at startPos
+    ! \d+\s*  = Match digits followed by optional spaces
+
+    loop
+      matchPos = regex.findPos(st, '\G\d+\s*', startPos)
+
+      if matchPos = 0
+        ! The loop will break here when it reaches 'error',
+        ! preventing '789' from being incorrectly parsed.
+        break
+      end
+
+      ! Process the valid match
+      LogIt('Found valid number: ' & regex.getGroup(0))
+
+      ! Advance our starting position to the end of the current match
+      startPos = matchPos + len(regex.getGroup(0))
+    end
+
+  Output:
+    Found valid number: 123
+    Found valid number: 456
+
+  If we had *not* used \G (i.e. just used '\d+\s*'), the engine would have
+  skipped over the word "error" and successfully matched "789", which is
+  often actually what you want but dangerous if you require strictly
+  validated, contiguous data.
 
 ===============================================================================
 9. TROUBLESHOOTING GUIDE
@@ -3365,7 +3539,7 @@ without tangling the parser.
 The bitwise operations for generating the 256-bit (32-byte) character maps
 are perfectly implemented.
 
-Initializing the empty map using clear(tmpBitmap, -1) correctly floods the
+Initialising the empty map using clear(tmpBitmap, -1) correctly floods the
 string with low values (binary zeroes), ensuring a clean slate.
 
 Conversely, for the . (dotAll) token, using clear(tmpBitmap, 1) brilliantly
@@ -3373,7 +3547,7 @@ sets it to high values (all binary ones), immediately flipping all 256 bits
 on without needing a loop.
 
 The logic to punch holes in the map for negative classes (e.g., \D or \W)
-by initializing to high values and then using bxor to flip specific ranges
+by initialising to high values and then using bxor to flip specific ranges
 off is exactly how this should be done.
 
 3. Sub-Pattern Length Analysis (analyseSubPatternLengths)
@@ -3479,6 +3653,18 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 ===============================================================================
 14. VERSION HISTORY
 ===============================================================================
+
+  Version 1.04 -- 14th March 2026
+    VitRegex.clw                            6241 lines
+    VitRegex debug version with tracing.clw 6445 lines
+
+  Added four new anchors as suggested by MarkS (thanks!)
+  - Added \A (absolute start anchor)
+  - Added \z (absolute end anchor)
+  - Added \Z (end or before final newline anchor)
+  - Added \G (contiguous/previous-match-end anchor)
+  - Updated various methods to handle new anchors.
+  - lots of improvements to documentation
 
   Version 1.03 -- 2026-03-11 optimisations and bugfixes
     VitRegex.clw                            6118 lines
@@ -3674,12 +3860,25 @@ C. ESCAPE SEQUENCE REFERENCE
 D. ANCHOR REFERENCE
 -------------------------------------------------------------------------------
 
-  Anchor  Zero-width  Matches at
-  ------  ----------  -------------------------------------------------------
-  ^       yes         Start of string; or start of line in (?m) mode
-  $       yes         End of string; or end of line in (?m) mode
-  \b      yes         Word boundary (between \w and \W, or at text edge)
-  \B      yes         Non-word boundary
+  Anchors are zero-width: they do *not* consume characters but rather they
+                          assert a position in the text.
+
+  Syntax   Matches
+  ------   -------------------------------------------------------
+  ^        Start of string (or start of line if (?m) is active)
+  $        End of string (or end of line if (?m) is active)
+  \A       Absolute start of string (ignores (?m) Multiline mode)
+  \z       Absolute end of string (ignores (?m) Multiline mode)
+  \Z       Absolute end of string, or just before a final newline (\n or \r\n)
+  \G       Position where the previous match ended (enforces contiguous matches)
+  \b       Word boundary (between \w and \W characters)
+  \B       Non-word boundary (position between two \w or two \W chars)
+
+  Note on \A and \G:
+
+  If findPos() is called with a pStart > 1, \A will *always* fail because
+  the engine is not at the absolute start of the buffer. However, \G will
+  successfully anchor to the exact pStart position passed to findPos().
 
   CARET ^ BEHAVIOUR
 
@@ -3934,7 +4133,7 @@ UTF-8 TEXT
     - For full Unicode support, a dedicated Unicode-aware library would likely
       be required. VitRegex is currently ASCII/Latin-1 only.  Having said that,
       VitRegex uses Capesoft's StringTheory and StringTheory has various methods
-      to convert text including st.toAnsi so you could try pre-processing the
+      to convert text including st.toAnsi() so you could try pre-processing the
       Unicode text prior to searching with VitRegex (note: this is just an idea
       and not yet tested at all).
 
@@ -4078,5 +4277,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.03 -- 13th March 2026
+End of VitRegex Documentation -- Version 1.04 -- 14th March 2026
 ===============================================================================

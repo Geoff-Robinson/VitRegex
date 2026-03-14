@@ -28,6 +28,13 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! version 2026-03-14 version 1.04
+!  - added new anchors as suggested by MarkS.
+!   \A (absolute start anchor),
+!   \z (absolute end anchor),
+!   \Z (end or before final newline anchor),
+!   \G (contiguous/previous-match-end anchor)
+!
 ! version 2026-03-13 version 1.03
 !  - couple of fixes and minor optimisations
 !  - added remainingIters to groupStackQType used for iterations remaining
@@ -323,6 +330,10 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
       of 83 ; tokenType = 'Z' ; tokenValue.setValue('\S')                            ! 'S'  ! Non-whitespace
       of 66 ; tokenType = 'V' ; tokenValue.setValue('\B')                            ! 'B'  ! Non-word boundary
       of 75 ; tokenType = 'K' ; tokenValue.setValue('\K')                            ! Reset match start: \K
+      of 65 ; tokenType = 'P' ; tokenValue.setValue('\A')                            ! 'A' - Absolute start anchor \A
+      of 122 ; tokenType = 'T' ; tokenValue.setValue('\z')                           ! 'z' - Absolute end anchor \z
+      of 90 ; tokenType = 'J' ; tokenValue.setValue('\Z')                            ! 'Z' - End or before final newline \Z
+      of 71 ; tokenType = 'F' ; tokenValue.setValue('\G')                            ! 'G' - Contiguous/previous match end \G
 
       !-------------------------------------------------------------------------
       ! BACKREFERENCES: \1 through \9 (and \10, \11 etc)
@@ -1805,8 +1816,10 @@ tmpPrefix   &StringTheory           ! probably safer than using self.stTmp
 
   get(self.patterns, 1)
   ! Check for anchor at start
-  if self.patterns.tokenType = 'N'  ! ^
-    return                          ! Anchored patterns can't use prefix search optimisation
+  if self.patterns.tokenType = 'N' or | ^
+     self.patterns.tokenType = 'P' or | \A
+     self.patterns.tokenType = 'F'    ! \G
+    return                            ! Anchored patterns can't use prefix search optimisation
   end
 
   self.literalPrefixNoCase = self.patterns.noCase
@@ -2016,7 +2029,9 @@ noCase      bool(false)
     get(self.patterns, x)
 
     case val(self.patterns.tokenType)
-    of 78 orof 66 orof 86                         ! 'N' orof 'B' orof 'V'            ! ^ \b \B - zero-width, skip
+    of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+      ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
+      ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G) - zero-width, skip
       cycle
 
     of 76 ! 'L'                                   ! Literal character
@@ -2122,7 +2137,9 @@ hasTopLevelAlt bool(false) ! set to true when we encounter a top-level alternati
     ! ZERO-WIDTH TOKENS: Don't contribute to minimum length
     !---------------------------------------------------------------------------
     case val(self.patterns.tokenType)
-    of 78 orof 69 orof 66 orof 86  ! 'N' (^) orof 'E' ($) orof 'B' (\b) orof 'V' (\B)
+    of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+      ! 'N' (^) orof 'E' ($) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
+      ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G)
       ! Anchors and boundaries are zero-width
       x += 1
       cycle
@@ -2392,7 +2409,9 @@ foundChar      bool,auto
         ! Skip zero-width tokens
         !-----------------------------------------------------------------------
         case val(self.patterns.tokenType)
-        of 78 orof 66 orof 86 orof 81  ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'Q' (assertions)
+        of 78 orof 66 orof 86 orof 81 orof 75 orof 80 orof 84 orof 74 orof 70
+          ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'Q' (assertions)
+          ! orof 'K' (\K) orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G)
           tokenPos += 1
           cycle                        ! These don't consume characters, keep looking
         end
@@ -2675,8 +2694,8 @@ foundChar      bool,auto
   !-----------------------------------------------------------------------------
   ! ZERO-WIDTH ANCHORS: Can't optimise
   !-----------------------------------------------------------------------------
-  of 78 orof 66 orof 86  ! 'N' (^) orof 'B' (\b) orof 'V' (\B)
-    return               ! Anchors are zero-width, can't determine first char
+  of 78 orof 66 orof 86 orof 80 orof 70  ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'P' (\A) orof 'F' (\G)
+    return                                ! Anchors are zero-width, can't determine first char
 
   of 81                  ! 'Q' - Assertions (lookahead/lookbehind)
     return               ! Zero-width assertions
@@ -2952,7 +2971,7 @@ closingIdx  long,auto
         nodeMax = choose(self.patterns.tokenType = 'U', self.patterns.quantMax * 2, self.patterns.quantMax)
       end
 
-    ! Anchors (N=^, E=$, B=\b, V=\B) are zero-width - handled by else
+    ! Anchors (N=^, E=$, B=\b, V=\B, K=\K, P=\A, T=\z, J=\Z, F=\G) are zero-width - handled by else
     else
       nodeMin = 0
       nodeMax = 0
@@ -3068,6 +3087,7 @@ matchStart    long,auto
   ! Reset all match positions (but keep group structure)
   self.initialiseMatchGroups()
   self.kAnchorPos = 0                  ! Reset \K anchor for this search
+  self.gAnchorPos = pStart             ! Set \G anchor: match must start at pStart (updated by matchAll)
   self.recursionExceeded = false       ! Reset excess recursion flag for this search
 
   ! Validate input
@@ -3210,6 +3230,45 @@ matchStart    long,auto
     self.matchAttemptStart = 1
     if self.TryMatch(pText, 1, 1)
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, 1)
+      get(self.matchGroups, 1)
+      self.matchGroups.startPos = matchStart
+      put(self.matchGroups)
+      return matchStart
+    end
+    return 0
+  end
+
+  !-----------------------------------------------------------------------------
+  ! OPTIMISATION: \A ABSOLUTE START ANCHOR
+  !-----------------------------------------------------------------------------
+  ! \A always anchors to position 1 regardless of multiline mode.
+  ! If pStart <> 1 the match is impossible; no need to scan anything.
+  !-----------------------------------------------------------------------------
+  get(self.patterns, 1)
+  if ~errorcode() and self.patterns.tokenType = 'P' and ~self.scanForAlternation(1)
+    if pStart <> 1 then return 0.
+    self.matchAttemptStart = 1
+    if self.TryMatch(pText, 1, 1)
+      matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, 1)
+      get(self.matchGroups, 1)
+      self.matchGroups.startPos = matchStart
+      put(self.matchGroups)
+      return matchStart
+    end
+    return 0
+  end
+
+  !-----------------------------------------------------------------------------
+  ! OPTIMISATION: \G CONTIGUOUS ANCHOR
+  !-----------------------------------------------------------------------------
+  ! \G only ever matches at gAnchorPos (= pStart for this call).
+  ! No need to scan the rest of the text.
+  !-----------------------------------------------------------------------------
+  get(self.patterns, 1)
+  if ~errorcode() and self.patterns.tokenType = 'F' and ~self.scanForAlternation(1)
+    self.matchAttemptStart = self.gAnchorPos
+    if self.TryMatch(pText, self.gAnchorPos, 1)
+      matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, self.gAnchorPos)
       get(self.matchGroups, 1)
       self.matchGroups.startPos = matchStart
       put(self.matchGroups)
@@ -5736,6 +5795,70 @@ bChar              byte,over(cChar)
     self.kAnchorPos = textPos
     if self.TryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
     self.kAnchorPos = oldKAnchorPos      ! restore on backtrack - do not leave stale anchor
+
+  !-----------------------------------------------------------------------------
+  ! 'P' - ABSOLUTE START ANCHOR (\A)
+  !-----------------------------------------------------------------------------
+  ! Hard-wired to position 1. Ignores (?m) multiline mode entirely.
+  ! If textPos is not 1 this anchor never matches - period.
+  ! If findPos was called with pStart > 1 it already returned 0 from the
+  ! fast-path above, so textPos will only be 1 here.
+  !-----------------------------------------------------------------------------
+  of 80                                  ! 'P'
+    if textPos = 1
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    end
+
+  !-----------------------------------------------------------------------------
+  ! 'T' - ABSOLUTE end ANCHOR (\z)
+  !-----------------------------------------------------------------------------
+  ! Matches ONLY at the absolute end of the string (textPos > len).
+  ! No exceptions: a trailing newline does not satisfy \z.
+  ! Ignores (?m) multiline mode.
+  !-----------------------------------------------------------------------------
+  of 84                                  ! 'T'
+    if textPos > len
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    end
+
+  !-----------------------------------------------------------------------------
+  ! 'J' - end OR BEFORE FINAL NEWLINE (\Z)
+  !-----------------------------------------------------------------------------
+  ! Like \z but forgives a single trailing newline (LF or CRLF) at the very
+  ! end of the string.  Only that one terminal sequence is forgiven; any
+  ! internal newline does not satisfy \Z.
+  !
+  ! Accepted positions:
+  !   1. textPos > len                   - at the absolute end (same as \z)
+  !   2. textPos = len and pText[len] is LF (<10>)
+  !                                      - just before a trailing lone LF
+  !   3. textPos = len-1 and pText[len-1..len] is CRLF (<13><10>)
+  !                                      - just before a trailing CRLF pair
+  !-----------------------------------------------------------------------------
+  of 74                                  ! 'J'
+    if textPos > len
+      ! Case 1: absolute end - always satisfies \Z
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    elsif textPos = len and val(pText[len]) = 10
+      ! Case 2: just before a trailing lone LF
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    elsif textPos = len - 1 and len >= 2 and val(pText[len-1]) = 13 and val(pText[len]) = 10
+      ! Case 3: just before a trailing CRLF pair
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    end
+
+  !-----------------------------------------------------------------------------
+  ! 'F' - CONTIGUOUS / PREVIOUS MATCH end ANCHOR (\G)
+  !-----------------------------------------------------------------------------
+  ! Anchors to gAnchorPos - the position where the current findPos search
+  ! started (which equals the end of the previous match in a matchAll loop).
+  ! If textPos does not equal gAnchorPos the match fails immediately,
+  ! preventing the engine from skipping over non-matching text.
+  !-----------------------------------------------------------------------------
+  of 70                                  ! 'F'
+    if textPos = self.gAnchorPos
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+    end
 
   !-----------------------------------------------------------------------------
   ! 'U' - GENERIC LINE break (\R)

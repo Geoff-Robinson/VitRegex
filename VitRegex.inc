@@ -28,6 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! version 2026-03-14 version 1.04 - added \A, \z, \Z, \G anchors
 ! version 2026-03-13 version 1.03 - optimisations and fixes
 ! version 2026-03-11 version 1.02 - optimisations and fixes
 ! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
@@ -105,6 +106,10 @@ tokenMultiLine      bool             ! true if (?m) multiline mode active when t
 ! 'V' = Non-word boundary (\B)
 ! 'O' = Alternation operator (|)
 ! 'K' = \K reset match start - zero-width, resets where the match is reported to start
+! 'P' = Absolute start anchor (\A) - matches ONLY at position 1; ignores (?m) multiline mode entirely
+! 'T' = Absolute end anchor (\z) - matches ONLY at absolute end of string; no exceptions, ignores (?m)
+! 'J' = End-or-before-final-newline anchor (\Z) - like \z but also matches just before a trailing \n or \r\n
+! 'F' = Contiguous/previous-match-end anchor (\G) - matches only at gAnchorPos (set to pStart per findPos call)
 !-------------------------------------------------------------------------------
 
 !-------------------------------------------------------------------------------
@@ -176,6 +181,9 @@ maxRecursionDepth  long(4096)        ! limit recursion depth to protect against 
                                      !   note: you can alter the depth in code if you think a higher or lower limit is required
 recursionExceeded  bool              ! this flag is set to true when the depth has been exceeded - the searching stops and returns failed to match
 matchAttemptStart  long              ! text position where current findPos attempt started
+gAnchorPos         long              ! position for \G anchor - set by findPos to pStart each call; in matchAll
+                                     !   this naturally advances because each successive findPos call passes
+                                     !   the previous match end as pStart, so \G enforces contiguous matching
 !-------------------------------------------------------------------------------
 ! Optimisation Properties
 !-------------------------------------------------------------------------------
