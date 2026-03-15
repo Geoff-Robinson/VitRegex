@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.04
-                              14th March 2026
+                                Version 1.05
+                              15th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -641,6 +641,10 @@ BASIC CLASSES
     [a-zA-Z]     Any letter, upper or lower case
     [a-zA-Z0-9_] Any word character (same as \w)
 
+  Note that special characters generally lose their meaning inside a
+  character class so:
+    [$.*+?]      Matches a literal $, ., *, +, or ?
+
 NEGATED CLASSES
 
   A caret ^ immediately after the opening bracket negates the class,
@@ -664,6 +668,40 @@ COMBINING RANGES AND ESCAPES INSIDE CLASSES
     [\x41-\x5A]     Uppercase ASCII letters A-Z (via hex codes)
     [\d\s]          A digit or whitespace character
     [^\d\s]         Anything that is not a digit and not whitespace
+
+  Tip: to match a literal '-' or ']', place them carefully:
+
+    [-abc]          Matches '-', 'a', 'b', or 'c' (hyphen at the start).
+    [abc-]          Matches 'a', 'b', 'c', or '-' (hyphen at the end).
+    [][]            Matches ']' or '[' (closing bracket at the start).
+
+POSIX CHARACTER CLASSES
+
+  VitRegex supports (from version 1.05 onwards) standard POSIX character
+  classes inside bracket expressions. These must be enclosed in their own
+  set of brackets within the character class.
+
+    [[:digit:]]     Matches any digit (equivalent to [0-9] or \d)
+    [[:alpha:]]     Matches any letter (equivalent to [a-zA-Z])
+    [[:alnum:]]     Matches any letter or digit (equivalent to [a-zA-Z0-9])
+    [[:space:]]     Matches any whitespace character (equivalent to \s)
+    [[:blank:]]     Matches space or tab characters only
+    [[:lower:]]     Matches any lowercase letter (equivalent to [a-z])
+    [[:upper:]]     Matches any uppercase letter (equivalent to [A-Z])
+    [[:xdigit:]]    Matches any hexadecimal digit (equivalent to [0-9A-Fa-f])
+    [[:punct:]]     Matches any punctuation character
+
+  POSIX classes can be freely mixed with other characters or ranges:
+
+    [A-Z[:digit:]_] Matches an uppercase letter, a digit, or an underscore.
+    [^[:space:]]    Matches any non-whitespace character.
+
+  POSIX character classes were added to VitRegex for backwards compatibility
+  with other tools so if users are copying and pasting complex patterns from
+  UNIX tools (grep, awk, sed), older POSIX documentation, or even some
+  databases, the patterns will "just work" without requiring manual
+  translation. Furthermore, some developers apparently find [[:xdigit:]]
+  easier to read at a glance than [0-9A-Fa-f] when writing hex validators.
 
 IMPLEMENTATION NOTE
 
@@ -3298,6 +3336,7 @@ BUG REPORTING
 10. LIMITATIONS AND BEST PRACTICES
 ===============================================================================
 
+
 CURRENT LIMITATIONS
 
   Unicode:
@@ -3311,11 +3350,13 @@ CURRENT LIMITATIONS
   Lookbehind length estimation:
     The compile-time min/max length analysis of lookbehind sub-patterns does
     not handle all constructs. Backreferences inside a lookbehind, for example,
-    may cause the length to be estimated conservatively as 0/0.
-
-  No POSIX character classes:
-    Constructs like [:alpha:], [:digit:] inside character classes are not
-    supported. Use their escape sequence equivalents (\w, \d, etc.) instead.
+    may cause the length to be estimated conservatively as 0/0.  Many major
+    regex engines (like PCRE) avoid this "problem" by strictly forbidding
+    backreferences (or any variable-length constructs) inside lookbehinds
+    altogether. By allowing them but falling back to a conservative 0/0
+    length estimate, VitRegex is far more flexible - it will get the
+    correct result even if it means the lookbehind isn't strictly bounded
+    at compile time so may have more work to do at search time.
 
   No conditional patterns:
     (?(condition)yes|no) conditional expressions are not currently supported.
@@ -3323,16 +3364,9 @@ CURRENT LIMITATIONS
   No recursive patterns:
     (?R) or (?1) recursive sub-pattern calls are not currently supported.
 
-  No \G anchor:
-    \G (assert position at end of previous match) is not currently supported.
-
   No Unicode property escapes:
     \p{} and \P{} Unicode property classes are not currently supported.
 
-  Beta status?:
-    This is the first public release and many people consider "Version 1" to
-    always be a "beta" release.  I did have an earlier very limited beta but
-    got no bug reports.  Anyway check it out and test accordingly.
 
 BEST PRACTICES
 
@@ -3389,7 +3423,17 @@ BEST PRACTICES
   10. Use named groups in complex patterns.
       Named groups make patterns self-documenting and protect against breakage
       when you add or remove groups, since named access does not rely on
-      position numbering.
+      position numbering.  This is somewhat analogous to ommited() function
+      in Clarion that is used within procedures to check if an optional
+      parameter (defined in the prototype with angle brackets <>) was passed
+      or left blank by the caller.  Early versions of Clarion for Windows
+      (as it was called back then) only allowed you to specify a parameter
+      number (and you had to be careful with classes as the class name itself
+      was an implicit/hidden first parameter in class methods).  My memory is
+      probably a little hazy but I think it was C6 that first allowed parameter
+      names in omitted statements such that if you added a parameter or
+      shuffled them around it did not break your code.  So same deal here with
+      using named groups in your regex rather than relying on position number.
 
   11. Use \K for prefix-preserving replacements.
       When you want to replace only part of a match while leaving context
@@ -3456,6 +3500,12 @@ warning note under unknown escape sequences below.
     '[VitRegex.compileRegex] Invalid quantifier: min (N) > max (M) at position N in: <pattern>'
       A counted quantifier {n,m} has n greater than m, e.g. {5,3}.
 
+    '[VitRegex.compileRegex] Minimum quantifier is too large (must be under a million): (nnnnnn) at position N in: <pattern>'
+    '[VitRegex.compileRegex] Maximum quantifier is too large (must be under a million): (nnnnnn) at position N in: <pattern>'
+      A quantifier was too large. I have made the limit less than a million so 999999.
+      If you *really* need it higher let me know and I can adjust it - potentially up
+      to 2097152 bytes being the limit of a long.
+
     '[VitRegex.compileRegex] Unterminated character class "[" at position N in: <pattern>'
       A [ was opened but no matching ] was found before end of pattern.
 
@@ -3472,6 +3522,7 @@ warning note under unknown escape sequences below.
 
     '[VitRegex.compileRegex] Incomplete hex escape inside character class in: <pattern>'
       A \xNN inside [...] did not have two hex digits available.
+
 
   COMPILATION WARNINGS
   These set lastError but compileRegex() still returns true. The pattern
@@ -3654,6 +3705,16 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+  Version 1.05 -- 15th March 2026
+    VitRegex.clw                            6296 lines
+    VitRegex debug version with tracing.clw 6501 lines
+
+  - Added support for POSIX character classes inside bracket expressions.
+  - Supported classes: [:digit:], [:alpha:], [:alnum:], [:space:], [:blank:],
+    [:lower:], [:upper:], [:xdigit:], [:punct:].
+  - Optimised POSIX compilation using pre-calculated 256-bit bitmaps.
+  - further improvements to documenation
+
   Version 1.04 -- 14th March 2026
     VitRegex.clw                            6241 lines
     VitRegex debug version with tracing.clw 6445 lines
@@ -3755,6 +3816,33 @@ A. CHARACTER CLASS REFERENCE
   [\x41-\x5A]      Characters from hex 41 (A) to hex 5A (Z)
   [^0-9]           Any non-digit
   [^ \t\r\n]       Any non-whitespace (simple)
+
+  \d               Any digit (0-9)
+  \D               Any non-digit
+  \w               Any word character (a-z, A-Z, 0-9, _)
+  \W               Any non-word character
+  \s               Any whitespace character (space, tab, \r, \n, \f, \v)
+  \S               Any non-whitespace character
+  \h               Any horizontal whitespace (space, tab)
+  \H               Any non-horizontal whitespace
+  \v               Any vertical whitespace (\r, \n, \f, \v)
+  \V               Any non-vertical whitespace
+
+  POSIX CLASSES (Must be used inside standard brackets, e.g., [[:digit:]])
+  -------------   -------------------------------------------------------
+  [:digit:]       Any digit (0 through 9)
+  [:alpha:]       Any letter (a-z, A-Z)
+  [:alnum:]       Any letter or digit
+  [:space:]       Any whitespace (space, tab, \r, \n, \f, \v)
+  [:blank:]       Space or tab only
+  [:lower:]       Any lowercase letter (a-z)
+  [:upper:]       Any uppercase letter (A-Z)
+  [:xdigit:]      Any hexadecimal digit (0-9, A-F, a-f)
+  [:punct:]       Any punctuation character (!"#$%&'()*+,-./:;<<=>?@[\]^_`{{|}~)
+
+  Note: POSIX classes can be combined or negated inside the outer brackets:
+  [[:alpha:]0-9_] Matches any letter, digit, or underscore
+  [^[:digit:]]    Matches any non-digit
 
   COMBINING ELEMENTS
 
@@ -4216,10 +4304,10 @@ MIGRATING FROM OTHER REGEX LIBRARIES
   PCRE / PCRE2:
     - VitRegex does not support: (?R) recursion, (?1) sub-routine calls,
       (?(condition)yes|no) conditionals, \p{} Unicode properties,
-      \G anchor, (*VERB) control verbs, possessive character class shortcuts.
+      (*VERB) control verbs, possessive character class shortcuts.
     - Variable-length lookbehind is supported by VitRegex (PCRE2 only; PCRE1 requires
       fixed length).
-    - \K and \R are supported by VitRegex.
+    - \K and \R and \G are supported by VitRegex.
 
   JavaScript (ECMAScript):
     - VitRegex uses \d{n,m} braces; in JavaScript these are the same.
@@ -4233,8 +4321,9 @@ MIGRATING FROM OTHER REGEX LIBRARIES
     - No inline (? ...) option groups with scope -- use (?i) globally.
 
   POSIX (grep, awk):
-    - VitRegex uses PCRE syntax, not POSIX syntax.
-    - POSIX [:alpha:], [:digit:] class names are not supported; use \w, \d.
+    - VitRegex implements both Perl/PCRE syntax *and* POSIX syntax for
+      character classes, so [:digit:], [:alpha:], [:alnum:], [:space:],
+      [:blank:], [:lower:], [:upper:], [:xdigit:], [:punct:] are all supported
     - In POSIX ERE, + and ? are standard; in VitRegex they are too.
     - POSIX BRE \( \) escaping is not used; VitRegex uses unescaped ( ).
 
@@ -4277,5 +4366,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.04 -- 14th March 2026
+End of VitRegex Documentation -- Version 1.05 -- 15th March 2026
 ===============================================================================

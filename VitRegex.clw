@@ -28,19 +28,25 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-14 version 1.04
+! 2026-03-14 version 1.05
+!  - Added support for POSIX character classes inside bracket expressions.
+!  - Supported classes: [:digit:], [:alpha:], [:alnum:], [:space:], [:blank:],
+!    [:lower:], [:upper:], [:xdigit:], [:punct:].
+!  - Optimised POSIX compilation using pre-calculated 256-bit bitmaps.
+!
+! 2026-03-14 version 1.04
 !  - added new anchors as suggested by MarkS.
 !   \A (absolute start anchor),
 !   \z (absolute end anchor),
 !   \Z (end or before final newline anchor),
 !   \G (contiguous/previous-match-end anchor)
 !
-! version 2026-03-13 version 1.03
+! 2026-03-13 version 1.03
 !  - couple of fixes and minor optimisations
 !  - added remainingIters to groupStackQType used for iterations remaining
 !    where we have {n} exact repeats
 !
-! version 2026-03-11 version 1.02
+! 2026-03-11 version 1.02
 !  - limit quantifier specs to less than a million (999999 is plenty)
 !  - fix:  []] means "character class containing ]" as the first character
 !          inside [...] should be treated as the literal ], not the closing
@@ -51,11 +57,11 @@
 !  - fix: regex ^a(bc+|b[eh])g|.h$ on 'abh' should match bh
 !  - fix: potential "nested groups" catastrophic backtracking problem
 !
-! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
+! 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
 !
-! version 2026-03-05 version 1.0 - first public release
+! 2026-03-05 version 1.0 - first public release
 !
-! version 2026-02-06 initial beta 1
+! 2026-02-06 version initial beta 1
 !
 MEMBER
 
@@ -72,13 +78,22 @@ MEMBER
   end
 
 ! Pre-calculated character class bitmaps (256 bits = 32 bytes)
-wordCharBitmap     string('<0,0,0,0,0,0,255,3,254,255,255,135,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
-wordCharLongs      long,dim(8),over(wordCharBitMap)
-digitBitmap        string('<0,0,0,0,0,0,255,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
-digitLongs         long,dim(8),over(digitBitMap)
-whitespaceBitmap   string('<0,38,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
-hWhitespaceBitmap  string('<0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0>'),static
-vWhitespaceBitmap  string('<0,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+wordCharBitmap      string('<0,0,0,0,0,0,255,3,254,255,255,135,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+wordCharLongs       long,dim(8),over(wordCharBitMap)
+digitBitmap         string('<0,0,0,0,0,0,255,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+digitLongs          long,dim(8),over(digitBitMap)
+whitespaceBitmap    string('<0,38,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+hWhitespaceBitmap   string('<0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0>'),static
+vWhitespaceBitmap   string('<0,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+
+! POSIX specific bitmaps
+alphaBitmap         string('<0,0,0,0,0,0,0,0,254,255,255,7,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+alnumBitmap         string('<0,0,0,0,0,0,255,3,254,255,255,7,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+lowerBitmap         string('<0,0,0,0,0,0,0,0,0,0,0,0,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+upperBitmap         string('<0,0,0,0,0,0,0,0,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+xdigitBitmap        string('<0,0,0,0,0,0,255,3,126,0,0,0,126,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+blankBitmap         string('<0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+punctBitmap         string('<0,0,0,0,254,255,0,252,1,0,0,248,1,0,0,120,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 
 !===============================================================================
 ! VitRegex.construct - Constructor
@@ -179,13 +194,13 @@ x             long,auto
 vitRegex.start  Procedure()
 !===============================================================================
   code
-  self.freePatterns()             ! Return StringTheory objects to pool
-  free(self.matchGroups)          ! Clear match results
-  free(self.groupStack)           ! Clear backtracking stack
+  self.freePatterns()                  ! Return StringTheory objects to pool
+  free(self.matchGroups)               ! Clear match results
+  free(self.groupStack)                ! Clear backtracking stack
 
-  self.compiledPattern.free()     ! Clear stored pattern
-  self.lastError.free()           ! Clear errors
-  self.groupNames.freeLines()     ! Clear named groups lines
+  self.compiledPattern._dataEnd = 0    !free()     ! Clear stored pattern
+  self.lastError._dataEnd = 0          !free()           ! Clear errors
+  self.groupNames.freeLines()          ! Clear named groups lines
 
   ! Reset counters and flags
   self.groupCounter = 0
@@ -194,11 +209,11 @@ vitRegex.start  Procedure()
   self.dotAll     = false
   self.extendedMode = false
 
-  self.literalPrefix.free()
+  self.literalPrefix._dataEnd = 0      !free()
   self.literalPrefixNoCase = false
-  self.literalSuffix.free()
+  self.literalSuffix._dataEnd = 0      !free()
   self.literalSuffixNoCase = false
-  self.requiredToken.free()
+  self.requiredToken._dataEnd = 0      !free()
   self.requiredTokenNoCase :=: false   ! clear the array
   self.minMatchLength = 0              ! Reset minimum match length
   clear(self.firstCharSet,-1)          ! Reset first character set bitmap
@@ -268,6 +283,9 @@ hx2                      long,auto
 closingBracket           long,auto
 tmpBitmap                string(32),auto
 tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
+sqBracketCount           long,auto
+posixEnd                 long,auto
+posixMap                 &string
   code
 
   if ~address(pRegex) or size(pRegex) < 1
@@ -287,7 +305,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 
   ! Create matchGroups[1] for Group 0 (the full match)
   clear(self.matchGroups)
-  add(self.matchGroups)    ! Position [1] = Group 0
+  add(self.matchGroups)        ! Position [1] = Group 0
 
   !-----------------------------------------------------------------------------
   ! MAIN COMPILATION loop - Process each character
@@ -297,7 +315,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 
     ! Initialize token variables for this character
     tokenType = ''
-    tokenValue.free()
+    tokenValue._dataEnd = 0    !free()
     thisGroupID = 0
     thisGroupName._dataEnd = 0 !free()
     isCapturing = true
@@ -429,7 +447,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
               self.compilerRetCode = false
               return false
             end
-            thisGroupName.free()
+            thisGroupName._dataEnd = 0 !free()
           else
             ! No closing > found - treat as literal
             tokenType = 'L'
@@ -465,13 +483,13 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
         case b                       ! inlined code for: if self.isWhiteSpace(c) then cycle.
         of 32 orof 9 orof 13 orof 10 ! <space> orof <tab> orof <carriage return> orof <line feed> ! space tab CR LF
           cycle
-        of 35 ! #
+        of 35                        ! #
           ! Handle comments: # to end of line
           loop while x < len
             x += 1
             ! Stop at CR or LF
             c = pRegex[x]
-            case b  ! val(pRegex[x])
+            case b                   ! val(pRegex[x])
             of 13 orof 10
               break
             end
@@ -534,7 +552,7 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
       ! {n,m} = between n and m times
       ! Can be made lazy with ? or possessive with +
       !-------------------------------------------------------------------------
-      of 123                 ! {                                                                  ! this is '{{' where {{ represents a single {
+      of 123                 ! {                                                    ! this is '{{' where {{ represents a single {
         y = records(self.patterns)
         if y > 0
           loop quantEnd = x+1 to len
@@ -570,18 +588,18 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 
               ! Handle the different forms
               case tokenValue.records()
-              of 1                                                                  ! {n} - exact count
+              of 1                                               ! {n} - exact count
                 self.patterns.quantMax = self.patterns.quantMin
-              of 2
+              of 2                                               ! {n,m} or {n,}
                 tokenValue.setValueFromLine(2)
-                if tokenValue._dataEnd > 6  ! more than 999999 so a million or more
+                if tokenValue._dataEnd > 6                       ! more than 999999 so a million or more
                   self.lastError.setValue('[VitRegex.compileRegex] Maximum quantifier is too large (must be under a million): (' & |
                         tokenValue.getvalue() & ') at position ' & x & ' in: ' & pRegex)
                   self.lastError.trace()
                   self.compilerRetCode = false
                   return false
                 end
-                                                                 ! {n,m} or {n,}
+
                 if tokenValue._dataEnd
                   self.patterns.quantMax = tokenValue.valuePtr[1 : tokenValue._dataEnd]
                 else
@@ -650,26 +668,33 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 
       of 91 ! '['
         y = x
-        ! Find the closing ]
+        sqBracketCount = 1
+
+        ! Find the closing ] allowing for nested POSIX brackets like [[:digit:]]
         loop
-          y = self.stTmp.findChar(']', y+1,,pRegex)
-          if ~y then break.
-
-          ! ] as the FIRST char inside [ (or first after [^) is a literal, not the closer.
-          ! Standard regex rule: []] matches ] and [^]] matches anything except ]
-          if y = x + 1 then cycle.                               ! ] immediately after [
-          if y = x + 2 and pRegex[x+1] = '^' then cycle.         ! ] immediately after [^
-
-          if pRegex[y-1] = '\'
-            ! Check if the ] is *really* escaped, allowing for when a \ is escaping itself (e.g., [\\])
-            z = 1
-            loop while y - z > x and pRegex[y - z] = '\'
-              z += 1
-            end
-            ! cycle if odd number of backslashes
-            if band(z - 1, 1) then cycle.        ! z starts at 1, so (z-1) is the number of backslashes
+          y += 1
+          if y > len
+            y = 0
+            break
           end
-          break
+
+          ! Ignore escaped characters
+          if pRegex[y] = '\'
+            y += 1
+            cycle
+          end
+
+          if pRegex[y] = '['
+            sqBracketCount += 1
+          elsif pRegex[y] = ']'
+            ! ] as the FIRST char inside [ (or first after [^) is a literal, not a closer.
+            ! Standard regex rule: []] matches ] and [^]] matches anything except ]
+            if y = x + 1 then cycle.                               ! ] immediately after [
+            if y = x + 2 and pRegex[x+1] = '^' then cycle.         ! ] immediately after [^
+
+            sqBracketCount -= 1
+            if sqBracketCount = 0 then break.
+          end
         end
 
         if y and y > x+1
@@ -703,6 +728,36 @@ tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 !  bshift(1, band(x, 7))  creates bit mask
 !---------
           loop while hx1 <= tokenValue._dataEnd
+            !-------------------------------------------------------------------
+            ! CHECK FOR POSIX CHARACTER CLASS: [:name:]
+            !-------------------------------------------------------------------
+            if hx1 + 8 <= tokenValue._dataEnd and tokenValue.valuePtr[hx1] = '[' and tokenValue.valuePtr[hx1+1] = ':'
+              posixEnd = self.stTmp.findChars(':]',hx1+2,,tokenValue.valuePtr[1 : tokenValue._dataEnd]) ! Search for closing ':]'
+              if posixEnd
+                case lower(tokenValue.valuePtr[hx1+2 : posixEnd-1])
+                of 'digit'  ; posixMap &= digitBitmap
+                of 'alpha'  ; posixMap &= alphaBitmap
+                of 'alnum'  ; posixMap &= alnumBitmap
+                of 'space'  ; posixMap &= whitespaceBitmap
+                of 'blank'  ; posixMap &= blankBitmap
+                of 'lower'  ; posixMap &= lowerBitmap
+                of 'upper'  ; posixMap &= upperBitmap
+                of 'xdigit' ; posixMap &= xdigitBitmap
+                of 'punct'  ; posixMap &= punctBitmap
+                else
+                  posixMap &= null
+                end
+
+                if not posixMap &= null
+                  loop hx2 = 1 to 32
+                    tmpBitmapBytes[hx2] = bor(tmpBitmapBytes[hx2], val(posixMap[hx2]))
+                  end
+                  hx1 = posixEnd + 2
+                  cycle
+                end
+              end
+            end
+
             !-------------------------------------------------------------------
             ! HANDLE ESCAPE SEQUENCES
             !-------------------------------------------------------------------
@@ -1687,7 +1742,7 @@ currentNoCase    bool(false)  ! Track case sensitivity for the accumulation
 
     ! Alternation (|) kills global requirement analysis
     if self.patterns.tokenType = 'O'
-      self.requiredToken.free(true) ! true clears lines queue
+      self.requiredToken.free(true)           ! true clears lines queue
       return
     end
 
@@ -1788,10 +1843,10 @@ x           long,auto
 closingPos  long,auto
 startPos    long,auto
 groupReps   long,auto
-tmpPrefix   &StringTheory           ! probably safer than using self.stTmp
+tmpPrefix   &StringTheory             ! probably safer than using self.stTmp
   code
 
-  self.literalPrefix._dataEnd = 0   ! self.literalPrefix.free()
+  self.literalPrefix._dataEnd = 0     ! self.literalPrefix.free()
   if records(self.patterns) = 0 then return.
 
   get(self.patterns, 1)
@@ -1808,7 +1863,7 @@ tmpPrefix   &StringTheory           ! probably safer than using self.stTmp
   ! PHASE 1: Process First Token (Group or Literal)
   !-----------------------------------------------------------------------------
   case val(self.patterns.tokenType)
-  of 71                             ! 'G'
+  of 71                               ! 'G'
     if self.patterns.value._DataEnd <> 1 or self.patterns.value.valuePtr[1] <> '('
       return
     end
@@ -2269,7 +2324,7 @@ hasTopLevelAlt bool(false) ! set to true when we encounter a top-level alternati
     ! SIMPLE TOKENS: Add minimum characters (len * qty)
     !---------------------------------------------------------------------------
     case val(self.patterns.tokenType)
-    of 76  ! 'L' - Literal
+    of 76          ! 'L' - Literal
       ! Multiply by string length
       minLen += self.patterns.quantMin * self.patterns.value._DataEnd
 
@@ -2279,7 +2334,7 @@ hasTopLevelAlt bool(false) ! set to true when we encounter a top-level alternati
       ! \R minimum is 1 char per repetition (could be 2 for CRLF but min is 1)
       minLen += self.patterns.quantMin
 
-    of 82  ! 'R' - Backreference
+    of 82          ! 'R' - Backreference
       ! Backreferences can be 0 length
       ! Conservative: assume 0 length
     end
@@ -2513,7 +2568,7 @@ foundChar      bool,auto
         ! 'A' - . (any character)
         !-----------------------------------------------------------------------
         of 65
-          clear(tmpBitmap, 1)                   ! Matches all 256 characters
+          clear(tmpBitmap, 1)                     ! Matches all 256 characters
           if ~self.dotAll
             ! Matches all except vertical whitespace
             loop charVal = 10 to 13               ! Clear LF, VT, FF, CR
@@ -2653,16 +2708,16 @@ foundChar      bool,auto
   !-----------------------------------------------------------------------------
   ! ZERO-WIDTH ANCHORS: Can't optimise
   !-----------------------------------------------------------------------------
-  of 78 orof 66 orof 86 orof 80 orof 70  ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'P' (\A) orof 'F' (\G)
+  of 78 orof 66 orof 86 orof 80 orof 70   ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'P' (\A) orof 'F' (\G)
     return                                ! Anchors are zero-width, can't determine first char
 
-  of 81                  ! 'Q' - Assertions (lookahead/lookbehind)
-    return               ! Zero-width assertions
+  of 81                                   ! 'Q' - Assertions (lookahead/lookbehind)
+    return                                ! Zero-width assertions
 
   !-----------------------------------------------------------------------------
   ! LITERAL: Set bit for this character
   !-----------------------------------------------------------------------------
-  of 76                  ! 'L'
+  of 76                                   ! 'L'
     ! Check if optional
     if self.patterns.quantMin = 0 then return.
 
@@ -4838,9 +4893,9 @@ bChar              byte,over(cChar)
           !---------------------------------------------------------------------
           ! EXTRA ITERATIONS: greedy backtrack - try most extras first
           !---------------------------------------------------------------------
-          loop z = matchCount to 0 by -1   ! Note: reusing z; original startTextPos no longer needed
+          loop z = matchCount to 0 by -1        ! Note: reusing z; original startTextPos no longer needed
             if z = 0
-              checkPos = textPos            ! No extra iterations: start continuation right after required iters
+              checkPos = textPos                ! No extra iterations: start continuation right after required iters
               ! Restore capture to last-required-iteration value
               if thisGroupID > 0
                 if thisGroupID < records(self.matchGroups)
@@ -4881,7 +4936,7 @@ bChar              byte,over(cChar)
 
         ! Exact repetition {n}: try continuation directly
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
-          return true  ! Success!
+          return true   ! Success!
         end
 
         !-----------------------------------------------------------------------
@@ -5067,20 +5122,20 @@ bChar              byte,over(cChar)
           if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1)
             return true  ! Success with minimal matches
           end
-          get(self.patterns, patternPos) ! restore queue buffer
+          get(self.patterns, patternPos)                          ! restore queue buffer
         end
 
         ! Can't match rest - try matching one more of this token
         if (qMax <> -1 and matchCount >= qMax) or scanPos > len then break.
 
         ! Inline CheckChar (optimisations for common cases)
-        cChar = pText[scanPos]                           ! this has bChar over it
+        cChar = pText[scanPos]                                    ! this has bChar over it
 
         !note:  decided to inline most common cases to save call to checkChar
-        case b                                           ! val(c)      note: not bchar/val(cChar) !!
-        of 76                                            ! 'L' !literal
+        case b                                                    ! val(c)      note: not bchar/val(cChar) !!
+        of 76                                                     ! 'L' !literal
           ! Optimised string Check
-          if self.patterns.value._dataEnd = 1              ! single char
+          if self.patterns.value._dataEnd = 1                     ! single char
             if self.patterns.noCase                               !  Text needs vrToLower(), Pattern is ALREADY Lower() from Compile
               if vrToLower(bChar) <> val(self.patterns.value.valuePtr[1]) then break.
             else
@@ -5090,7 +5145,7 @@ bChar              byte,over(cChar)
             end
           else
             ! multichar literal
-            z = scanPos + self.patterns.value._dataEnd - 1 ! endPos
+            z = scanPos + self.patterns.value._dataEnd - 1        ! endPos
             if z > len then break.
             if self.patterns.noCase
               if vrMemiCmp(address(self.patterns.value.valuePtr), address(pText)+scanPos-1,self.patterns.value._dataEnd)
@@ -5105,17 +5160,17 @@ bChar              byte,over(cChar)
           scanPos += self.patterns.value._dataEnd
           matchCount += 1
 
-        of 65                           ! 'A' - ANY CHARACTER (.)
+        of 65                                         ! 'A' - ANY CHARACTER (.)
           if ~self.patterns.tokenDotAll               ! not dotAll so matches everything except newLines (dotAll matches everything)
            case bChar
-            of 10 to 13                 !  \v = LF, VT, FF, CR (we Inline isVerticalWhitespace)
+            of 10 to 13                               !  \v = LF, VT, FF, CR (we Inline isVerticalWhitespace)
               break
             end
           end
           scanPos += 1
           matchCount += 1
 
-        of 85                           ! 'U' - \R (Generic line break)
+        of 85                                         ! 'U' - \R (Generic line break)
           z = self.checkLineBreak(pText, scanPos, len)
           if z > 0
             scanPos += z
@@ -5124,7 +5179,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 68                           ! 'D' \d = [0-9] digits
+        of 68                                         ! 'D' \d = [0-9] digits
           case bChar
           of 48 to 57
             scanPos += 1
@@ -5133,7 +5188,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 87                           ! 'W' \w = [a-zA-Z0-9_]
+        of 87                                         ! 'W' \w = [a-zA-Z0-9_]
           case bChar
           of 97 to 122 orof 65 to 90 orof 48 to 57 orof 95
             scanPos += 1
@@ -5142,7 +5197,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 83                           ! 'S' \s = space, tab, CR, LF
+        of 83                                         ! 'S' \s = space, tab, CR, LF
           case bChar
           of 32 orof 9 orof 13 orof 10
             scanPos += 1
@@ -5151,7 +5206,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 72                           ! 'H' \h  Horizontal Whitespace ie. space, tab, or non-breaking space
+        of 72                                         ! 'H' \h  Horizontal Whitespace ie. space, tab, or non-breaking space
           case bChar
           of 32 orof 9 orof 160
             scanPos += 1
@@ -5160,7 +5215,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 73                           ! 'I' \v = LF, VT, FF, CR
+        of 73                                         ! 'I' \v = LF, VT, FF, CR
           case bChar
           of 10 to 13
             scanPos += 1
@@ -5169,7 +5224,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 88                           ! 'X' \D = not digit
+        of 88                                         ! 'X' \D = not digit
           case bChar
           of 48 to 57
             break
@@ -5178,7 +5233,7 @@ bChar              byte,over(cChar)
             matchCount += 1
           end
 
-        of 89                           ! 'Y' \W = not word char
+        of 89                                         ! 'Y' \W = not word char
           case bChar
           of 97 to 122 orof 65 to 90 orof 48 to 57 orof 95
             break
@@ -5187,16 +5242,16 @@ bChar              byte,over(cChar)
             matchCount += 1
           end
 
-        of 90                           ! 'Z' \S = not whitespace
+        of 90                                         ! 'Z' \S = not whitespace
           case bChar
-          of 32 orof 9 orof 13 orof 10  ! space,tab,CR,LF
+          of 32 orof 9 orof 13 orof 10                ! space,tab,CR,LF
             break
           else
             scanPos += 1
             matchCount += 1
           end
 
-        of 67                           ! 'C' - CHARACTER CLASS ([...]) using bitmap lookup constructed at regex compile time
+        of 67                                         ! 'C' - CHARACTER CLASS ([...]) using bitmap lookup constructed at regex compile time
           z = bChar
           if band(val(self.patterns.bitMap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
             scanPos += 1
@@ -5205,7 +5260,7 @@ bChar              byte,over(cChar)
             break
           end
 
-        of 82                           ! 'R' - Backreference (LAZY version)
+        of 82                                         ! 'R' - Backreference (LAZY version)
           refIdx = self.patterns.value.getValue() + 1
           if refIdx > records(self.matchGroups)
             break
@@ -5267,10 +5322,10 @@ bChar              byte,over(cChar)
         if scanPos > len then break.
 
         ! OPTIMISATION: Inline CheckChar (greedy version)
-        cChar = pText[scanPos]                           ! bChar overlay
+        cChar = pText[scanPos]                             ! bChar overlay
 
-        case b                                           ! tokenType, not character value
-        of 76                                            ! 'L' - Literal
+        case b                                             ! tokenType, not character value
+        of 76                                              ! 'L' - Literal
           if self.patterns.value._dataEnd = 1
             if self.patterns.noCase
               if vrToLower(bChar) <> val(self.patterns.value.valuePtr[1]) then break.
