@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.05
-                              15th March 2026
+                                Version 1.06
+                              16th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3523,6 +3523,9 @@ warning note under unknown escape sequences below.
     '[VitRegex.compileRegex] Incomplete hex escape inside character class in: <pattern>'
       A \xNN inside [...] did not have two hex digits available.
 
+    '[VitRegex.compileRegex] Trailing backslash at end of pattern in: <pattern>'
+      An escape is not closed - there is a \ at the end of the pattern
+
 
   COMPILATION WARNINGS
   These set lastError but compileRegex() still returns true. The pattern
@@ -3704,6 +3707,35 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 ===============================================================================
 14. VERSION HISTORY
 ===============================================================================
+
+  Version 1.06 -- 16th March 2026
+    VitRegex.clw                            6339 lines
+    VitRegex debug version with tracing.clw 6544 lines
+
+  - Change to returnStToPool to return null rather than set object ref to null
+    and also free value and lines queue on returning object to the pool
+  - optimisation of setting bitmaps for character classes - more cases where
+    we now do it in longs rather than bytes (so 8 operations rather than 32)
+  - check escaped literals are in list '\[](){{}.*+?|^$' otherwise give
+    warning but still treat following char as a literal
+  - optimise some code relating to recently added POSIX support
+  - some code cleanup and combining of separate tests
+  - now testing for Trailing backslash at end of pattern which will now
+    make compile fail with error:
+        '[VitRegex.compileRegex] Trailing backslash at end of pattern'
+  - check that pStart=1 before calling st.split() on pure literal noCase path
+  - optimisation: findPos:  remove redundant get(self.patterns, 1)
+  - optimisation: tryMatch: lazy \R re-walked from textPos every iteration,
+    but we can just use scanPos which is already tracking the exact
+    cumulative position.
+  - optimisation: ESCAPE SEQUENCES: use pre-calculated global bitmaps wherever
+    possible and add missing cases ('H', 'I', 'X', 'Y', 'Z')
+  - optimisation: analyseMinLength: in several places where it was getting
+    complex this simply threw up its arms and said "to complex" and took a
+    minimal conservative count.  This is now more sophisticated and uses
+    analyseSubPatternLengths to accurately calculate lengths for nested groups.
+    Note this does *not* alter the seach results but speeds things up by
+    allowing findPos to reject any text that is "too short" immediately.
 
   Version 1.05 -- 15th March 2026
     VitRegex.clw                            6296 lines
@@ -4366,5 +4398,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.05 -- 15th March 2026
+End of VitRegex Documentation -- Version 1.06 -- 16th March 2026
 ===============================================================================

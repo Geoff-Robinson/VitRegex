@@ -430,6 +430,6 @@ timeStamp             Procedure(),string                                ! Return
 !-------------------------------------------------------------------------------
 ! Object Pool Management
 !-------------------------------------------------------------------------------
-getStFromPool         Procedure(),*StringTheory                ! Gets a StringTheory object from pool (or creates new)
-returnStToPool        Procedure(StringTheory pSt)              ! Returns a StringTheory object to the pool
+getStFromPool         Procedure(),*StringTheory                         ! Gets a StringTheory object from pool (or creates new)
+returnStToPool        Procedure(StringTheory pSt),*StringTheory         ! Returns a StringTheory object to the pool, returns null
  end
