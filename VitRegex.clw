@@ -28,6 +28,23 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! 2026-03-21 version 1.07
+!  - Change to allow \Z to handle a trailing lone CR (for old Mac files)
+!  - Claude informed me that "most" regex engines' multiline mode only treats
+!    \n (10) and \r (13) as line separators for ^/$, not VT (11) or FF (12).
+!    VitRegex previously allowed for LF, VT, FF, CR so this has been changed
+!    to just CR 13 and LF 10 for modern PCRE compatibility.
+!  - in the previous version we did an optimisation on Lazy \R backtracking. I
+!    realised we could do exactly the same on Greedy case and implemented it.
+!  - in previous version (1.06) there was a change "check escaped literals are
+!    in list '\[](){{}.*+?|^$' otherwise give warning but still treat
+!    following char as a literal".  I now have found in
+!      https://en.wikipedia.org/wiki/Perl_Compatible_Regular_Expressions
+!    that "any non-alpha-numeric character may be escaped to mean its literal
+!    value by prefixing a \ (backslash) before the character." so the warning
+!    has been relaxed and only now occurs for alpha-numeric chars (that haven't
+!    already been processed due to having a special meaning).
+!
 ! 2026-03-16 version 1.06
 !  - Change to returnStToPool to return null rather than set object ref to null
 !    and also free value and lines queue on returning object to the pool
@@ -233,8 +250,8 @@ vitRegex.start  Procedure()
   free(self.matchGroups)               ! Clear match results
   free(self.groupStack)                ! Clear backtracking stack
 
-  self.compiledPattern._dataEnd = 0    !free()     ! Clear stored pattern
-  self.lastError._dataEnd = 0          !free()           ! Clear errors
+  self.compiledPattern._dataEnd = 0    ! free()     ! Clear stored pattern
+  self.lastError._dataEnd = 0          ! free()     ! Clear errors
   self.groupNames.freeLines()          ! Clear named groups lines
 
   ! Reset counters and flags
@@ -244,11 +261,11 @@ vitRegex.start  Procedure()
   self.dotAll     = false
   self.extendedMode = false
 
-  self.literalPrefix._dataEnd = 0      !free()
+  self.literalPrefix._dataEnd = 0      ! free()
   self.literalPrefixNoCase = false
-  self.literalSuffix._dataEnd = 0      !free()
+  self.literalSuffix._dataEnd = 0      ! free()
   self.literalSuffixNoCase = false
-  self.requiredToken._dataEnd = 0      !free()
+  self.requiredToken._dataEnd = 0      ! free()
   self.requiredTokenNoCase :=: false   ! clear the array
   self.minMatchLength = 0              ! Reset minimum match length
   clear(self.firstCharSet,-1)          ! Reset first character set bitmap
@@ -496,7 +513,8 @@ posixMap                 &string
 
       ! All other escaped characters become literals
       else
-        if ~self.stTmp.containsByte(b,'\[](){{}.*+?|^$') ! note b is over c
+        if band(val(alNumBitmap[bshift(b, -3) + 1]), bshift(1, band(b, 7))) ! see vers 1.07 notes
+!        if ~self.stTmp.containsByte(b,'\[](){{}.*+?|^$') ! note b is over c
           ! Unknown escape sequence - could be user error so decided to give warning but still treat as literal
           self.lastError.setValue('[VitRegex.compileRegex] Warning: unknown escape sequence \' & c & ' at position ' & x-1 & ' treated as literal in: ' & pRegex)
           self.lastError.trace()
@@ -1581,7 +1599,7 @@ lvl       long,auto
     if self.patterns.tokenType = 'O'  ! '|'
 
       !-------------------------------------------------------------------------
-      ! FIND end of LEVEL (for linkIndex)
+      ! FIND END OF LEVEL (for linkIndex)
       !-------------------------------------------------------------------------
       ! Scan forward to find the closing bracket of this level
       !-------------------------------------------------------------------------
@@ -1783,7 +1801,7 @@ currentNoCase    bool(false)  ! Track case sensitivity for the accumulation
     if tokenCount >= maximum(self.requiredTokenNoCase,1) then break.
 
     ! Skip contents of optional/negative blocks
-    if x <= skipTo then cycle.
+    if x <= skipTo then cycle.  ! do not remove!!!
 
     get(self.patterns, x)
 
@@ -4333,8 +4351,8 @@ sVal       string(4),over(len)
 ! 6. On failure, try alternation if available
 !
 ! PARAMETERS:
-!   pText - The text being matched
-!   textPos - Current position in text (1-based)
+!   pText      - The text being matched
+!   textPos    - Current position in text (1-based)
 !   patternPos - Current position in pattern tokens (1-based)
 !   patternEnd - Last pattern position to consider (0 = use all)
 !
@@ -4344,6 +4362,7 @@ sVal       string(4),over(len)
 !
 ! NOTE: This function is RECURSIVE. Each call may spawn multiple
 ! recursive calls for quantifiers, alternation, and nested groups.
+!
 !===============================================================================
 vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0) !, bool
 !===============================================================================
@@ -5119,12 +5138,6 @@ bChar              byte,over(cChar)
     qIsLazy = self.patterns.isLazy
     qIsAtomic = self.patterns.isAtomic
 
-    ! Save reference to pattern value BEFORE any recursive calls
-    ! Recursive calls modify self.patterns, so we must preserve this
-!    savedPatternValue &= self.patterns.value
-!    savedDotAll        = self.patterns.tokenDotAll
-!    savedBitmap        = self.patterns.bitmap      !  save for lazy 'C' case
-!    savedNoCase        = self.patterns.noCase      !  save for lazy 'L' case
     !---------------------------------------------------------------------------
     ! LAZY MATCHING: Match as few as possible
     !---------------------------------------------------------------------------
@@ -5415,6 +5428,8 @@ bChar              byte,over(cChar)
           if z > 0
             scanPos += z
             matchCount += 1
+            matchesQueue.pos = scanPos   ! store cumulative position after this match
+            add(matchesQueue)
           else
             break
           end
@@ -5553,29 +5568,31 @@ bChar              byte,over(cChar)
 
         ! Calculate correct check position based on Token Type and Count
         if c = 'L'
-           z = self.patterns.value._dataEnd
-           if z < 1 then z = 1.
-           checkPos = textPos + (matchCount * z)
+          z = self.patterns.value._dataEnd
+          if z < 1 then z = 1.
+          checkPos = textPos + (matchCount * z)
         elsif c = 'R'
-           ! note: Backreferences consume refLen characters per match, not 1 character!
-           refIdx = self.patterns.value.getValue() + 1
-           get(self.matchGroups, refIdx)
-           if errorcode() or self.matchGroups.startPos < 1
-             refLen = 0
-           else
-             refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
-           end
-           if refLen < 0 then refLen = 0.
-           checkPos = textPos + (matchCount * refLen)
+          ! note: Backreferences consume refLen characters per match, not 1 character!
+          refIdx = self.patterns.value.getValue() + 1
+          get(self.matchGroups, refIdx)
+          if errorcode() or self.matchGroups.startPos < 1
+            refLen = 0
+          else
+            refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+          end
+          if refLen < 0 then refLen = 0.
+          checkPos = textPos + (matchCount * refLen)
         elsif c = 'U'
-           ! \R is variable length (1 or 2 chars) - must recalculate position
-           ! Walk through matches counting actual consumed characters
-           checkPos = textPos
-           loop z = 1 to matchCount
-             checkPos += self.checkLineBreak(pText, checkPos, len)
-           end
+          ! \R is variable length (1 or 2 chars)
+          ! Use stored positions from greedy phase - O(1) lookup instead of O(n) re-walk
+          if matchCount = 0
+            checkPos = textPos
+          else
+            get(matchesQueue, matchCount)
+            checkPos = matchesQueue.pos
+          end
         else
-           checkPos = textPos + matchCount
+          checkPos = textPos + matchCount
         end
 
         ! Recursive Call
@@ -5599,13 +5616,14 @@ bChar              byte,over(cChar)
   !-----------------------------------------------------------------------------
   case b ! val(c)
   !-----------------------------------------------------------------------------
-  ! 'N' - START of LINE ANCHOR (^)
+  ! 'N' - START OF LINE ANCHOR (^)
   !-----------------------------------------------------------------------------
   of 78  ! 'N' (Start of string/line ^)
     if self.patterns.tokenMultiLine
       ! In multiline mode, ^ matches after any newline, but not between <13> and <10>
-      if textPos = 1 or (textPos > 1 and self.isVerticalWhitespace(pText[textPos-1]) and |
-         (textPos > len or val(pText[textPos-1]) <> 13 or val(pText[textPos]) <> 10))
+      if textPos = 1 or |
+         (textPos > 1 and (pText[textPos-1] = '<13>' or pText[textPos-1] = '<10>') and |
+           (textPos > len or pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
       end
     else
@@ -5614,13 +5632,14 @@ bChar              byte,over(cChar)
     end
 
   !-----------------------------------------------------------------------------
-  ! 'E' - end of LINE ANCHOR ($)
+  ! 'E' - END OF LINE ANCHOR ($)
   !-----------------------------------------------------------------------------
   of 69  ! 'E' (End of string/line $)
     if self.patterns.tokenMultiLine
       ! $ matches before any newline, but not between <13> and <10>
-      if textPos > len or (self.isVerticalWhitespace(pText[textPos]) and |
-         (textPos = 1 or val(pText[textPos-1]) <> 13 or val(pText[textPos]) <> 10))
+      if textPos > len or |
+         ((pText[textPos] = '<13>' or pText[textPos] = '<10>') and |
+          (textPos = 1 or pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
       end
     else
@@ -5733,14 +5752,9 @@ bChar              byte,over(cChar)
   !                                      - just before a trailing CRLF pair
   !-----------------------------------------------------------------------------
   of 74                                  ! 'J'
-    if textPos > len
-      ! Case 1: absolute end - always satisfies \Z
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
-    elsif textPos = len and val(pText[len]) = 10
-      ! Case 2: just before a trailing lone LF
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
-    elsif textPos = len - 1 and len >= 2 and val(pText[len-1]) = 13 and val(pText[len]) = 10
-      ! Case 3: just before a trailing CRLF pair
+    if textPos > len                                                      |            ! absolute end - always satisfies \Z
+    or (textPos = len and (pText[len] = '<13>' or pText[len] = '<10>'))   |            ! just before a trailing lone CR or LF
+    or (textPos = len-1 and len > 1 and pText[len-1] = '<13>' and pText[len] = '<10>') ! just before a trailing CRLF
       if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
     end
 

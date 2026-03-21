@@ -4,97 +4,97 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.06
-                              16th March 2026
+                                Version 1.07
+                              21st March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
 
-1. INTRODUCTION AND FOREWORD
+1.  INTRODUCTION AND FOREWORD
 
-2. QUICK START GUIDE
-   2.1 Your First Pattern
-   2.2 Installation and Setup
-   2.3 Basic Matching
-   2.4 Extracting Groups
-   2.5 Find and Replace
-   2.6 Find All Matches
-   2.7 Splitting Text
+2.  QUICK START GUIDE
+    2.1 Your First Pattern
+    2.2 Installation and Setup
+    2.3 Basic Matching
+    2.4 Extracting Groups
+    2.5 Find and Replace
+    2.6 Find All Matches
+    2.7 Splitting Text
 
-3. PATTERN SYNTAX REFERENCE
-   3.1  Literals and Special Characters
-   3.2  Character Classes
-   3.3  Quantifiers
-   3.4  Anchors
-   3.5  Escape Sequences
-   3.6  Groups and Capturing
-   3.7  Alternation
-   3.8  Assertions (Lookahead/Lookbehind)
-   3.9  Inline Modifiers
-   3.10 Backreferences
+3.  PATTERN SYNTAX REFERENCE
+    3.1  Literals and Special Characters
+    3.2  Character Classes
+    3.3  Quantifiers
+    3.4  Anchors
+    3.5  Escape Sequences
+    3.6  Groups and Capturing
+    3.7  Alternation
+    3.8  Assertions (Lookahead/Lookbehind)
+    3.9  Inline Modifiers
+    3.10 Backreferences
 
-4. API REFERENCE
-   4.1 Class Initialization
-   4.2 Compilation Methods
-   4.3 Matching Methods
-   4.4 Bulk Operations
-   4.5 Replacement Methods
-   4.6 Group Access Methods
-   4.7 Utility Methods
+4.  API REFERENCE
+    4.1 Class Initialization
+    4.2 Compilation Methods
+    4.3 Matching Methods
+    4.4 Bulk Operations
+    4.5 Replacement Methods
+    4.6 Group Access Methods
+    4.7 Utility Methods
 
-5. ADVANCED FEATURES
-   5.1 Named Groups
-   5.2 Atomic Groups and Possessive Quantifiers
-   5.3 Lazy vs Greedy Quantifiers
-   5.4 Lookahead and Lookbehind
-   5.5 Extended Mode
-   5.6 Case Insensitive Matching
-   5.7 Multiline and DotAll Modes
-   5.8 Reset Match Start (\K)
+5.  ADVANCED FEATURES
+    5.1 Named Groups
+    5.2 Atomic Groups and Possessive Quantifiers
+    5.3 Lazy vs Greedy Quantifiers
+    5.4 Lookahead and Lookbehind
+    5.5 Extended Mode
+    5.6 Case Insensitive Matching
+    5.7 Multiline and DotAll Modes
+    5.8 Reset Match Start (\K)
 
-6. PERFORMANCE OPTIMISATIONS
-   6.1  Pattern Compilation Caching
-   6.2  Pure Literal Detection
-   6.3  Literal Prefix Optimisation
-   6.4  Literal Suffix Optimisation
-   6.5  Required Token Analysis
-   6.6  First Character Set Filtering
-   6.7  Minimum Match Length
-   6.8  Bitmap Character Classes
-   6.9  Recursion Depth Guard
-   6.10 StringTheory Object Pooling
-   6.11 Template Pre-Compilation
-   6.12 Memory Compare Optimisation
-   6.13 Literal Coalescing with Escape Sequences
+6.  PERFORMANCE OPTIMISATIONS
+    6.1  Pattern Compilation Caching
+    6.2  Pure Literal Detection
+    6.3  Literal Prefix Optimisation
+    6.4  Literal Suffix Optimisation
+    6.5  Required Token Analysis
+    6.6  First Character Set Filtering
+    6.7  Minimum Match Length
+    6.8  Bitmap Character Classes
+    6.9  Recursion Depth Guard
+    6.10 StringTheory Object Pooling
+    6.11 Template Pre-Compilation
+    6.12 Memory Compare Optimisation
+    6.13 Literal Coalescing with Escape Sequences
 
-7. COMMON PATTERNS LIBRARY
-   7.1  Email Validation
-   7.2  Phone Numbers
-   7.3  URLs
-   7.4  Dates and Times
-   7.5  Credit Cards
-   7.6  IP Addresses
-   7.7  HTML/XML Tags
-   7.8  File Paths
-   7.9  Numbers
-   7.10 Strings and Text
-   7.11 Code and Data
-   7.12 Using \K in Patterns
-   7.13 Validation Patterns
+7.  COMMON PATTERNS LIBRARY
+    7.1  Email Validation
+    7.2  Phone Numbers
+    7.3  URLs
+    7.4  Dates and Times
+    7.5  Credit Cards
+    7.6  IP Addresses
+    7.7  HTML/XML Tags
+    7.8  File Paths
+    7.9  Numbers
+    7.10 Strings and Text
+    7.11 Code and Data
+    7.12 Using \K in Patterns
+    7.13 Validation Patterns
 
-8. PRACTICAL USAGE EXAMPLES
-   8.1  Email Address Validation
-   8.2  Log File Analysis
-   8.3  CSV Field Extraction
-   8.4  Template Substitution
-   8.5  Validating User Input
-   8.6  Reformatting Dates
-   8.7  Multi-Pattern Search (Pre-compiled)
-   8.8  Extracting Structured Data
-   8.9  Using \K to Replace Suffixes Without Touching Prefixes
-   8.10 Using \G for Strict Contiguous Tokenising
+8.  PRACTICAL USAGE EXAMPLES
+    8.1  Email Address Validation
+    8.2  Log File Analysis
+    8.3  CSV Field Extraction
+    8.4  Template Substitution
+    8.5  Validating User Input
+    8.6  Reformatting Dates
+    8.7  Multi-Pattern Search (Pre-compiled)
+    8.8  Extracting Structured Data
+    8.9  Using \K to Replace Suffixes Without Touching Prefixes
+    8.10 Using \G for Strict Contiguous Tokenising
 
-9. TROUBLESHOOTING GUIDE
+9.  TROUBLESHOOTING GUIDE
 
 10. LIMITATIONS AND BEST PRACTICES
 
@@ -811,9 +811,8 @@ IMPORTANT -- ^ AND SEARCH START POSITION
   you begin searching from position 10, the ^ anchor still only matches at
   position 1. To search a substring, extract it first.
 
-  In multiline mode (?m), ^ additionally matches immediately after any vertical
-  whitespace character (LF, VT, FF, CR), but NOT between a CR and LF pair
-  (which is treated as a single line ending).
+  In multiline mode (?m), ^ additionally matches immediately after CR or LF
+  but NOT between a CR and LF pair (which is treated as a single line ending).
 
 WORD BOUNDARIES
 
@@ -1840,10 +1839,10 @@ MULTILINE MODE (?m)
   In normal mode, ^ matches only at position 1 and $ matches only at the end
   of the string (or before a trailing newline).
 
-  In multiline mode, ^ additionally matches after any vertical whitespace
-  (LF, VT, FF, CR), and $ additionally matches before any vertical whitespace.
-  A CRLF pair is treated as a single line boundary (^ and $ match at the
-  boundary, not between the CR and LF).
+  In multiline mode, ^ additionally matches after CR or LF, and $
+  additionally matches before any vertical whitespace. Note that a CRLF pair
+  is treated as a single line boundary (^ and $ match at the boundary,
+  not between the CR and LF).
 
   EXAMPLE
 
@@ -3708,6 +3707,26 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.07 -- 21st March 2026
+    VitRegex.clw                            6353 lines
+    VitRegex debug version with tracing.clw 6558 lines
+
+ - Change to allow \Z to handle a trailing lone CR (for old Mac files)
+ - Claude informed me that "most" regex engines' multiline mode only treats
+   \n (10) and \r (13) as line separators for ^/$, not VT (11) or FF (12).
+   VitRegex previously allowed for LF, VT, FF, CR so this has been changed
+   to just CR 13 and LF 10 for modern PCRE compatibility.
+ - in the previous version we did an optimisation on Lazy \R backtracking. I
+   realised we could do exactly the same on Greedy case and implemented it.
+ - in previous version (1.06) there was a change "check escaped literals are
+   in list '\[](){{}.*+?|^$' otherwise give warning but still treat
+   following char as a literal".  I now have found in
+     https://en.wikipedia.org/wiki/Perl_Compatible_Regular_Expressions
+   that "any non-alpha-numeric character may be escaped to mean its literal
+   value by prefixing a \ (backslash) before the character." so the warning
+   has been relaxed and only now occurs for alpha-numeric chars (that haven't
+   already been processed due to having a special meaning).
+
   Version 1.06 -- 16th March 2026
     VitRegex.clw                            6339 lines
     VitRegex debug version with tracing.clw 6544 lines
@@ -4003,7 +4022,7 @@ D. ANCHOR REFERENCE
   CARET ^ BEHAVIOUR
 
   Normal mode:    Matches only at position 1, regardless of pStart.
-  Multiline (?m): Also matches immediately after LF, VT, FF, or CR
+  Multiline (?m): Also matches immediately after CR or LF
                   (but not between CR and LF of a CRLF pair).
 
   DOLLAR $ BEHAVIOUR
@@ -4398,5 +4417,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.06 -- 16th March 2026
+End of VitRegex Documentation -- Version 1.07 -- 21st March 2026
 ===============================================================================
