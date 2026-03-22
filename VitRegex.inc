@@ -28,13 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! version 2026-03-14 version 1.04 - added \A, \z, \Z, \G anchors
-! version 2026-03-13 version 1.03 - optimisations and fixes
-! version 2026-03-11 version 1.02 - optimisations and fixes
-! version 2026-03-10 version 1.01 - bugfix release (thanks to MarkS.)
-! version 2026-03-05 version 1.00 - first public release
-! version 2026-02-06 initial beta 1
-!
+! 2026-03-22 version 1.08 - see version history in clw file
 !===============================================================================
 !
 ! queue INDEXING CONVENTIONS
@@ -58,6 +52,26 @@
 !   - Named group lookup: groupNames[groupID] gives name for that groupID
 !
 !===============================================================================
+
+!-------------------------------------------------------------------------------
+! tryMatch internal flags - 6 booleans packed into one byte
+!   bit 0  TM_matched       : backreference memory compare succeeded
+!   bit 1  TM_assertionOk   : lookahead/lookbehind assertion passed
+!   bit 2  TM_qIsLazy       : quantifier on current token/group is lazy
+!   bit 3  TM_qIsAtomic     : quantifier on current token/group is possessive
+!   bit 4  TM_retVal        : saved return value from recursive tryMatch call
+!   bit 5  TM_isAtomicGroup : opening group token itself is (?>...)
+!
+!   TM_atomicOrLazy : combined mask used in the Strategy 1/2/3 guard conditions
+!                     tests qIsAtomic | isAtomicGroup | qIsLazy in one band()
+!-------------------------------------------------------------------------------
+tM_matched        equate(01h)   ! bit 0
+tM_assertionOk    equate(02h)   ! bit 1
+tM_qIsLazy        equate(04h)   ! bit 2
+tM_qIsAtomic      equate(08h)   ! bit 3
+tM_retVal         equate(10h)   ! bit 4
+tM_isAtomicGroup  equate(20h)   ! bit 5
+tM_atomicOrLazy   equate(2Ch)   ! bits 2|3|5  (qIsLazy | qIsAtomic | isAtomicGroup)
 
 !-------------------------------------------------------------------------------
 ! patternQType - Compiled Pattern Storage

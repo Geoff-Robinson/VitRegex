@@ -28,6 +28,39 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
+! 2026-03-22 version 1.08
+!  - changes in tryMatch to replace six bools with one byte.
+!    bools are equated to long so this change reduces 24 bytes to one and while
+!    a saving of 23 bytes sounds like no big deal, you need to remember that
+!    tryMatch is recursive.  We have a maximum recursion depth (that you can
+!    alter) where the default for maxRecursionDepth is 4096.  So at a depth of
+!    4096 this would save 94,208 bytes - so no longer trivial - and hence
+!    relieves pressure on the stack (and even more so if you decide to increase
+!    the allowable recursion depth).
+!    See the 7 bitmap equates in VitRegex.inc all prefixed tM_ for "tryMatch".
+!
+!    There are two potential downsides with this change:
+!
+!    - slightly longer runtime as we need to isolate and set or get individual
+!      bits.  Clarion's bit operations are so fast that this time is negligible.
+!      Furthermore we (that's the royal "we") have been able to combine some
+!      checks by pre-merging bitmaps so using
+!         tM_atomicOrLazy equate(2Ch) ! bits 2|3|5
+!                                     ! qIsLazy | qIsAtomic | isAtomicGroup
+!      where, for example, we previously had three checks
+!          ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+!      we can now do it in one check
+!          ~band(flags, tM_atomicOrLazy)
+!      so it is possible that on balance things net out timewise or even
+!      possible that the new code is actually a *tiny* bit faster.
+!
+!    - more complex code.  Unfortunately a side effect of optimising is often
+!      an increase in code complexity which makes things harder to understand
+!      and therefore maintain. To mitigate this it is often good to increase
+!      comment density (both for others and your future self). Here I have
+!      maintained the old "equivalent" code as a comment to the right on each
+!      line so one can (hopefully) quickly understand what is going on.
+!
 ! 2026-03-21 version 1.07
 !  - Change to allow \Z to handle a trailing lone CR (for old Mac files)
 !  - Claude informed me that "most" regex engines' multiline mode only treats
@@ -4528,23 +4561,17 @@ vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, lon
 len                long,auto
 matchCount         long,auto
 scanPos            long,auto
-matched            bool,auto
 nextAlt            long,auto
 bracketPos         long,auto
 thisGroupID        long,auto
 refIdx             long,auto
 refLen             long,auto
-assertionOk        bool,auto
 lookbackPos        long,auto
 qMin               long,auto
 qMax               long,auto
-qIsLazy            bool,auto
-qIsAtomic          bool,auto
-retVal             bool,auto
 oldStart           long,auto
 oldEnd             long,auto
 foundStackEntry    long,auto
-isAtomicGroup      bool,auto
 nextPos            long,auto
 checkPos           long,auto
 x                  long,auto
@@ -4558,6 +4585,17 @@ pos                  long
                    end
 cChar              string(1),auto
 bChar              byte,over(cChar)
+
+!----------------
+flags              byte(0)        ! packed booleans - see tM_* equates in inc file
+! flags byte replaces the following six bools so 24 bytes reduced to 1
+!matched            bool,auto
+!qIsLazy            bool,auto
+!qIsAtomic          bool,auto
+!retVal             bool,auto
+!assertionOk        bool,auto
+!isAtomicGroup      bool,auto
+!----------------
   code
 ? self.stTmp.trace('[Vitregex.tryMatch] entering with TextPos: ' & textPos & ' PatternPos: ' & patternPos)
 
@@ -4615,7 +4653,7 @@ bChar              byte,over(cChar)
 
     assertionType = choose(self.patterns.value._dataEnd=0,'',self.patterns.value.valuePtr[1 : self.patterns.value._dataEnd])
     bracketPos    = self.patterns.linkIndex
-    assertionOk   = false
+    flags = band(flags, bxor(tM_assertionOk, 0FFh))             ! assertionOk = false
 
 ?   self.stTmp.trace('[VitRegex.tryMatch] Assertion Type: [' & assertionType & ']')
 
@@ -4623,9 +4661,9 @@ bChar              byte,over(cChar)
     ! LOOKAHEAD: (?=...) and (?!...)
     !---------------------------------------------------------------------------
     if assertionType = '='
-      if self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then assertionOk = true.
+      if self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then flags = bor(flags, tM_assertionOk).
     elsif assertionType = '!'
-      if ~self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then assertionOk = true.
+      if ~self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then flags = bor(flags, tM_assertionOk).
 
     !---------------------------------------------------------------------------
     ! LOOKBEHIND: (?<=...) and (?<!...)
@@ -4651,7 +4689,7 @@ bChar              byte,over(cChar)
           ! CRITICAL CHECK: The match must end EXACTLY at the current position (textPos - 1)
           ! If it ends earlier or later, it's not a valid lookbehind for *this* position.
           if self.matchGroups.endPos = textPos - 1
-            assertionOk = true
+            flags = bor(flags, tM_assertionOk)                   ! assertionOk = true
 ?           self.stTmp.trace('[VitRegex.tryMatch] Lookbehind SUCCESS at endPos: ' & self.matchGroups.endPos)
             break
           else
@@ -4661,8 +4699,8 @@ bChar              byte,over(cChar)
       end
 
       if assertionType = '<!'
-        assertionOk = choose(assertionOk = false, true, false)
-?       self.stTmp.trace('[VitRegex.tryMatch] Negative Lookbehind Result Inverted to: ' & assertionOk)
+        flags = bxor(flags, tM_assertionOk)                      ! toggle assertionOk (invert for negative lookbehind)
+?       self.stTmp.trace('[VitRegex.tryMatch] Negative Lookbehind Result Inverted to: ' & band(flags, tM_assertionOk))
       end
     else
 ?     self.stTmp.trace('[VitRegex.tryMatch] Unknown Assertion Type: ' & assertionType)
@@ -4671,7 +4709,7 @@ bChar              byte,over(cChar)
     !---------------------------------------------------------------------------
     ! PROGRESSION
     !---------------------------------------------------------------------------
-    if assertionOk
+    if band(flags, tM_assertionOk)                               ! if assertionOk
 ?     self.stTmp.trace('[VitRegex.tryMatch] Assertion PASSED. Continuing to patternPos: ' & (bracketPos + 1))
       return self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1)
     else
@@ -4698,7 +4736,8 @@ bChar              byte,over(cChar)
 ?     self.stTmp.trace('[Vitregex.tryMatch] Opening bracket - GroupID: ' & self.patterns.groupID & |
 ?                        ' isAtomic: ' & self.patterns.isAtomic)
       thisGroupID = self.patterns.groupID
-      isAtomicGroup = self.patterns.isAtomic
+      flags = band(flags, bxor(tM_isAtomicGroup, 0FFh))          ! clear isAtomicGroup
+      if self.patterns.isAtomic then flags = bor(flags, tM_isAtomicGroup).
 
       ! Use pre-calculated link index
       bracketPos  = self.patterns.linkIndex
@@ -4709,8 +4748,9 @@ bChar              byte,over(cChar)
 ?                        ' Max: ' & self.patterns.quantMax & ' isAtomic: ' & self.patterns.isAtomic)
       qMin = self.patterns.quantMin
       qMax = self.patterns.quantMax
-      qIsAtomic = self.patterns.isAtomic
-      qIsLazy   = self.patterns.isLazy
+      flags = band(flags, bxor(bor(tM_qIsAtomic, tM_qIsLazy), 0FFh))  ! clear qIsAtomic and qIsLazy
+      if self.patterns.isAtomic then flags = bor(flags, tM_qIsAtomic).
+      if self.patterns.isLazy   then flags = bor(flags, tM_qIsLazy).
 
       !-------------------------------------------------------------------------
       ! STRATEGY 1: Flow-Through Recursion (Simple and Optional Groups)
@@ -4727,7 +4767,7 @@ bChar              byte,over(cChar)
       ! patternEnd through the group so inner and outer backtracking are
       ! handled together in a single recursive call.
       !-------------------------------------------------------------------------
-      if qMin <= 1 and qMax = 1 and ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+      if qMin <= 1 and qMax = 1 and ~band(flags, tM_atomicOrLazy)   ! ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
         ! Push group state onto stack
         clear(self.groupStack)
         self.groupStack.groupID = thisGroupID
@@ -4736,7 +4776,8 @@ bChar              byte,over(cChar)
         add(self.groupStack)
 
         ! Jump into group content (skip opening bracket)
-        retVal = self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
+        flags = band(flags, bxor(tM_retVal, 0FFh))               ! retVal = false
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
 
         ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
         get(self.groupStack, records(self.groupStack))
@@ -4744,7 +4785,7 @@ bChar              byte,over(cChar)
             delete(self.groupStack)
         end
 
-        if retVal then return true.
+        if band(flags, tM_retVal) then return true.              ! if retVal
 
         if qMin = 0
           ! Optional group: group matched but rest of pattern failed.
@@ -4799,7 +4840,7 @@ bChar              byte,over(cChar)
         end
         return false
 
-      elsif qMin > 1 and ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+      elsif qMin > 1 and ~band(flags, tM_atomicOrLazy)              ! ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
         !-----------------------------------------------------------------------
         ! STRATEGY 3: Flow-Through Recursion for {n}, {n,} and {n,m} (n>1)
         !-----------------------------------------------------------------------
@@ -4824,7 +4865,8 @@ bChar              byte,over(cChar)
         add(self.groupStack)
 
         ! Jump into first iteration content
-        retVal = self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
+        flags = band(flags, bxor(tM_retVal, 0FFh))               ! retVal = false
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
 
         ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
         get(self.groupStack, records(self.groupStack))
@@ -4832,8 +4874,7 @@ bChar              byte,over(cChar)
             delete(self.groupStack)
         end
 
-        if retVal then return true.
-        return false
+        return band(flags, tM_retVal)              ! return retVal (true/false)
 
       end
 
@@ -4897,7 +4938,7 @@ bChar              byte,over(cChar)
       ! Try each match count from maximum down to minimum
       ! This implements greedy matching (prefer more matches)
       !-------------------------------------------------------------------------
-      if qIsLazy
+      if band(flags, tM_qIsLazy)                                 ! if qIsLazy
          loop z = qMin to matchCount          ! Lazy: try fewest first, work up
            ! Determine text position for this match count
            if z = 0
@@ -4941,7 +4982,7 @@ bChar              byte,over(cChar)
           if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1) then return true.
 
           ! Possessive QUANTIFIER - no backtracking allowed
-          if qIsAtomic then break.
+          if band(flags, tM_qIsAtomic) then break.               ! if qIsAtomic
         end
       else
         ! not lazy (greedy)
@@ -4974,7 +5015,7 @@ bChar              byte,over(cChar)
             end
           end
           if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1) then return true.
-          if qIsAtomic then break.
+          if band(flags, tM_qIsAtomic) then break.               ! if qIsAtomic
         end
       end
 
@@ -5055,7 +5096,8 @@ bChar              byte,over(cChar)
           self.groupStack.remainingIters  = checkPos - 1
           add(self.groupStack)
 
-          retVal = self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1)
+          flags = band(flags, bxor(tM_retVal, 0FFh))             ! retVal = false
+          if self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
 
           ! Pop stack after the iteration attempt
           get(self.groupStack, records(self.groupStack))
@@ -5063,7 +5105,7 @@ bChar              byte,over(cChar)
             delete(self.groupStack)
           end
 
-          if retVal then return true.
+          if band(flags, tM_retVal) then return true.            ! if retVal
 
           ! Next iteration failed - restore capture and return false so the
           ! caller (previous closing bracket) can try inner alternation.
@@ -5233,7 +5275,7 @@ bChar              byte,over(cChar)
       if errorcode() or self.matchGroups.startPos < 1  |
                      or self.matchGroups.endPos > len  |
                      or self.matchGroups.endPos < self.matchGroups.startPos
-        refLen = 0                                                                                    ! Group didn't match - backreference matches empty string
+        refLen = 0                                                ! Group didn't match - backreference matches empty string
       else
         reflen = self.matchGroups.endPos - self.matchGroups.startPos + 1
       end
@@ -5249,25 +5291,25 @@ bChar              byte,over(cChar)
 ?       self.stTmp.trace('[VitRegex.tryMatch] backrefs: text size = ' & len & ' textPos = ' & textPos & ' startPos = ' & self.matchGroups.startPos)
         ! Must match exactly what the group captured
         if textPos + refLen - 1 <= len
-          matched = false  ! Assume failure
+          flags = band(flags, bxor(tM_matched, 0FFh))            ! matched = false
 
           if self.patterns.noCase
             ! Case-insensitive memory compare
             if vrMemiCmp(address(pText) + textPos - 1, |
                          address(self.matchedText) + self.matchGroups.startPos - 1, |
                          refLen) = 0
-              matched = true
+              flags = bor(flags, tM_matched)                     ! matched = true
             end
           else
             ! Case-sensitive memory compare
             if vrMemCmp(address(pText) + textPos - 1, |
                         address(self.matchedText) + self.matchGroups.startPos - 1, |
                         refLen) = 0
-              matched = true
+              flags = bor(flags, tM_matched)                     ! matched = true
             end
           end
           ! If matched, try to continue with rest of pattern
-          if matched
+          if band(flags, tM_matched)                             ! if matched
             if self.tryMatch(pText, textPos+refLen, patternPos+1, patternEnd, depth+1) then return true.
           end
         end
@@ -5321,13 +5363,14 @@ bChar              byte,over(cChar)
   if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic
     qMin = self.patterns.quantMin
     qMax = self.patterns.quantMax
-    qIsLazy = self.patterns.isLazy
-    qIsAtomic = self.patterns.isAtomic
+    flags = band(flags, bxor(bor(tM_qIsAtomic, tM_qIsLazy), 0FFh))  ! clear qIsAtomic and qIsLazy
+    if self.patterns.isAtomic then flags = bor(flags, tM_qIsAtomic).
+    if self.patterns.isLazy   then flags = bor(flags, tM_qIsLazy).
 
     !---------------------------------------------------------------------------
     ! LAZY MATCHING: Match as few as possible
     !---------------------------------------------------------------------------
-    if qIsLazy
+    if band(flags, tM_qIsLazy)                                   ! if qIsLazy
       matchCount = 0
       scanPos = textPos  ! Separate scanning position (like greedy does)
 
@@ -5799,7 +5842,7 @@ bChar              byte,over(cChar)
         ! Recursive Call
         if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1) then return true.
 
-        if qIsAtomic then break.
+        if band(flags, tM_qIsAtomic) then break.                 ! if qIsAtomic
         matchCount -= 1
       end
     end
