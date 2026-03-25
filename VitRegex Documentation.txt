@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.08
-                              22nd March 2026
+                                Version 1.09
+                              24th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3707,6 +3707,19 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.09 -- 24th March 2026
+    VitRegex.clw                            6484 lines
+    VitRegex debug version with tracing.clw 6693 lines
+
+ - cache lowerText when findPos is repeatedly called from matchAll where
+   there is a noCase search.  So rather than get ST from pool and copy text
+   and lower it on each call to findPos, it is done just once in matchAll.
+ - there is a new bool class property lowerTextNeeded which is set at compile
+   time to alert us if a lowered copy of the text (haystack) is required.
+ - applied the same lowerText optimisation to both Replace() and Split()
+ - improvements in greedy backtracking in tryMatch: added branchEnd to cap
+   patternEnd to current branch.
+
  Version 1.08 -- 22nd March 2026
     VitRegex.clw                            6396 lines
     VitRegex debug version with tracing.clw 6601 lines
@@ -4453,5 +4466,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.08 -- 22nd March 2026
+End of VitRegex Documentation -- Version 1.09 -- 24th March 2026
 ===============================================================================

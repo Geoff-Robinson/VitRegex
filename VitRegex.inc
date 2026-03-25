@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-03-22 version 1.08 - see version history in clw file
+! 2026-03-25 version 1.09 - see version history in clw file or docs
 !===============================================================================
 !
 ! queue INDEXING CONVENTIONS
@@ -182,7 +182,9 @@ lastError          &StringTheory     ! Last error message from compilation or ma
 stTmp              &StringTheory     ! Temporary StringTheory for internal use
 groupNames         &StringTheory     ! Named groups storage (uses lines queue: [1]=name for Group 1, [2]=Group 2, etc.)
 passedText         &StringTheory     ! Copy of haystack text passed to findPos by string value
+lowerText          &StringTheory     ! Lowercased copy of haystack - allocated by matchAll for the duration of its loop
 matchedText        &string           ! Reference to the text that was matched (for backreferences)
+lowerTextNeeded    bool              ! true if findPos will need a lowercased text copy (set at compile time)
 compilerRetCode    bool              ! Last compilation result (true = success)
 groupCounter       long              ! Counter for assigning group IDs during compilation
 noCase             bool              ! Global case-insensitive mode flag (set by (?i))
