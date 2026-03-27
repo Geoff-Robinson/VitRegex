@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.09
-                              24th March 2026
+                                Version 1.10
+                              27th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3707,6 +3707,24 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.10 -- 27th March 2026
+    VitRegex.clw                            6557 lines
+    VitRegex debug version with tracing.clw 6826 lines
+
+ - removed MatchesQueue from tryMatch (which is recursive and so a new
+   queue was created at each level of recursion)
+ - MatchesQueue was replaced by new Class VitDynaLong which is a dynamic
+   array of longs which expands if and when needed.
+ - this VitDynaLong class has simple set and get methods.
+ - the new posArray (of type VitDynaLong) is at the VitRegex level of
+   scope and so no new object is required for each call of tryMatch.
+ - tryMatch altered to have an extra parameter startMatchIdx which is
+   the number of entries in the VitDynaLong object *prior* to tryMatch
+   being called.
+ - further tryMatch and findPos debug tracing added (only visible in
+   the debug/tracing version)
+ - minor formatting changes in debugInfo
+
  Version 1.09 -- 24th March 2026
     VitRegex.clw                            6484 lines
     VitRegex debug version with tracing.clw 6693 lines
@@ -4466,5 +4484,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.09 -- 24th March 2026
+End of VitRegex Documentation -- Version 1.10 -- 27th March 2026
 ===============================================================================

@@ -29,6 +29,21 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-03-27 version 1.10
+!  - removed MatchesQueue from tryMatch (which is recursive and so a new
+!    queue was created at each level of recursion)
+!  - MatchesQueue was replaced by new Class VitDynaLong which is a dynamic
+!    array of longs which expands if and when needed.
+!  - this VitDynaLong class has simple set and get methods.
+!  - the new posArray (of type VitDynaLong) is at the VitRegex level of
+!    scope and so no new object is required for each call of tryMatch.
+!  - tryMatch altered to have an extra parameter startMatchIdx which is
+!    the number of entries in the VitDynaLong object *prior* to tryMatch
+!    being called.
+!  - further tryMatch and findPos debug tracing added (only visible in
+!    the debug/tracing version)
+!  - minor formatting changes in debugInfo
+!
 ! 2026-03-24 version 1.09
 !  - cache lowerText when findPos is repeatedly called from matchAll where
 !    there is a noCase search.  So rather than get ST from pool and copy text
@@ -159,8 +174,10 @@ MEMBER
     module ('')
       vrToLower (byte char), byte, name('Cla$isftoLower'),dll(DLL_Mode)
       vrToUpper (byte char), byte, name('Cla$isftoUpper'),dll(DLL_Mode)
-      vrMemCmp  (long buf1, long buf2, unsigned count), long, name('_memcmp'),dll(DLL_Mode)
-      vrMemiCmp (long buf1, long buf2, unsigned count), long, name('_memicmp'),dll(DLL_Mode) ! case insensitive
+      vrMemCmp  (long buf1,  long buf2, unsigned count), long, name('_memcmp'),dll(DLL_Mode)
+      vrMemiCmp (long buf1,  long buf2, unsigned count), long, name('_memicmp'),dll(DLL_Mode) ! case insensitive
+      vrMemSet  (long dest,  long char, unsigned count), long, proc, name('_memset'),dll(DLL_Mode)
+     !vrMemCpy  (long dest,  long src,  unsigned count),pascal,name('RtlMoveMemory')
     end
   end
 
@@ -197,6 +214,8 @@ vitRegex.construct Procedure()
   self.patterns         &= new patternQType      ! Compiled pattern tokens
   self.matchGroups      &= new matchGroupQType   ! Match results (remember: [1]=Group 0, [2]=Group 1, etc.)
   self.groupStack       &= new groupStackQType   ! Backtracking stack
+  self.posArray         &= new VitDynaLong       ! dynamic array of position longs
+
   self.lastError        &= new StringTheory      ! Error messages
   self.compiledPattern  &= new StringTheory      ! Stores original pattern
   self.stTmp            &= new StringTheory      ! Temp workspace
@@ -222,6 +241,9 @@ x long,auto
   ! Dispose queues
   dispose(self.matchGroups)
   dispose(self.groupStack)
+
+  ! Dispose VitDynaLong objects
+  dispose(self.posArray)
 
   ! Dispose StringTheory objects
   dispose(self.lastError)
@@ -3412,6 +3434,7 @@ lowerText      &StringTheory
     !    In multiline mode: ^ matches at position 1 *and* after any \n
     if pStart <> 1 then return 0.
     self.matchAttemptStart = 1
+?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 1')
     if self.TryMatch(pText, 1, 1)
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, 1)
       get(self.matchGroups, 1)
@@ -3431,6 +3454,7 @@ lowerText      &StringTheory
   if self.patterns.tokenType = 'P' and ~self.scanForAlternation(1)
     if pStart <> 1 then return 0.
     self.matchAttemptStart = 1
+?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 2')
     if self.TryMatch(pText, 1, 1)
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, 1)
       get(self.matchGroups, 1)
@@ -3449,6 +3473,7 @@ lowerText      &StringTheory
   !-----------------------------------------------------------------------------
   if self.patterns.tokenType = 'F' and ~self.scanForAlternation(1)
     self.matchAttemptStart = self.gAnchorPos
+?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 3')
     if self.TryMatch(pText, self.gAnchorPos, 1)
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, self.gAnchorPos)
       get(self.matchGroups, 1)
@@ -3504,6 +3529,7 @@ lowerText      &StringTheory
       !-------------------------------------------------------------------------
       self.kAnchorPos = 0                                                     ! Reset \K for each attempt
       self.matchAttemptStart = x
+?     self.stTmp.trace('[VitRegex.findPos] tryMatch call 4')
       if self.TryMatch(pText, x, 1)
         matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
         get(self.matchGroups, 1)
@@ -3598,6 +3624,7 @@ lowerText      &StringTheory
 
     self.kAnchorPos = 0              ! Reset \K for each attempt
     self.matchAttemptStart = x
+?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 5')
     if self.TryMatch(pText, x, 1)
       ! Match found! Record the starting position
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
@@ -4631,10 +4658,10 @@ b               byte,over(c)
 ! recursive calls for quantifiers, alternation, and nested groups.
 !
 !===============================================================================
-vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0) !, bool
+vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0) !, bool
 !===============================================================================
 len                long,auto
-matchCount         long,auto
+matchCount         long         ! not auto
 scanPos            long,auto
 nextAlt            long,auto
 bracketPos         long,auto
@@ -4655,9 +4682,6 @@ oldKAnchorPos      long,auto
 assertionType      string(3),auto
 c                  string(1),auto
 b                  byte,over(c)
-matchesQueue       queue
-pos                  long
-                   end
 cChar              string(1),auto
 bChar              byte,over(cChar)
 branchEnd          long,auto      ! continuation patternEnd capped to current alt branch
@@ -4672,7 +4696,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 !isAtomicGroup      bool,auto
 !----------------
   code
-? self.stTmp.trace('[Vitregex.tryMatch] entering with TextPos: ' & textPos & ' PatternPos: ' & patternPos)
+? self.stTmp.trace('[Vitregex.tryMatch] entering with TextPos: ' & textPos & ' PatternPos: ' & patternPos & |
+?                  ' patternEnd = ' & patternEnd & ' depth = ' & depth & ' startMatchIdx = ' & startMatchIdx)
 
   ! Guard against deep recursion - could be either innocent or malicious
   ! Note: user (programmer) can alter max depth allowed if desired
@@ -4736,9 +4761,11 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
     ! LOOKAHEAD: (?=...) and (?!...)
     !---------------------------------------------------------------------------
     if assertionType = '='
-      if self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then flags = bor(flags, tM_assertionOk).
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 1')
+      if self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_assertionOk).
     elsif assertionType = '!'
-      if ~self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1) then flags = bor(flags, tM_assertionOk).
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 2')
+      if ~self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_assertionOk).
 
     !---------------------------------------------------------------------------
     ! LOOKBEHIND: (?<=...) and (?<!...)
@@ -4757,7 +4784,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
 ?       self.stTmp.trace('[VitRegex.tryMatch] Testing Lookbehind at TextPos: ' & lookbackPos)
 
-        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 3')
+        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
           ! Fetch the latest match group (Group 0 is the full match)
           get(self.matchGroups, 1)
 
@@ -4786,13 +4814,15 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
     !---------------------------------------------------------------------------
     if band(flags, tM_assertionOk)                               ! if assertionOk
 ?     self.stTmp.trace('[VitRegex.tryMatch] Assertion PASSED. Continuing to patternPos: ' & (bracketPos + 1))
-      return self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1)
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 4')
+      return self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
     else
 ?     self.stTmp.trace('[VitRegex.tryMatch] Assertion not satisfied - did not pass.')
       nextAlt = self.getNextAlt(patternPos, patternEnd)
       if nextAlt
 ?       self.stTmp.trace('[VitRegex.tryMatch] Trying next alternation at: ' & (nextAlt + 1))
-        return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 5')
+        return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount)
       end
       return false
     end
@@ -4811,7 +4841,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 ?     self.stTmp.trace('[Vitregex.tryMatch] Opening bracket - GroupID: ' & self.patterns.groupID & |
 ?                        ' isAtomic: ' & self.patterns.isAtomic)
       thisGroupID = self.patterns.groupID
-      flags = band(flags, bxor(tM_isAtomicGroup, 0FFh))                                            ! clear isAtomicGroup
+      flags = band(flags, bxor(tM_isAtomicGroup, 0FFh))                                  ! clear isAtomicGroup
       if self.patterns.isAtomic then flags = bor(flags, tM_isAtomicGroup).
 
       ! Use pre-calculated link index
@@ -4823,7 +4853,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 ?                        ' Max: ' & self.patterns.quantMax & ' isAtomic: ' & self.patterns.isAtomic)
       qMin = self.patterns.quantMin
       qMax = self.patterns.quantMax
-      flags = band(flags, bxor(bor(tM_qIsAtomic, tM_qIsLazy), 0FFh))                                        ! clear qIsAtomic and qIsLazy
+      flags = band(flags, bxor(bor(tM_qIsAtomic, tM_qIsLazy), 0FFh))                     ! clear qIsAtomic and qIsLazy
       if self.patterns.isAtomic then flags = bor(flags, tM_qIsAtomic).
       if self.patterns.isLazy   then flags = bor(flags, tM_qIsLazy).
 
@@ -4852,7 +4882,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
         ! Jump into group content (skip opening bracket)
         flags = band(flags, bxor(tM_retVal, 0FFh))                  ! retVal = false
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 6')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
         ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
         get(self.groupStack, records(self.groupStack))
@@ -4876,10 +4907,12 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
               end
             end
           end
-          if self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1) then return true.
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 7')
+          if self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           ! Both attempts failed - check outer alternation before giving up
           nextAlt = self.getNextAlt(patternPos, patternEnd)
-          if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1).
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 8')
+          if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount).
           return false
         end
 
@@ -4906,12 +4939,14 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
         if patternPos > 1
           get(self.patterns, patternPos - 1)
           if ~errorcode() and self.patterns.nextAltIndex > 0 and self.patterns.nextAltIndex <= patternEnd
-            return self.tryMatch(pText, textPos, self.patterns.nextAltIndex+1, patternEnd, depth+1)
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 9')
+            return self.tryMatch(pText, textPos, self.patterns.nextAltIndex+1, patternEnd, depth+1, startMatchIdx + matchCount)
           end
         end
         nextAlt = self.getNextAlt(patternPos, patternEnd)
         if nextAlt and textPos = self.matchAttemptStart
-          return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 10')
+          return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount)
         end
         return false
 
@@ -4941,7 +4976,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
         ! Jump into first iteration content
         flags = band(flags, bxor(tM_retVal, 0FFh))               ! retVal = false
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 11')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
         ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
         get(self.groupStack, records(self.groupStack))
@@ -4978,15 +5014,14 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
         if qMax <> -1 and matchCount >= qMax then break.
 
         ! Try to match the group content in isolation
-        if self.tryMatch(pText, scanPos, patternPos+1, bracketPos-1, depth+1)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 12')
+        if self.tryMatch(pText, scanPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
            get(self.matchGroups, 1)  ! Get where this group match ended
            nextPos = self.matchGroups.endPos + 1
-
            ! Store this match position
-           ! OPTIMISATION: Use local Queue instead of ST object
-           matchesQueue.pos = nextPos
-           add(matchesQueue)
            matchCount += 1
+!?          self.stTmp.trace('PHASE 1: GREEDY CONSUMPTION - adding at pos ' & startMatchIdx + matchCount)
+           self.posArray.set(startMatchIdx + matchCount, nextPos)
 
            ! Zero-width infinite loop guard - prevent infinite looping when a group
            ! matches zero characters (e.g. (a*)+ on 'x' where a* always matches empty).
@@ -5019,8 +5054,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
            if z = 0
              checkPos = textPos                                  ! No matches - stay at start
            else
-             get(matchesQueue, z)                                ! After z matches
-             checkPos = matchesQueue.pos
+             checkPos = self.posArray.get(startMatchIdx + z)
            end
 
            !-----------------------------------------------------------------------
@@ -5038,11 +5072,9 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
                   if z = 1
                      self.matchGroups.startPos = textPos
                   else
-                     get(matchesQueue, z-1)
-                     self.matchGroups.startPos = matchesQueue.pos
+                     self.matchGroups.startPos = self.posArray.get(startMatchIdx + z - 1)
                   end
-                  get(matchesQueue, z)
-                  self.matchGroups.endPos = matchesQueue.pos - 1
+                  self.matchGroups.endPos = self.posArray.get(startMatchIdx + z) - 1
                 else
                   ! Group didn't match - set to 0
                   self.matchGroups.startPos = 0
@@ -5054,19 +5086,20 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           end
 
           ! Try to match rest of pattern after this group
-          if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1) then return true.
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 13')
+          if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
 
           ! Possessive QUANTIFIER - no backtracking allowed
           if band(flags, tM_qIsAtomic) then break.               ! if qIsAtomic
         end
       else
         ! not lazy (greedy)
+?       self.stTmp.trace('not lazy (greedy) matchcount = ' & matchCount & ' qMin = ' & qmin)
         loop z = matchCount to qMin by -1                        ! Greedy: try most first, work down
           if z = 0
-             checkPos = textPos
+            checkPos = textPos
           else
-             get(matchesQueue, z)
-             checkPos = matchesQueue.pos
+            checkPos = self.posArray.get(startMatchIdx + z)
           end
           if thisGroupID > 0
             if thisGroupID < records(self.matchGroups)
@@ -5074,13 +5107,11 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
               if ~errorcode()
                 if z > 0
                   if z = 1
-                     self.matchGroups.startPos = textPos
+                    self.matchGroups.startPos = textPos
                   else
-                     get(matchesQueue, z-1)
-                     self.matchGroups.startPos = matchesQueue.pos
+                    self.matchGroups.startPos = self.posArray.get(startMatchIdx + z - 1)
                   end
-                  get(matchesQueue, z)
-                  self.matchGroups.endPos = matchesQueue.pos - 1
+                  self.matchGroups.endPos = self.posArray.get(startMatchIdx + z) - 1
                 else
                   self.matchGroups.startPos = 0
                   self.matchGroups.endPos = 0
@@ -5089,7 +5120,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
               end
             end
           end
-          if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1) then return true.
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 14')
+          if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           if band(flags, tM_qIsAtomic) then break.               ! if qIsAtomic
         end
       end
@@ -5108,7 +5140,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       !    matchCount=1 >= qMin=1 but we still need to try '|aaaaab' at pos=1.
       nextAlt = self.getNextAlt(patternPos, patternEnd)
       if nextAlt and (matchCount < qMin or textPos = self.matchAttemptStart)
-        return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 15')
+        return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount)
       end
       return false
 
@@ -5172,7 +5205,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           add(self.groupStack)
 
           flags = band(flags, bxor(tM_retVal, 0FFh))             ! retVal = false
-          if self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1) then flags = bor(flags, tM_retVal).
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 16')
+          if self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
           ! Pop stack after the iteration attempt
           get(self.groupStack, records(self.groupStack))
@@ -5230,19 +5264,18 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           ! patternPos      = closing bracket position;
           ! qMin/qMax       = closing bracket quantifiers (saved before loop).
           !---------------------------------------------------------------------
-          free(matchesQueue)
           scanPos    = textPos
           matchCount = 0
           loop
             ! Respect upper bound for {n,m} (qMax already saved; safe across recursive calls)
             if qMax <> -1 and matchCount >= (qMax - qMin) then break.
             ! Match one extra iteration in isolation (like Strategy 2 greedy phase)
-            if self.tryMatch(pText, scanPos, foundStackEntry+1, patternPos-1, depth+1)
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 17')
+            if self.tryMatch(pText, scanPos, foundStackEntry+1, patternPos-1, depth+1, startMatchIdx + matchCount)
               get(self.matchGroups, 1)
               nextPos = self.matchGroups.endPos + 1
-              matchesQueue.pos = nextPos
-              add(matchesQueue)
               matchCount += 1
+              self.posArray.set(startMatchIdx + matchCount,nextPos)
               if nextPos = scanPos then break.  ! zero-width guard - always safe since extras are optional
               scanPos = nextPos
             else
@@ -5269,8 +5302,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
                 end
               end
             else
-              get(matchesQueue, z)
-              checkPos = matchesQueue.pos
+              checkPos = self.posArray.get(startMatchIdx + z)
               ! Update capture to reflect z extra iterations
               if thisGroupID > 0
                 if thisGroupID < records(self.matchGroups)
@@ -5279,23 +5311,23 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
                     if z = 1
                       self.matchGroups.startPos = textPos
                     else
-                      get(matchesQueue, z-1)
-                      self.matchGroups.startPos = matchesQueue.pos
+                      self.matchGroups.startPos = self.posArray.get(startMatchIdx + z - 1)
                     end
-                    get(matchesQueue, z)
-                    self.matchGroups.endPos = matchesQueue.pos - 1
+                    self.matchGroups.endPos = self.posArray.get(startMatchIdx + z) - 1
                     put(self.matchGroups)
                   end
                 end
               end
             end
-            if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1) then return true.
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 18')
+            if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           end
           return false  ! All extra-iteration counts failed
         end
 
         ! Exact repetition {n}: try continuation directly
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 19')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
           return true   ! Success!
         end
 
@@ -5322,7 +5354,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       end
 
       ! Stack mismatch or empty - just continue
-      return self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1)
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 20')
+      return self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
     end
 
   !-----------------------------------------------------------------------------
@@ -5357,7 +5390,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
       if refLen = 0
         ! Empty backreference - just continue
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 21')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       else
         ! Compare current text with the captured group text
 ?       self.stTmp.trace('[VitRegex.tryMatch] backrefs: matchtext size = ' & size(self.matchedText) & |
@@ -5385,7 +5419,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           end
           ! If matched, try to continue with rest of pattern
           if band(flags, tM_matched)                                                                  ! if matched
-            if self.tryMatch(pText, textPos+refLen, patternPos+1, patternEnd, depth+1) then return true.
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 22')
+            if self.tryMatch(pText, textPos+refLen, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           end
         end
       end
@@ -5393,7 +5428,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
     ! Backreference failed - try alternation
     nextAlt = self.getNextAlt(patternPos, patternEnd)
-    if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1).
+?   self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 23')
+    if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount).
     return false
 
   !-----------------------------------------------------------------------------
@@ -5409,7 +5445,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   of 79  ! 'O'
     ! Use pre-calculated link to end of alternation level
     bracketPos = self.patterns.linkIndex
-    return self.tryMatch(pText, textPos, bracketPos, patternEnd, depth+1)
+?   self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 24')
+    return self.tryMatch(pText, textPos, bracketPos, patternEnd, depth+1, startMatchIdx + matchCount)
   end
 
   !-----------------------------------------------------------------------------
@@ -5499,7 +5536,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           end
 
 ?         self.stTmp.trace('[VitRegex.LAZY] matchCount=' & matchCount & ' checkPos=' & checkPos & ' trying rest')
-          if self.tryMatch(pText, checkPos, patternPos+1, branchEnd, depth+1)
+?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 25')
+          if self.tryMatch(pText, checkPos, patternPos+1, branchEnd, depth+1, startMatchIdx + matchCount)
 ?           self.stTmp.trace('[VitRegex.LAZY] SUCCESS!')
             return true  ! Success with minimal matches
           end
@@ -5765,8 +5803,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           if z > 0
             scanPos += z
             matchCount += 1
-            matchesQueue.pos = scanPos   ! store cumulative position after this match
-            add(matchesQueue)
+            self.posArray.set(startMatchIdx + matchCount, scanPos) ! store cumulative position after this match
           else
             break
           end
@@ -5899,6 +5936,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
         end
       end
 
+?     self.stTmp.trace('[VitRegex.tryMatch] backtracking with matchCount = ' & matchCount)
       ! Try each match count from max down to min (backtracking)
       loop while matchCount >= qMin
         get(self.patterns, patternPos)           !  restore after previous tryMatch
@@ -5925,15 +5963,15 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           if matchCount = 0
             checkPos = textPos
           else
-            get(matchesQueue, matchCount)
-            checkPos = matchesQueue.pos
+            checkPos = self.posArray.get(startMatchIdx + matchCount)
           end
         else
           checkPos = textPos + matchCount
         end
 
         ! Recursive Call
-        if self.tryMatch(pText, checkPos, patternPos+1, branchEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 26')
+        if self.tryMatch(pText, checkPos, patternPos+1, branchEnd, depth+1, startMatchIdx + matchCount) then return true.
 
         if band(flags, tM_qIsAtomic) then break.                 ! if qIsAtomic
         matchCount -= 1
@@ -5941,7 +5979,10 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
     end
 
     ! Quantified match failed - try alternation (nextAlt already computed above)
-    if nextAlt then return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1).
+    if nextAlt
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 27')
+      return self.tryMatch(pText, textPos, nextAlt+1, patternEnd, depth+1, startMatchIdx + matchCount)
+    end
     return false
   end
 
@@ -5960,11 +6001,15 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       if textPos = 1 or |
          (textPos > 1 and (pText[textPos-1] = '<13>' or pText[textPos-1] = '<10>') and |
            (textPos > len or pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 28')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     else
       ! Normal mode: ^ only matches at string start
-      if textPos = 1 and self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+      if textPos = 1
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 29')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+      end
     end
 
   !-----------------------------------------------------------------------------
@@ -5976,11 +6021,15 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       if textPos > len or |
          ((pText[textPos] = '<13>' or pText[textPos] = '<10>') and |
           (textPos = 1 or pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 30')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     else
       ! Normal mode: $ only matches at string end
-      if textPos > len and self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+      if textPos > len
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 31')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+      end
     end
 
   !-----------------------------------------------------------------------------
@@ -5992,18 +6041,21 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
     if textPos = 1
       ! At string start - boundary if first char is word char
       if len >= 1 and self.isWordChar(pText[1])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 32')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     elsif textPos > len
       ! At string end - boundary if last char is word char
       ! len is guaranteed >= 1 here because textPos > len and textPos > 1
       if self.isWordChar(pText[len])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 33')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     else
       ! In middle - boundary if word char status changes
       if self.isWordChar(pText[textPos]) <> self.isWordChar(pText[textPos-1])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 34')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     end
 
@@ -6015,17 +6067,21 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   of 86 ! 'V'
     if textPos = 1
       if len < 1
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 35')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       elsif not self.isWordChar(pText[1])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 36')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     elsif textPos > len
       if not self.isWordChar(pText[len])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 37')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     else
       if self.isWordChar(pText[textPos]) = self.isWordChar(pText[textPos-1])
-        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 38')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     end
 
@@ -6045,7 +6101,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   of 75                                  ! 'K'
     oldKAnchorPos   = self.kAnchorPos    ! save in case this branch backtracks
     self.kAnchorPos = textPos
-    if self.TryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?   self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 39')
+    if self.TryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     self.kAnchorPos = oldKAnchorPos      ! restore on backtrack - do not leave stale anchor
 
   !-----------------------------------------------------------------------------
@@ -6058,7 +6115,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   !-----------------------------------------------------------------------------
   of 80                                  ! 'P'
     if textPos = 1
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 40')
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     end
 
   !-----------------------------------------------------------------------------
@@ -6070,7 +6128,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   !-----------------------------------------------------------------------------
   of 84                                  ! 'T'
     if textPos > len
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 41')
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     end
 
   !-----------------------------------------------------------------------------
@@ -6091,7 +6150,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
     if textPos > len                                                                   |            ! absolute end - always satisfies \Z
     or (textPos = len and (pText[len] = '<13>' or pText[len] = '<10>'))                |            ! just before a trailing lone CR or LF
     or (textPos = len-1 and len > 1 and pText[len-1] = '<13>' and pText[len] = '<10>') ! just before a trailing CRLF
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 42')
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     end
 
   !-----------------------------------------------------------------------------
@@ -6104,7 +6164,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   !-----------------------------------------------------------------------------
   of 70                                  ! 'F'
     if textPos = self.gAnchorPos
-      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1) then return true.
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 43')
+      if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     end
 
   !-----------------------------------------------------------------------------
@@ -6115,7 +6176,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   of 85                                  ! 'U'
     z = self.checkLineBreak(pText, textPos, len)
     if z > 0
-      if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1) then return true.
+?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 44')
+      if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
     end
 
   of 76                                  ! 'L' literal
@@ -6131,11 +6193,13 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       if textPos + z - 1 <= len
         if self.patterns.noCase
           if vrMemiCmp(address(self.patterns.value.valuePtr), address(pText)+textPos-1, z) = 0
-            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1) then return true.
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 45')
+            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           end
         else
           if vrMemCmp(address(self.patterns.value.valuePtr), address(pText)+textPos-1, z) = 0
-            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1) then return true.
+?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 46')
+            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
           end
         end
       end
@@ -6143,16 +6207,19 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   else
     ! fallback to checkChar character matching for character classes, escape sequences, etc.
     if textPos > 0 and textPos <= len
-      if self.checkChar(pText[textPos], c, self.patterns.value, self.patterns.noCase, self.patterns.tokenDotAll) and |
-         self.tryMatch(pText, textPos + 1, patternPos+1, patternEnd, depth+1)
-        return true
+      if self.checkChar(pText[textPos], c, self.patterns.value, self.patterns.noCase, self.patterns.tokenDotAll)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 47')
+        if self.tryMatch(pText, textPos + 1, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     end
   end
 
   ! All match attempts failed - try alternation if available
   nextAlt = self.getNextAlt(patternPos, patternEnd)
-  if nextAlt then return self.tryMatch(pText, textPos, nextAlt + 1, patternEnd, depth+1).
+  if nextAlt
+?   self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 48')
+    return self.tryMatch(pText, textPos, nextAlt + 1, patternEnd, depth+1, startMatchIdx + matchCount)
+  end
   return false
 
 !===============================================================================
@@ -6523,8 +6590,8 @@ qMax    string(10)
   code
   pSt.setValue('Compiled Regex: ' & self.compiledPattern.getValue() & '<13,10,13,10>')
 
-  pSt.append('Idx     Type    GrpID    Value             Name              Quant         Lazy<13,10>')
-  pSt.append(all('-', 85) & '<13,10>')
+  pSt.append('Idx     Type    GrpID    Value             Name              Quant         Lazy  Atomic<13,10>')
+  pSt.append(all('-', 87) & '<13,10>')
 
   ! Dump all pattern tokens
   loop x = 1 to records(self.patterns)
@@ -6551,7 +6618,7 @@ qMax    string(10)
     end
 
     pSt.append(' | ' & self.pad(self.patterns.quantMin & ',' & qMax, 12) & ' | ' & |
-               choose(~self.patterns.isLazy, 'No','Yes') & ' | ' & |
+               choose(~self.patterns.isLazy,  'No ','Yes') & ' | ' & |
                choose(self.patterns.isAtomic, 'Yes', 'No') & '<13,10>')
   end
 
@@ -6691,3 +6758,69 @@ vitRegex.returnStToPool  Procedure(StringTheory pSt)
     add(self.stPool)
   end
   return null
+
+!===============================================================================
+!===============================================================================
+! VitDynaLong array methods
+!===============================================================================
+!===============================================================================
+! VitDynaLong.construct - Constructor
+!===============================================================================
+!===============================================================================
+vitDynaLong.construct Procedure()
+!===============================================================================
+  code
+! nothing to do here...
+
+!===============================================================================
+! VitDynaLong.destruct - Destructor
+!===============================================================================
+! Cleans up all allocated memory.
+!===============================================================================
+vitDynaLong.destruct Procedure()
+!===============================================================================
+  code
+  dispose(self.intArraySt)
+
+!===============================================================================
+! VitDynaLong.set - sets long at given index position
+!                 - expands array if necessary
+!===============================================================================
+vitDynaLong.set Procedure(long pIdx,long pValue)
+!===============================================================================
+oldLen long,auto
+  code
+  if pIdx < 1 then return.
+  if self.intArraySt &= null
+    self.intArraySt &= new(StringTheory)              ! allocate ST object first time
+    self.intArraySt.setLength(256,true)               ! initially set up for 64 longs
+    vrMemSet(address(self.intArraySt.valueptr),0,self.intArraySt._dataEnd) ! clear to low values
+  end
+  if pIdx > bShift(self.intArraySt._dataEnd,-2)       ! divide len by 4 to give max number of longs
+    ! expand the array
+    oldLen = self.intArraySt._dataEnd
+    if oldLen < 1024
+      self.intArraySt.setLength(bshift(oldLen,1),true) ! double current size
+    else
+      self.intArraySt.setLength(oldLen + 1024,true)    ! add 1k (256 longs)
+    end
+    vrMemSet(address(self.intArraySt.valueptr)+oldLen,0,self.intArraySt._dataEnd-oldLen) ! clear to low values
+?   self.intArraySt.trace('[VitDynaLong.set] expanded array from ' & oldLen &  |
+?                                           ' to ' & self.intArraySt._dataEnd & ' bytes')
+  end
+  poke(address(self.intArraySt.valuePtr)+bshift(pIdx-1,2), pValue)
+
+!===============================================================================
+! VitDynaLong.get - gets long at given index position
+!===============================================================================
+vitDynaLong.get Procedure(long pIdx) !,long
+!===============================================================================
+ret  long ! not auto
+  code
+  if (not self.intArraySt &= null) and pIdx > 0 and pIdx <= bshift(self.intArraySt._dataEnd,-2)  ! valid position requested?
+    peek(address(self.intArraySt.valuePtr)+bshift(pIdx-1,2), ret)
+? else
+?   self.intArraySt.trace('[VitDynaLong.get] requested invalid index ' & pIdx)
+  end
+  return ret
+!===============================================================================

@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-03-25 version 1.09 - see version history in clw file or docs
+! 2026-03-27 version 1.10 - see version history in clw file or docs
 !===============================================================================
 !
 ! queue INDEXING CONVENTIONS
@@ -184,6 +184,7 @@ groupNames         &StringTheory     ! Named groups storage (uses lines queue: [
 passedText         &StringTheory     ! Copy of haystack text passed to findPos by string value
 lowerText          &StringTheory     ! Lowercased copy of haystack - allocated by matchAll for the duration of its loop
 matchedText        &string           ! Reference to the text that was matched (for backreferences)
+posArray           &VitDynaLong      ! dynamic array of position longs
 lowerTextNeeded    bool              ! true if findPos will need a lowercased text copy (set at compile time)
 compilerRetCode    bool              ! Last compilation result (true = success)
 groupCounter       long              ! Counter for assigning group IDs during compilation
@@ -350,7 +351,7 @@ matchAll              Procedure(StringTheory pText, long pStart=1, bool pPositio
 ! 5. Handle simple matches (literals, character classes, anchors)
 ! 6. On failure, try next alternation branch (if available)
 !-------------------------------------------------------------------------------
-tryMatch              Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0), bool
+tryMatch              Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0), bool
 
 !-------------------------------------------------------------------------------
 ! Split Methods
@@ -449,3 +450,24 @@ timeStamp             Procedure(),string                                ! Return
 getStFromPool         Procedure(),*StringTheory                         ! Gets a StringTheory object from pool (or creates new)
 returnStToPool        Procedure(StringTheory pSt),*StringTheory         ! Returns a StringTheory object to the pool, returns null
  end
+
+!===============================================================================
+!===============================================================================
+! VitDynaLong CLASS - Dynamic long class
+!   - used to replace queue in recursive tryMatch for ultimate speed
+!===============================================================================
+!===============================================================================
+vitDynaLong   CLASS,TYPE,MODULE('VitRegex.clw'),LINK('VitRegex.clw',StringTheoryLinkMode),DLL(StringTheoryDLLMode)
+!-------------------------------------------------------------------------------
+! Class Data Members
+!-------------------------------------------------------------------------------
+intArraySt         &StringTheory                       ! string to hold array - each long is 4 bytes
+!-------------------------------------------------------------------------------
+! Class Methods
+!-------------------------------------------------------------------------------
+construct             Procedure()                      ! Constructor - initializes anything that needs it
+destruct              Procedure()                      ! Destructor - cleans up all allocated memory
+get                   Procedure(long pIdx),long        ! get long value
+set                   Procedure(long pIdx,long pValue) ! set long value - expands array if necessary
+ end
+!===============================================================================
