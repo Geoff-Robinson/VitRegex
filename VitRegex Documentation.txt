@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.10
-                              27th March 2026
+                                Version 1.11
+                              28th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -1108,7 +1108,7 @@ PUBLIC PROPERTIES
 
     compiledPattern   StringTheory  The most recently compiled pattern string
     lastError         StringTheory  Error message from last failed operation
-    maxRecursionDepth long          Maximum recursion depth in TryMatch (default 4096)
+    maxRecursionDepth long          Maximum recursion depth in TryMatch (default 3500)
     kAnchorPos        long          Internal: position set by \K (0 = not used)
 
   NOTE ON kAnchorPos: This property is updated by the \K escape sequence
@@ -1119,16 +1119,20 @@ PUBLIC PROPERTIES
 
 CONFIGURING maxRecursionDepth
 
-  The default depth of 4096 handles virtually all real-world patterns. You
+  The default depth of 3500 handles virtually all real-world patterns. You
   may wish to lower it when processing patterns from untrusted sources (to
   limit CPU exposure to pathological inputs), or raise it for known-safe
   patterns that match very deeply nested structures:
 
     regex.maxRecursionDepth = 2048    ! more conservative limit
-    regex.maxRecursionDepth = 8192    ! higher limit for complex patterns
+    regex.maxRecursionDepth = 4096    ! higher limit for complex patterns
 
   ** warning : if you set the depth too high your program may exhaust the
                stack and either freeze or crash or "do something else bad"!
+
+               if you alter the defaults be sure to test and remember that
+               for some reason when compiling in release mode there seems
+               to be *less* available stack headspace.
 
 -------------------------------------------------------------------------------
 4.2 Compilation Methods
@@ -2139,7 +2143,7 @@ The \d, \w, \s, \h, and \v escape sequences also use pre-built bitmaps.
 -------------------------------------------------------------------------------
 
 The recursive matching engine tracks its recursion depth. If the depth exceeds
-maxRecursionDepth (default 4096), the current match attempt is abandoned and
+maxRecursionDepth (default 3500), the current match attempt is abandoned and
 a FALSE result is returned. This prevents stack overflow on pathological inputs.
 
 You can adjust this limit (see section 4.1).
@@ -3707,6 +3711,20 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.11 -- 28th March 2026
+    VitRegex.clw                            6568 lines
+    VitRegex debug version with tracing.clw 6837 lines
+
+ - lowered default maxRecursionDepth from 4096 to 3500.
+ - on stress testing VitRegex I found that (for some currently unknown
+   reason) there seems to be a *lower* stack limit in programs compiled in
+   release mode compared to debug mode.  Note this is irrespective of the
+   stack size set in the IDE under Project Options. (Hence I am reducing the
+   default maxRecursionDepth to reduce likelihood of exhausting the stack
+   when user compiles in release mode.)
+ - remember you can alter the maxRecursionDepth in code if you think a
+   higher or lower limit is required - see docs S4.1 and S6.9
+
  Version 1.10 -- 27th March 2026
     VitRegex.clw                            6557 lines
     VitRegex debug version with tracing.clw 6826 lines
@@ -4484,5 +4502,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.10 -- 27th March 2026
+End of VitRegex Documentation -- Version 1.11 -- 28th March 2026
 ===============================================================================

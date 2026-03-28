@@ -29,6 +29,17 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-03-28 version 1.11
+!  - lowered default maxRecursionDepth from 4096 to 3500.
+!  - on stress testing VitRegex I found that (for some currently unknown
+!    reason) there seems to be a *lower* stack limit in programs compiled in
+!    release mode compared to debug mode.  Note this is irrespective of the
+!    stack size set in the IDE under Project Options. (Hence I am reducing the
+!    default maxRecursionDepth to reduce likelihood of exhausting the stack
+!    when user compiles in release mode.)
+!  - remember you can alter the maxRecursionDepth in code if you think a
+!    higher or lower limit is required - see docs S4.1 and S6.9
+!
 ! 2026-03-27 version 1.10
 !  - removed MatchesQueue from tryMatch (which is recursive and so a new
 !    queue was created at each level of recursion)
