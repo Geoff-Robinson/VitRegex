@@ -28,10 +28,10 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-03-28 version 1.11 - see version history in clw file or docs
+! 2026-03-29 version 1.12 - see version history in clw file or docs
 !===============================================================================
 !
-! queue INDEXING CONVENTIONS
+! QUEUE INDEXING CONVENTIONS
 ! --------------------------
 ! matchGroups Queue:
 !   Position [1] = Group 0 (the full/complete match)

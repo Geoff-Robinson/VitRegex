@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.11
-                              28th March 2026
+                                Version 1.12
+                              29th March 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3711,6 +3711,15 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.12 -- 29th March 2026
+    VitRegex.clw                            6566 lines
+    VitRegex debug version with tracing.clw 6836 lines
+
+ - changes in linkPatterns() to replace queue       (StackQ)
+                                   with vitDynaLong (bracketPos)
+ - minor formatting changes and fixes here and there throughout
+
+
  Version 1.11 -- 28th March 2026
     VitRegex.clw                            6568 lines
     VitRegex debug version with tracing.clw 6837 lines
@@ -4502,5 +4511,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.11 -- 28th March 2026
+End of VitRegex Documentation -- Version 1.12 -- 29th March 2026
 ===============================================================================

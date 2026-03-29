@@ -29,6 +29,11 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-03-29 version 1.12
+!  - changes in linkPatterns() to replace queue       (StackQ)
+!                                    with vitDynaLong (bracketPos)
+!  - minor formatting changes and fixes here and there throughout
+!
 ! 2026-03-28 version 1.11
 !  - lowered default maxRecursionDepth from 4096 to 3500.
 !  - on stress testing VitRegex I found that (for some currently unknown
@@ -327,21 +332,21 @@ vitRegex.start  Procedure()
 
   ! Reset counters and flags
   self.groupCounter = 0
-  self.noCase = false
-  self.multiLine = false
-  self.dotAll     = false
+  self.noCase       = false
+  self.multiLine    = false
+  self.dotAll       = false
   self.extendedMode = false
 
   self.literalPrefix._dataEnd = 0      ! free()
-  self.literalPrefixNoCase = false
+  self.literalPrefixNoCase  = false
   self.literalSuffix._dataEnd = 0      ! free()
-  self.literalSuffixNoCase = false
+  self.literalSuffixNoCase  = false
   self.requiredToken._dataEnd = 0      ! free()
   self.requiredTokenNoCase :=: false   ! clear the array
   self.minMatchLength = 0              ! Reset minimum match length
   clear(self.firstCharSet,-1)          ! Reset first character set bitmap
   self.hasFirstCharSet = false         ! Reset first char set flag
-  self.isPureLiteral = false
+  self.isPureLiteral   = false
   self.lowerTextNeeded = false
 
 !===============================================================================
@@ -443,7 +448,7 @@ posixMap                 &string
     thisGroupID = 0
     thisGroupName._dataEnd = 0 !free()
     isCapturing = true
-    isAtomic = false
+    isAtomic    = false
     isAssertion = false
     assertionType = ''
 
@@ -1112,7 +1117,7 @@ posixMap                 &string
                 end
 
                 !---------------------------------------------------------------
-                ! not A RANGE - Just set single character bit
+                ! NOT A RANGE - Just set single character bit
                 !---------------------------------------------------------------
                 tmpBitmapBytes[bshift(hx2, -3) + 1] = |
                   bor(tmpBitmapBytes[bshift(hx2, -3) + 1], bshift(1, band(hx2, 7)))
@@ -1628,12 +1633,11 @@ posixMap                 &string
 !===============================================================================
 vitRegex.linkPatterns Procedure()
 !===============================================================================
-stackQ  queue
-pos       long
-        end
-x         long,auto
-y         long,auto
-lvl       long,auto
+bracketPos vitDynaLong
+maxPos     long(0)
+x          long,auto
+y          long,auto
+lvl        long,auto
   code
   !-----------------------------------------------------------------------------
   ! PASS 1: Link Brackets ( and )
@@ -1642,18 +1646,16 @@ lvl       long,auto
     get(self.patterns, x)
 
     ! Determine if this is an opening structure (Group or Assertion)
-    if self.patterns.tokenType = 'Q' or |
-       (self.patterns.tokenType = 'G' AND self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
+    if self.patterns.tokenType = 'Q'  or |
+       (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
     ! Push Opening Bracket
-      stackQ.pos = x
-      add(stackQ)                       ! Push (add to end of queue)
+      maxPos += 1
+      bracketPos.set(maxPos,x)   ! Push (add to end of array)
 
-    ! Pop Closing Bracket
-    elsif self.patterns.tokenType = 'G' AND self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
-      if records(stackQ) > 0
-        get(stackQ, records(stackQ))    ! Pop
-        y = stackQ.pos
-        delete(stackQ)
+    elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
+      if maxPos > 0
+        y = bracketPos.get(maxPos)
+        maxPos -= 1              ! Pop Closing Bracket
 
         ! Link Opening to Closing
         get(self.patterns, y)
@@ -1691,7 +1693,7 @@ lvl       long,auto
       loop while y <= records(self.patterns)
         get(self.patterns, y)
 
-        if (self.patterns.tokenType = 'G' AND self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(') OR |
+        if (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(') or |
            self.patterns.tokenType = 'Q'
           ! Opening bracket - use pre-calculated link to skip entire group
           if self.patterns.linkIndex > y
@@ -1700,7 +1702,7 @@ lvl       long,auto
             lvl += 1
           end
 
-        elsif self.patterns.tokenType = 'G' AND self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
+        elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
           if lvl = 0
             ! Found end of our level (closing bracket)
             break
@@ -2135,10 +2137,6 @@ tmpPrefix   &StringTheory             ! probably safer than using self.stTmp
     loop self.patterns.quantMin times
       self.literalPrefix.append(self.patterns.value)
     end
-!   following alternative may not be any/much quicker than above
-!    if self.patterns.value._dataEnd
-!      self.literalPrefix.append(all(self.patterns.value[1 : self.patterns.value._dataEnd],self.patterns.quantMin))
-!    end
 
     ! If variable quantification, stop here
     if self.patterns.quantMax <> self.patterns.quantMin
@@ -2168,7 +2166,7 @@ tmpPrefix   &StringTheory             ! probably safer than using self.stTmp
 !   3. Stop at anything optional or non-literal
 !
 ! EXAMPLES:
-!   \d+ERROR$    -> suffix = 'ERROR'   (end-anchored)
+!   \d+ERROR$    -> suffix = 'ERROR'  (end-anchored)
 !   \d+a{3}bc$   -> suffix = 'aaabc'  (end-anchored)
 !   \d+[A-Z]+$   -> suffix = ''       (char class - can't determine suffix)
 !
@@ -3890,7 +3888,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, *string pRegex, lon
 ! RETURNS:
 !   Number of matches found (or number of position pairs if pPositions=true)
 !
-! queue INDEXING NOTE:
+! QUEUE INDEXING NOTE:
 !   pGroupNumber is 0-based (0=full match, 1=first group)
 !   But internally we add 1 for matchGroups queue access
 !   Because matchGroups[1] = Group 0, matchGroups[2] = Group 1, etc.
@@ -6110,7 +6108,7 @@ bTok        &byte
   !-----------------------------------------------------------------------------
   of 67 ! 'C'
     ! O(1) Bitmap Lookup
-    ! We ignore pTokenValue here because the work was done at compile time.
+    ! We ignore pTokenValue  here because the work was done at compile time.
     ! We also ignore pNoCase here because we included the case variations into the bitmap directly.
 
     x = bChar
@@ -6145,10 +6143,10 @@ b &byte
 !wordCharBitmap string('<0,0,0,0,0,0,255,3,254,255,255,135,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 ! the above 32 byte (256 bit) bitmap gives one bit per character 0-255
 ! breakdown:
-!  <0,0,0,0,0,0>        ! Bytes 1-6:    ASCII 0-47 (no word chars)
-!  <255,3>              ! Bytes 7-8:    ASCII 48-63 ('0'-'7' then '8'-'9')
-!  <254,255,255,135>    ! Bytes 9-12:   ASCII 64-95 ('A'-'Z' and '_')
-!  <254,255,255,7>      ! Bytes 13-16:  ASCII 96-127 ('a'-'z')
+!  <0,0,0,0,0,0>        ! Bytes 1-6:    ASCII 0-47    (no word chars)
+!  <255,3>              ! Bytes 7-8:    ASCII 48-63   ('0'-'7' then '8'-'9')
+!  <254,255,255,135>    ! Bytes 9-12:   ASCII 64-95   ('A'-'Z' and '_')
+!  <254,255,255,7>      ! Bytes 13-16:  ASCII 96-127  ('a'-'z')
 !  <0,...etc (all 0)    ! Bytes 17-24:  ASCII 128-255 (no word chars)
   code
   if size(pChar) < 1 then return false.
@@ -6516,7 +6514,7 @@ vitRegex.returnStToPool  Procedure(StringTheory pSt)
 vitDynaLong.construct Procedure()
 !===============================================================================
   code
-! nothing to do here...
+! nothing to do here... will only be initialised on first use
 
 !===============================================================================
 ! VitDynaLong.destruct - Destructor
@@ -6538,11 +6536,11 @@ oldLen long,auto
   code
   if pIdx < 1 then return.
   if self.intArraySt &= null
-    self.intArraySt &= new(StringTheory)              ! allocate ST object first time
-    self.intArraySt.setLength(256,true)               ! initially set up for 64 longs
+    self.intArraySt &= new(StringTheory)               ! allocate ST object first time
+    self.intArraySt.setLength(256,true)                ! initially set up for 64 longs
     vrMemSet(address(self.intArraySt.valueptr),0,self.intArraySt._dataEnd) ! clear to low values
   end
-  if pIdx > bShift(self.intArraySt._dataEnd,-2)       ! divide len by 4 to give max number of longs
+  if pIdx > bShift(self.intArraySt._dataEnd,-2)        ! divide len by 4 to give max number of longs
     ! expand the array
     oldLen = self.intArraySt._dataEnd
     if oldLen < 1024
