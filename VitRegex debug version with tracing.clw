@@ -29,6 +29,38 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-03-30 version 1.13
+!  - fixed an "off by one" error in POSIX character classes inside bracket
+!    expressions that was introduced in vers 1.05 - we were advancing one
+!    character too few for the next loop iteration.
+!
+!  - previously in analyseFirstCharSet I had a statement at the bottom
+!    "Non-alternating groups would require recursive analysis - skip for now"
+!    This was intended as something to come back to at a later date (and that
+!    later date is now). That's a roundabout way of saying I had forgotten all
+!    about it until now <g>.  The code has now been extended to cover this as
+!    previously a non-alternating group with something like say "(\d+)foo" or
+!    "([A-Z]+):" as the first token meant the first-character optimisation
+!    was not done but completely skipped. We now do this by looking at the
+!    first token inside the group.
+!
+!  - found another similar comment in analyseFirstCharSet:
+!     ! Merge this token's first chars into merged set
+!     ! (Simplified: just handle literals and char classes for now)
+!    This meant that patterns like \d, \w, \R, etc were not optimised as the
+!    group-alternation only handled L (literals) and C (Character classes).
+!    The code has now been expanded to do a full optimisation.
+!
+!  - and found yet another similar earlier comment again in analyseFirstCharSet:
+!     ! Groups are complex - could contain alternation, optional elements, etc.
+!     ! For now, skip optimisation if branch starts with a group
+!     ! (Could be enhanced later to recursively analyse the group)
+!    So again the time has come to flesh this out for a fuller optimisation.
+!    Note that this is in the top-level alternation branch-scanning loop
+!    (where scanForAlternation(1) is true), and up to now it aborted entirely
+!    whenever a top-level branch started with a group so things like
+!    "(cat|dog)|fish" or "(\d+)|abc" were not optimised - but they are now.
+!
 ! 2026-03-29 version 1.12
 !  - changes in linkPatterns() to replace queue       (StackQ)
 !                                    with vitDynaLong (bracketPos)
@@ -890,7 +922,7 @@ posixMap                 &string
                 loop hx2 = 1 to 32
                   tmpBitmapBytes[hx2] = bor(tmpBitmapBytes[hx2], val(posixMap[hx2]))
                 end
-                hx1 += 8
+                hx1 += 9
                 cycle
               end
             end
@@ -2827,17 +2859,239 @@ foundChar      bool,auto
             band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
           foundChar = true
 
-        !-----------------------------------------------------------------------
-        ! 'G' - GROUP (opening bracket)
+!        !-----------------------------------------------------------------------
+!        ! 'G' - GROUP (opening bracket)
+!        !-----------------------------------------------------------------------
+!        of 71
+!          if self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '('
+!            ! Groups are complex - could contain alternation, optional elements, etc.
+!            ! For now, skip optimisation if branch starts with a group
+!            ! (Could be enhanced later to recursively analyse the group)
+!?           self.stTmp.trace('[VitRegex.analyseFirstCharSet] Branch starts with group - aborting')
+!            return
+!          end
+
+!-----------------------------------------------------------------------
+        ! 'G' - GROUP (opening bracket) as first token of a top-level branch
         !-----------------------------------------------------------------------
         of 71
           if self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '('
-            ! Groups are complex - could contain alternation, optional elements, etc.
-            ! For now, skip optimisation if branch starts with a group
-            ! (Could be enhanced later to recursively analyse the group)
-?           self.stTmp.trace('[VitRegex.analyseFirstCharSet] Branch starts with group - aborting')
-            return
-          end
+            closingPos = self.patterns.linkIndex
+            if closingPos <= tokenPos then return.  ! safety check
+
+            ! Get quantifier from closing bracket - if optional we cannot pin
+            get(self.patterns, closingPos)
+            if self.patterns.quantMin = 0 then return.
+
+            if self.scanForAlternation(tokenPos + 1)
+              !-----------------------------------------------------------------
+              ! ALTERNATING GROUP: e.g. (cat|\d+) as first token of branch
+              ! Use BranchLoop approach merging into tmpBytes
+              !-----------------------------------------------------------------
+              x = tokenPos + 1                     ! first token inside group
+              loop                                 ! branch loop - one iteration per inner branch
+                loop                               ! advance past zero-width tokens
+                  get(self.patterns, x)
+
+                  if x >= closingPos or self.patterns.tokenType = 'O' then return.
+
+                  case val(self.patterns.tokenType)
+                  of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+                    ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
+                    ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G) - zero-width, skip
+                    x += 1
+                    cycle
+                  of 81                            ! Q - assertion, skip body
+                    if self.patterns.linkIndex > x
+                      x = self.patterns.linkIndex + 1
+                    else
+                      x += 1
+                    end
+                    cycle
+                  end
+
+                  if self.patterns.quantMin = 0 then return.
+
+                  !-------------------------------------------------------------
+                  ! Process this inner-branch token into tmpBytes
+                  !-------------------------------------------------------------
+                  case val(self.patterns.tokenType)
+                  of 76                            ! 'L' Literal
+                    charVal = val(self.patterns.value.valuePtr[1])
+                    tmpBytes[bshift(charVal, -3) + 1] = |
+                      bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                    if self.patterns.noCase
+                      charVal = vrToUpper(val(self.patterns.value.valuePtr[1]))
+                      tmpBytes[bshift(charVal, -3) + 1] = |
+                        bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                    end
+                  of 67                            ! 'C' Character class
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(self.patterns.bitmap[y]))
+                    end
+                  of 68                            ! 'D' \d
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(digitBitmap[y]))
+                    end
+                  of 87                            ! 'W' \w
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(wordCharBitmap[y]))
+                    end
+                  of 83                            ! 'S' \s
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(whitespaceBitmap[y]))
+                    end
+                  of 72                            ! 'H' \h
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(hWhitespaceBitmap[y]))
+                    end
+                  of 73                            ! 'I' \v
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], val(vWhitespaceBitmap[y]))
+                    end
+                  of 88                            ! 'X' \D
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], bxor(val(digitBitmap[y]), 255))
+                    end
+                  of 89                            ! 'Y' \W
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], bxor(val(wordCharBitmap[y]), 255))
+                    end
+                  of 90                            ! 'Z' \S
+                    loop y = 1 to 32
+                      tmpBytes[y] = bor(tmpBytes[y], bxor(val(whitespaceBitmap[y]), 255))
+                    end
+                  of 85                            ! 'U' \R
+                    charVal = 10
+                    tmpBytes[bshift(charVal, -3) + 1] = |
+                      bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                    charVal = 13
+                    tmpBytes[bshift(charVal, -3) + 1] = |
+                      bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                  of 65                            ! 'A' .
+                    clear(tmpBitmap, 1)
+                    if ~self.patterns.tokenDotAll
+                      loop charVal = 10 to 13
+                        tmpBytes[bshift(charVal, -3) + 1] = |
+                          band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
+                      end
+                    end
+                    ! Note: tmpBitmap will be merged into mergedBytes below then cleared
+                  else
+                    return                         ! too complex
+                  end
+
+                  break                            ! done with this inner branch
+                end  ! end inner zero-width loop
+
+                ! Find next inner alternation
+                x = self.getNextAlt(x, closingPos)
+                if x = 0 or x >= closingPos then break.
+                x += 1                             ! skip past | to next inner branch
+              end  ! end Branch Loop
+
+              foundChar = true
+
+            else
+              !-----------------------------------------------------------------
+              ! NON-ALTERNATING GROUP: e.g. (\d+) as first token of branch
+              ! Walk forward past zero-width tokens to find first consuming token
+              !-----------------------------------------------------------------
+              x = tokenPos + 1                     ! first token inside group
+              loop
+                get(self.patterns, x)
+
+                if x >= closingPos or self.patterns.tokenType = 'O' then return.
+
+                case val(self.patterns.tokenType)
+                of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+                  ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
+                  ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G)
+                  ! zero-width - skip
+                  x += 1
+                  cycle
+                of 81                              ! Q - assertion (look ahead/behind)
+                  if self.patterns.linkIndex > x
+                    x = self.patterns.linkIndex + 1
+                  else
+                    x += 1
+                  end
+                  cycle
+                end
+
+                if self.patterns.quantMin = 0 then return.
+
+                case val(self.patterns.tokenType)
+                of 76                              ! 'L' Literal
+                  charVal = val(self.patterns.value.valuePtr[1])
+                  tmpBytes[bshift(charVal, -3) + 1] = |
+                    bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                  if self.patterns.noCase
+                    charVal = vrToUpper(val(self.patterns.value.valuePtr[1]))
+                    tmpBytes[bshift(charVal, -3) + 1] = |
+                      bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                  end
+                of 67                              ! 'C' Character class
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(self.patterns.bitmap[y]))
+                  end
+                of 68                              ! 'D' \d
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(digitBitmap[y]))
+                  end
+                of 87                              ! 'W' \w
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(wordCharBitmap[y]))
+                  end
+                of 83                              ! 'S' \s
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(whitespaceBitmap[y]))
+                  end
+                of 72                              ! 'H' \h
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(hWhitespaceBitmap[y]))
+                  end
+                of 73                              ! 'I' \v
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], val(vWhitespaceBitmap[y]))
+                  end
+                of 88                              ! 'X' \D
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], bxor(val(digitBitmap[y]), 255))
+                  end
+                of 89                              ! 'Y' \W
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], bxor(val(wordCharBitmap[y]), 255))
+                  end
+                of 90                              ! 'Z' \S
+                  loop y = 1 to 32
+                    tmpBytes[y] = bor(tmpBytes[y], bxor(val(whitespaceBitmap[y]), 255))
+                  end
+                of 85                              ! 'U' \R
+                  charVal = 10
+                  tmpBytes[bshift(charVal, -3) + 1] = |
+                    bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                  charVal = 13
+                  tmpBytes[bshift(charVal, -3) + 1] = |
+                    bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+                of 65                              ! 'A' .
+                  clear(tmpBitmap, 1)
+                  if ~self.patterns.tokenDotAll
+                    loop charVal = 10 to 13
+                      tmpBytes[bshift(charVal, -3) + 1] = |
+                        band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
+                    end
+                  end
+                else
+                  return                           ! too complex
+                end
+
+                break                              ! done - found first consuming token
+              end  ! end zero-width skip loop
+
+              foundChar = true
+            end  ! end if scanForAlternation
+          end  ! end if opening bracket
 
         !-----------------------------------------------------------------------
         ! Other token types (backreferences, etc.)
@@ -3038,51 +3292,264 @@ foundChar      bool,auto
 
     ! Check if group contains alternation
     if self.scanForAlternation(2)
+      ! Scan each alternation branch
       !-------------------------------------------------------------------------
       ! ALTERNATION: Merge first chars from all branches
       !-------------------------------------------------------------------------
-      clear(mergedBitmap,-1)                     ! set to low values (all zero bits)
+      clear(mergedBitmap,-1)                       ! set to low values (all zero bits)
+      x = 2                                        ! Start after opening (
+      loop                                         ! branch loop - one iteration per alternation branch
+        loop                                       ! advance past zero-width tokens
+          get(self.patterns, x)
 
-      ! Scan each alternation branch
-      x = 2                                      ! Start after opening (
-      loop
-        ! Get first token of this branch
-        get(self.patterns, x)
+          ! Hit alternation marker or closing bracket before finding a consuming
+          ! token - this branch has no pinnable first character so abort entirely
+          if x >= closingPos or self.patterns.tokenType = 'O' then return.
 
-        ! Merge this token's first chars into merged set
-        ! (Simplified: just handle literals and char classes for now)
-        case val(self.patterns.tokenType)
+          !---------------------------------------------------------------------
+          ! ZERO-WIDTH TOKENS: advance to next token
+          !---------------------------------------------------------------------
+          case val(self.patterns.tokenType)
+          of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+            ! N(^) B(\b) V(\B) K(\K) P(\A) T(\z) J(\Z) F(\G)
+            x += 1
+            cycle                                  ! cycles inner loop
+          of 81                                    ! Q - assertion, skip entire body
+            if self.patterns.linkIndex > x
+              x = self.patterns.linkIndex + 1
+            else
+              x += 1
+            end
+            cycle                                  ! cycles inner loop
+          end
 
-        of 76                                    ! Literal
-          charVal = val(self.patterns.value.valuePtr[1])
-          mergedBytes[bshift(charVal, -3) + 1] = |
-            bor(mergedBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
-          ! Handle case insensitivity (noCase) - must add uppercase variant since literal was pre-lowercased at compile
-          if self.patterns.noCase
-            charVal = vrToUpper(val(self.patterns.value.valuePtr[1]))
+          ! Optional consuming token - if quantMin=0 this branch could match
+          ! zero characters making first-char pinning impossible
+          if self.patterns.quantMin = 0 then return.
+
+          !---------------------------------------------------------------------
+          ! CONSUMING TOKENS: merge first chars into mergedBytes
+          !---------------------------------------------------------------------
+          case val(self.patterns.tokenType)
+          of 76                                    ! 'L' Literal
+            charVal = val(self.patterns.value.valuePtr[1])
             mergedBytes[bshift(charVal, -3) + 1] = |
               bor(mergedBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+            ! noCase: literal was pre-lowercased at compile so also add uppercase variant
+            if self.patterns.noCase
+              charVal = vrToUpper(val(self.patterns.value.valuePtr[1]))
+              mergedBytes[bshift(charVal, -3) + 1] = |
+                bor(mergedBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+            end
+
+          of 67                                    ! 'C' Character class
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(self.patterns.bitmap[y]))
+            end
+
+          of 68                                    ! 'D' \d digits [0-9]
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(digitBitmap[y]))
+            end
+
+          of 87                                    ! 'W' \w word chars [a-zA-Z0-9_]
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(wordCharBitmap[y]))
+            end
+
+          of 83                                    ! 'S' \s whitespace (space, tab, CR, LF)
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(whitespaceBitmap[y]))
+            end
+
+          of 72                                    ! 'H' \h horizontal whitespace
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(hWhitespaceBitmap[y]))
+            end
+
+          of 73                                    ! 'I' \v vertical whitespace
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], val(vWhitespaceBitmap[y]))
+            end
+
+          of 88                                    ! 'X' \D non-digit (invert digit bitmap)
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], bxor(val(digitBitmap[y]), 255))
+            end
+
+          of 89                                    ! 'Y' \W non-word (invert word bitmap)
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], bxor(val(wordCharBitmap[y]), 255))
+            end
+
+          of 90                                    ! 'Z' \S non-whitespace (invert whitespace bitmap)
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], bxor(val(whitespaceBitmap[y]), 255))
+            end
+
+          of 85                                    ! 'U' \R generic line break (LF or CR/CRLF)
+            charVal = 10                           ! LF
+            mergedBytes[bshift(charVal, -3) + 1] = |
+              bor(mergedBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+            charVal = 13                           ! CR (also starts CRLF)
+            mergedBytes[bshift(charVal, -3) + 1] = |
+              bor(mergedBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+
+          of 65                                    ! 'A' . any character
+            clear(tmpBitmap, 1)                    ! all FF - all characters
+            if ~self.patterns.tokenDotAll
+              loop charVal = 10 to 13              ! clear LF, VT, FF, CR
+                tmpBytes[bshift(charVal, -3) + 1] = |
+                  band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
+              end
+            end
+            loop y = 1 to 32
+              mergedBytes[y] = bor(mergedBytes[y], tmpBytes[y])
+            end
+            clear(tmpBitmap, -1)                   ! just in case: restore to all-zero for safety
+
+          else
+            ! Nested group, backreference, or other complex token - abort entirely
+            return                                 ! leave hasFirstCharSet = false
           end
 
-        of 67                                      ! Character class
-          ! Merge bitmaps
-          loop y = 1 to 32
-            mergedBytes[y] = bor(mergedBytes[y], val(self.patterns.bitmap[y]))
-          end
-        else                                       ! \d, \w, \R, . etc - too complex, abort
-          return                                   ! leave hasFirstCharSet = false (for safety)
-        end
+          break                                    ! first consuming token processed - break inner loop
+        end  ! end inner loop
 
-        ! Find next alternation or end
+        ! Successfully processed this branch - find the next alternation
         x = self.getNextAlt(x, closingPos)
         if x = 0 or x >= closingPos then break.
-        x += 1                                     ! Skip past the |
-      end
+        x += 1                                     ! skip past the | to start of next branch
+      end  ! end Branch Loop
 
       self.firstCharSet = mergedBitmap
       self.hasFirstCharSet = true
+    else
+      !-------------------------------------------------------------------------
+      ! NON-ALTERNATING GROUP: analyse first consuming token inside group
+      !-------------------------------------------------------------------------
+      ! Walk forward from token 2 (skip opening '(') past any zero-width tokens
+      ! to find the first character-consuming token, then read its first-char set.
+      ! Examples: (\d+)foo  ([A-Z]+):  (\w+)\s+
+      !-------------------------------------------------------------------------
+      x = 2                                      ! first token inside group (patterns[1] is the '(')
+      loop while x < closingPos
+        get(self.patterns, x)
+
+        !-----------------------------------------------------------------------
+        ! SKIP ZERO-WIDTH TOKENS
+        !-----------------------------------------------------------------------
+        case val(self.patterns.tokenType)
+        of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+          ! N(^) B(\b) V(\B) K(\K) P(\A) T(\z) J(\Z) F(\G) - zero-width, skip
+          x += 1
+          cycle
+        of 81                                    ! Q - assertion, skip entire body
+          if self.patterns.linkIndex > x
+            x = self.patterns.linkIndex
+          else
+            x += 1
+          end
+          cycle
+        end
+
+        ! If first real token is optional we cannot pin down a first character
+        if self.patterns.quantMin = 0 then return.
+
+        !-----------------------------------------------------------------------
+        ! DETERMINE FIRST CHARACTER SET FROM THIS TOKEN
+        ! Mirror the logic from the single-token section above, reusing the
+        ! same pre-calculated global bitmaps and tmpBitmap workspace.
+        !-----------------------------------------------------------------------
+        case val(self.patterns.tokenType)
+        of 76                                    ! 'L' - Literal
+          charVal = val(self.patterns.value.valuePtr[1])
+          tmpBytes[bshift(charVal, -3) + 1] = |
+            bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+          if self.patterns.noCase
+            charVal = vrToUpper(val(self.patterns.value.valuePtr[1]))
+            tmpBytes[bshift(charVal, -3) + 1] = |
+              bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+            charVal = vrToLower(val(self.patterns.value.valuePtr[1]))
+            tmpBytes[bshift(charVal, -3) + 1] = |
+              bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+          end
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        of 67                                    ! 'C' - Character class
+          self.firstCharSet = self.patterns.bitmap
+          self.hasFirstCharSet = true
+
+        of 68                                    ! 'D' - \d
+          self.firstCharSet = digitBitmap
+          self.hasFirstCharSet = true
+
+        of 87                                    ! 'W' - \w
+          self.firstCharSet = wordCharBitmap
+          self.hasFirstCharSet = true
+
+        of 83                                    ! 'S' - \s
+          self.firstCharSet = whitespaceBitmap
+          self.hasFirstCharSet = true
+
+        of 72                                    ! 'H' - \h
+          self.firstCharSet = hWhitespaceBitmap
+          self.hasFirstCharSet = true
+
+        of 73                                    ! 'I' - \v
+          self.firstCharSet = vWhitespaceBitmap
+          self.hasFirstCharSet = true
+
+        of 88                                    ! 'X' - \D (non-digit)
+          loop charVal = 1 to 8
+            tmpLongs[charVal] = bxor(digitLongs[charVal], -1)
+          end
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        of 89                                    ! 'Y' - \W (non-word)
+          loop charVal = 1 to 8
+            tmpLongs[charVal] = bxor(wordCharLongs[charVal], -1)
+          end
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        of 90                                    ! 'Z' - \S (non-whitespace)
+          loop charVal = 1 to 8
+            tmpLongs[charVal] = bxor(whitespaceLongs[charVal], -1)
+          end
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        of 85                                    ! 'U' - \R (generic line break)
+          charVal = 10                           ! LF
+          tmpBytes[bshift(charVal, -3) + 1] = |
+            bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+          charVal = 13                           ! CR (also starts CRLF)
+          tmpBytes[bshift(charVal, -3) + 1] = |
+            bor(tmpBytes[bshift(charVal, -3) + 1], bshift(1, band(charVal, 7)))
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        of 65                                    ! 'A' - . (any character)
+          clear(tmpBitmap, 1)                    ! all bits set
+          if ~self.patterns.tokenDotAll
+            loop charVal = 10 to 13             ! clear LF, VT, FF, CR
+              tmpBytes[bshift(charVal, -3) + 1] = |
+                band(tmpBytes[bshift(charVal, -3) + 1], bxor(bshift(1, band(charVal, 7)), 255))
+            end
+          end
+          self.firstCharSet = tmpBitmap
+          self.hasFirstCharSet = true
+
+        else
+          return                                 ! nested group, backreference etc - too complex
+        end
+
+        break                                    ! only need the first token
+      end
     end
-    ! Non-alternating groups would require recursive analysis - skip for now
   end
 
 ? if self.hasFirstCharSet
