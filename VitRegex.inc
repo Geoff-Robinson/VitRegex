@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-03-29 version 1.12 - see version history in clw file or docs
+! 2026-03-31 version 1.14 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
@@ -234,15 +234,16 @@ compileRegex          Procedure(StringTheory pattern), bool, proc ! Overload for
 !-------------------------------------------------------------------------------
 ! Internal Compilation Support
 !-------------------------------------------------------------------------------
-freePatterns          Procedure()                               ! Releases all pattern tokens and returns StringTheory objects to pool
-linkPatterns          Procedure()                               ! Post-compile: Pre-calculates jumps for brackets and alternation
-analyseLiteralPrefix  Procedure()                               ! Analyses pattern for literal prefix optimisation
-analyseLiteralSuffix  Procedure()                               ! Analyses pattern for literal suffix
-analyseRequiredToken  Procedure()                               ! Analyses pattern for any required literal anywhere
-analyseMinLength      Procedure()                               ! Calculates minimum match length
-analyseFirstCharSet   Procedure()                               ! Calculates first character set bitmap
-scanForAlternation    Procedure(long pStartPos), bool           ! scan pattern for top-level alternations - returns true/false
-initialiseMatchGroups Procedure()                               ! Resets match group positions (keeps groupID intact)
+freePatterns             Procedure()     ! Releases all pattern tokens and returns StringTheory objects to pool
+linkPatterns             Procedure()     ! Post-compile: Pre-calculates jumps for brackets and alternation
+analyseLiteralPrefix     Procedure()     ! Analyses pattern for literal prefix optimisation
+analyseLiteralSuffix     Procedure()     ! Analyses pattern for literal suffix
+analyseRequiredToken     Procedure()     ! Analyses pattern for any required literal anywhere
+analyseMinLength         Procedure()     ! Calculates minimum match length
+analyseFirstCharSet      Procedure()     ! Calculates first character set bitmap
+scanForAlternation       Procedure(long pStartPos, long pEndPos=0), bool  ! scan pattern for top-level alternations - returns true/false
+                                                                          ! pEndPos=0 means scan to end of patterns
+initialiseMatchGroups    Procedure()     ! Resets match group positions (keeps groupID intact)
 analyseSubPatternLengths Procedure(long pStart, long pEnd, *long pMin, *long pMax)
 
 !-------------------------------------------------------------------------------
