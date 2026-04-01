@@ -29,6 +29,23 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-04-01 version 1.15
+!  - do not do analyseLiteralSuffix when in multiline mode as it is not used as
+!    $ matches line endings not just absolute end.  Computing suffix might risk
+!    spuriously clearing literalPrefix when prefix=suffix.  While this would not
+!    create a wrong answer it would remove an optimisation and slow things down.
+!
+!  - fixed missed optimisation in analyseFirstCharSet, non-alternating group
+!    section - needed to add one so
+!       x = self.patterns.linkIndex + 1
+!    rather than
+!       x = self.patterns.linkIndex
+!    as the loop was fetching the assertion's closing ) token (type G), which
+!    is *not* in the consuming-token case list hence the correct first
+!    character set was never computed.  Note this was a performance miss, not
+!    a correctness bug - the engine still produced correct results, just
+!    without the position-skipping optimisation.
+!
 ! 2026-03-31 version 1.14
 !  - in analyseFirstCharSet, the test for "of 81" ('Q') was lumped in with
 !    simple zero-width tokens that just need tokenPos += 1. But 'Q' assertions
@@ -2270,6 +2287,11 @@ noCase      bool(false)
   self.literalSuffix._dataEnd = 0                 ! free()
 
   if records(self.patterns) = 0 then return.
+
+  ! In multiline mode $ matches line endings not just absolute end, so suffix check is not used at runtime.
+  ! Computing it here would risk spuriously clearing literalPrefix via the prefix=suffix dedup check
+  if self.multiLine then return.
+
   ! get last pattern to make sure it is end anchored
   get(self.patterns, records(self.patterns))
   if self.patterns.tokenType <> 'E' then return.  ! not $ - end anchored
@@ -3480,7 +3502,7 @@ foundChar      bool,auto
           cycle
         of 81                                    ! Q - assertion, skip entire body
           if self.patterns.linkIndex > x
-            x = self.patterns.linkIndex
+            x = self.patterns.linkIndex + 1
           else
             x += 1
           end

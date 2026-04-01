@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.14
-                              31st March 2026
+                                Version 1.15
+                               1st April 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3711,6 +3711,28 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.15 -- 1st April 2026
+    VitRegex.clw                            7090 lines
+    VitRegex debug version with tracing.clw 7359 lines
+
+ - do not do analyseLiteralSuffix when in multiline mode as it is not used as
+   $ matches line endings not just absolute end.  Computing suffix might risk
+   spuriously clearing literalPrefix when prefix=suffix.  While this would not
+   create a wrong answer it would remove an optimisation and slow things down.
+
+ - fixed missed optimisation in analyseFirstCharSet, non-alternating group
+   section - needed to add one so
+      x = self.patterns.linkIndex + 1
+   rather than
+      x = self.patterns.linkIndex
+   as the loop was fetching the assertion's closing ) token (type G), which
+   is *not* in the consuming-token case list hence the correct first
+   character set was never computed.  Note this was a performance miss, not
+   a correctness bug - the engine still produced correct results, just
+   without the position-skipping optimisation.
+
+
+
  Version 1.14 -- 31st March 2026
     VitRegex.clw                            7068 lines
     VitRegex debug version with tracing.clw 7337 lines
@@ -4581,5 +4603,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.14 -- 31st March 2026
+End of VitRegex Documentation -- Version 1.15 -- 1st April 2026
 ===============================================================================
