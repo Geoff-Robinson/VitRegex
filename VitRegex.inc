@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-04-01 version 1.15 - see version history in clw file or docs
+! 2026-04-13 version 1.16 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
@@ -201,6 +201,7 @@ matchAttemptStart  long              ! text position where current findPos attem
 gAnchorPos         long              ! position for \G anchor - set by findPos to pStart each call; in matchAll
                                      !   this naturally advances because each successive findPos call passes
                                      !   the previous match end as pStart, so \G enforces contiguous matching
+reqdTok1Pos        long              ! start position of first found required token
 !-------------------------------------------------------------------------------
 ! Optimisation Properties
 !-------------------------------------------------------------------------------
@@ -241,6 +242,7 @@ analyseLiteralSuffix     Procedure()     ! Analyses pattern for literal suffix
 analyseRequiredToken     Procedure()     ! Analyses pattern for any required literal anywhere
 analyseMinLength         Procedure()     ! Calculates minimum match length
 analyseFirstCharSet      Procedure()     ! Calculates first character set bitmap
+mergeTokenFirstChars     Procedure(*string pTarget), bool   ! helper: OR current token's first-char bits into pTarget (32-byte bitmap)
 scanForAlternation       Procedure(long pStartPos, long pEndPos=0), bool  ! scan pattern for top-level alternations - returns true/false
                                                                           ! pEndPos=0 means scan to end of patterns
 initialiseMatchGroups    Procedure()     ! Resets match group positions (keeps groupID intact)
