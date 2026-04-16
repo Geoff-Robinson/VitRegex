@@ -29,6 +29,61 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-04-16 version 1.17
+!  - minor optimisation in findPos - code on pure-literal fast path was checking
+!    for kAnchorPos but pure literal patterns cannot contain \K, so kAnchorPos
+!    is always 0 here so simplified code.
+!
+!  - improved analyseLiteralSuffix to look inside closing groups.  Previously
+!    the backward scan in analyseLiteralSuffix did a break on any non-literal
+!    token, including ")". This has been improved to prepend mandatory
+!    non-alternating groups containing only simple literals.  This is similar
+!    to what we did recently in analyseLiteralPrefix, but in reverse order.
+!
+!  - fix problem where {n,0} quantifier became {n,} (infinite) whereas it
+!    should have thrown an error of max < min where min > 0
+!
+!  - improvement/optimisation: analyseMinLength called scanForAlternation
+!    without an upper bound and hence potentially did more work than needed.
+!    (it still got the correct answer but could take longer)
+!
+!  - optimisation: analyseFirstCharSet, in the non-top-level-alternation scan
+!    loop (non-alternation path) it previously bailed out on \K, \z, and \Z
+!    whereas these can in fact be optimised as the first character is known.
+!
+!  - When a group has a {0} or {0,0} quantifier (meaning it would never match
+!    anything as zero repetitions required and zero allowed), we remove the
+!    group and issue a warning message. Previously we also decremented
+!    self.groupCounter when we deleted the "zero times" group. Note that
+!    following groups retain their position numbers and this is their
+!    "groupID". There is a check near the start of MatchAll that checks the
+!    (optional) groupNumber passed in to make sure it doesn't exceed
+!    self.groupCounter. Hence I have decided it is best *not* to decrement
+!    self.groupCounter when deleting any dodgy "zero times" groups so that
+!    subsequent groups will always still work fine and not be rejected as
+!    having too high an ID. Note: Improved warning message when {0} is
+!    applied to a group so it now explicitly notes that group numbers after
+!    the removed group are unaffected.
+!
+!  - when skipping zero-width tokens be sure to include E ('$')
+!
+!  - added zeroWidthTokenBitmap to speed checking for zero width tokens
+!    so:
+!
+!    case z
+!    of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+!
+!    replaced by:
+!
+!    if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+!
+!  - in v1.07 change for PCRE compatibility, we altered ^ and $ (multiline)
+!    to correctly treat only <10> and <13> as line separators but . (when
+!    ~dotAll) still excluded 10 to 13 (LF, VT, FF, CR).  This was altered to
+!    only specifically exclude 13 (CR) and 10 (LF) for both consistency and
+!    PCRE compatibility.
+!
+!
 ! 2026-04-13 version 1.16
 !  - where there were invalid character-class ranges like [z-a] or [7-4] or
 !    [\x61-\x41] the code silently matched nothing as the bitmap setting loop
@@ -363,6 +418,10 @@ hWhitespaceBitmap   string('<0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0
 hWhitespaceLongs    long,dim(8),over(hWhitespaceBitmap)
 vWhitespaceBitmap   string('<0,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 vWhitespaceLongs    long,dim(8),over(vWhitespaceBitmap)
+
+! Zero-width token bitmap for fast isZeroWidthToken check
+! Covers: N(^) E($) B(\b) V(\B) K(\K) P(\A) T(\z) J(\Z) F(\G)
+zeroWidthTokenBitmap  string('<0,0,0,0,0,0,0,0,100,76,81,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 
 ! POSIX specific bitmaps
 alphaBitmap         string('<0,0,0,0,0,0,0,0,254,255,255,7,254,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
@@ -897,18 +956,15 @@ posixMap                 &string
 
                 if tokenValue._dataEnd
                   self.patterns.quantMax = tokenValue.valuePtr[1 : tokenValue._dataEnd]
+                  if self.patterns.quantMax < self.patterns.quantMin
+                    ! Invalid quantifier: min > max
+                    self.lastError.setValue('[VitRegex.compileRegex] Invalid quantifier: min (' & self.patterns.quantMin & ') > max (' & self.patterns.quantMax & ') at position ' & x & ' in: ' & pRegex)
+                    self.lastError.trace()
+                    self.compilerRetCode = false
+                    return false
+                  end
                 else
-                  self.patterns.quantMax = 0
-                end
-
-                if ~self.patterns.quantMax
-                  self.patterns.quantMax = -1                                       ! {n,} means infinite
-                elsif self.patterns.quantMax < self.patterns.quantMin
-                  ! Invalid quantifier: min > max
-                  self.lastError.setValue('[VitRegex.compileRegex] Invalid quantifier: min (' & self.patterns.quantMin & ') > max (' & self.patterns.quantMax & ') at position ' & x & ' in: ' & pRegex)
-                  self.lastError.trace()
-                  self.compilerRetCode = false
-                  return false
+                  self.patterns.quantMax = -1  ! {n,} means infinite
                 end
               end
               x = quantEnd
@@ -924,12 +980,15 @@ posixMap                 &string
 
               ! {0} or {0,0} - token can never match anything, remove it entirely. eg. a{0}b is equivalent to b
               if self.patterns.quantMin = 0 and self.patterns.quantMax = 0
-                self.lastError.setValue('[VitRegex.compileRegex] Warning: {0} quantifier finishing at position ' & x & |
-                                        ' makes preceding token impossible - token removed in: ' & pRegex)
-                self.lastError.trace()
 
                 if self.patterns.tokenType = 'G' and |
                    self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
+
+                  self.lastError.setValue('[VitRegex.compileRegex] Warning: {0} quantifier finishing at position ' & x & |
+                                          ' makes preceding group impossible - group removed in: ' & pRegex & |
+                                          ' Note: group numbers after this are unaffected.')
+                  self.lastError.trace()
+
                   !---------------------------------------------------------------------
                   ! The {0} was applied to a GROUP - find and delete the entire group.
                   ! linkIndex is not yet set (linkPatterns hasn't run), so scan backwards
@@ -979,7 +1038,7 @@ posixMap                 &string
                       if self.patterns.groupID <= self.groupNames.records()
                         self.groupNames.setLine(self.patterns.groupID, '')
                       end
-                      self.groupCounter -= 1
+                      !self.groupCounter -= 1  note: decided not to reduce groupCounter as subsequent groups have not been renumbered
                     end
                   end
 
@@ -999,6 +1058,10 @@ posixMap                 &string
                   !-------------------------------------------------------------------
                   ! Simple non-group token (literal, character class, etc.) - just delete it
                   !-------------------------------------------------------------------
+                  self.lastError.setValue('[VitRegex.compileRegex] Warning: {0} quantifier finishing at position ' & x & |
+                                          ' makes preceding token impossible - token removed in: ' & pRegex)
+                  self.lastError.trace()
+
                   self.patterns.value &= self.returnStToPool(self.patterns.value)
                   delete(self.patterns)
                 end
@@ -2294,7 +2357,6 @@ currentNoCase    bool(false)  ! Track case sensitivity for the accumulation
       end
     end
 
-
     ! Accumulate consecutive literals
     if self.patterns.tokenType = 'L'
       if self.patterns.quantMin >= 1
@@ -2611,54 +2673,68 @@ tmpPrefix   &StringTheory             ! probably safer than using self.stTmp
 ! ALGORITHM:
 !   1. Skip trailing $ and zero-width tokens (^, \b, \B)
 !   2. Collect consecutive required literals (quantMin >= 1) from the end
-!   3. Stop at anything optional or non-literal
+!   3. Walk into mandatory non-alternating groups containing only simple literals
+!   4. Stop at anything optional, non-literal, or too complex
 !
 ! EXAMPLES:
-!   \d+ERROR$    -> suffix = 'ERROR'  (end-anchored)
-!   \d+a{3}bc$   -> suffix = 'aaabc'  (end-anchored)
-!   \d+[A-Z]+$   -> suffix = ''       (char class - can't determine suffix)
+!   \d+ERROR$         -> suffix = 'ERROR'      (bare literal, end-anchored)
+!   \d+(ERROR)$       -> suffix = 'ERROR'      (mandatory literal-only group)
+!   \d+(foo)(bar)$    -> suffix = 'foobar'     (two adjacent literal groups)
+!   \d+(foo){3}$      -> suffix = 'foofoofoo'  (quantified literal group)
+!   \d+(foo){2,3}$    -> suffix = 'foofoo'     (uses quantMin, stops there)
+!   \d+a{3}bc$        -> suffix = 'aaabc'      (quantified bare literal)
+!   \d+[A-Z]+$        -> suffix = ''           (char class - can't determine)
+!   \d+(\w+)(foo)$    -> suffix = 'foo'        (complex group stops backward walk)
 !
 !===============================================================================
 vitRegex.analyseLiteralSuffix Procedure()
 !===============================================================================
-x           long,auto
-noCase      bool(false)
+x             long,auto
+y             long,auto           ! inner loop variable for group contents
+z             long,auto           ! token value used for Zero width bitmap ops
+openPos       long,auto           ! position of matching opening bracket
+groupReps     long,auto           ! mandatory repetitions of current group
+canContinue   bool,auto           ! false if variable quantifier: stop after this group
+groupNoCase   bool,auto           ! noCase flag established from group content
+noCase        bool(false)
+tmpSuffix     &StringTheory       ! temp buffer for accumulated group literal content
   code
 
-  self.literalSuffix._dataEnd = 0                 ! free()
+  self.literalSuffix._dataEnd = 0                    ! free()
 
   if records(self.patterns) = 0 then return.
 
   ! In multiline mode $ matches line endings not just absolute end, so suffix check is not used at runtime.
-  ! Computing it here would risk spuriously clearing literalPrefix via the prefix=suffix dedup check
+  ! Computing it here would risk spuriously clearing literalPrefix via the prefix=suffix dedup check.
   if self.multiLine then return.
 
   ! get last pattern to make sure it is end anchored
   get(self.patterns, records(self.patterns))
-  if self.patterns.tokenType <> 'E' then return.  ! not $ - end anchored
+  if self.patterns.tokenType <> 'E' then return.     ! not $ - not end anchored
 
   !-----------------------------------------------------------------------------
-  ! Walk BACKWARDS through pattern tokens - not dealing with groups at this stage only literals
+  ! Walk BACKWARDS through pattern tokens
   !-----------------------------------------------------------------------------
   loop x = records(self.patterns)-1 to 1 by -1
     get(self.patterns, x)
 
-    case val(self.patterns.tokenType)
-    of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
-      ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
-      ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G) - zero-width, skip
-      cycle
+    z = val(self.patterns.tokenType)
 
-    of 76 ! 'L'                                   ! Literal character
-      if self.patterns.quantMin = 0 then break.   ! Optional char so stop here
+    if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+      cycle  ! ZERO-WIDTH TOKENS: skip over these
+    end
 
-      if self.literalSuffix._dataEnd = 0          ! set on first...
+    case z
+    !---------------------------------------------------------------------------
+    ! LITERAL TOKEN: accumulate directly
+    !---------------------------------------------------------------------------
+    of 76 ! 'L'
+      if self.patterns.quantMin = 0 then break.      ! optional - stop here
+
+      if self.literalSuffix._dataEnd = 0             ! first content: establish overall noCase
         noCase = self.patterns.noCase
       else
-        ! character case must match others..
-        if noCase <> self.patterns.noCase
-          break                                   ! change of case/nocase
-        end
+        if noCase <> self.patterns.noCase then break. ! case mode change - stop
       end
 
       if self.patterns.value._dataEnd
@@ -2668,8 +2744,97 @@ noCase      bool(false)
       end
       cycle
 
+    !---------------------------------------------------------------------------
+    ! GROUP CLOSING BRACKET: look inside if mandatory and literal-only
+    ! Mirrors analyseLiteralPrefix Phase 2 group logic, in reverse
+    !---------------------------------------------------------------------------
+    of 71 ! 'G'
+      if self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
+
+        ! Quantifiers live on the closing bracket - save them BEFORE
+        ! the inner loop moves self.patterns to another record
+        if self.patterns.quantMin < 1 then break.    ! optional group - stop
+        groupReps   = self.patterns.quantMin
+
+        if self.patterns.quantMax = self.patterns.quantMin
+          canContinue = true
+        else
+          canContinue = false
+        end
+
+        ! linkIndex on ')' points back to the matching '('
+        openPos = self.patterns.linkIndex
+        if openPos < 1 or openPos >= x then break.  ! safety - malformed pattern
+
+        ! Cannot extract a reliable suffix from an alternating group
+        ! e.g. (foo|bar)$ - last chars could be 'foo' or 'bar'
+        if self.scanForAlternation(openPos + 1, x - 1) then break.
+
+        !-----------------------------------------------------------------------
+        ! Walk group contents FORWARDS collecting only simple non-quantified literals
+        ! (we prepend the whole collected string afterwards to maintain order)
+        !-----------------------------------------------------------------------
+        tmpSuffix &= self.getStFromPool()
+
+        loop y = openPos + 1 to x - 1
+          get(self.patterns, y)
+
+          ! Only accept simple literals with no quantification
+          if self.patterns.tokenType <> 'L'          or |
+             self.patterns.quantMin  <> 1            or |
+             self.patterns.quantMax  <> 1
+            tmpSuffix &= self.returnStToPool(tmpSuffix) ! too complex - signal failure
+            break
+          end
+
+          ! Track noCase from the first literal inside this group;
+          ! subsequent literals inside the same group must match it
+          if y = openPos + 1                          ! first token: establish group noCase
+            groupNoCase = self.patterns.noCase
+          elsif self.patterns.noCase <> groupNoCase
+            tmpSuffix &= self.returnStToPool(tmpSuffix) ! case mode changes inside group - stop
+            break
+          end
+
+          tmpSuffix.append(self.patterns.value)
+        end
+
+        if tmpSuffix &= null then break.              ! inner walk failed - stop entire backward scan
+
+        if ~tmpSuffix._dataEnd                        ! group was empty - nothing to contribute
+          tmpSuffix &= self.returnStToPool(tmpSuffix)
+          break
+        end
+
+        ! Check noCase consistency with whatever suffix content we already have
+        if self.literalSuffix._dataEnd = 0
+          noCase = groupNoCase                        ! first content: establish overall noCase from group
+        elsif noCase <> groupNoCase
+          tmpSuffix &= self.returnStToPool(tmpSuffix)
+          break                                       ! case mode change vs earlier suffix - stop
+        end
+
+        ! Prepend group content groupReps times (e.g. (foo){3} -> prepend "foo" 3 times)
+        loop groupReps times
+          self.literalSuffix.prepend(tmpSuffix)
+        end
+
+        tmpSuffix &= self.returnStToPool(tmpSuffix)
+
+        ! Variable quantifier: suffix is still valid but we cannot extend further left.
+        ! e.g. (foo)+ - suffix "foo" is correct but we don't know what comes before.
+        if ~canContinue then break.
+
+        ! Skip the outer loop past the opening bracket
+        ! (loop step of -1 will move to openPos-1 on the next iteration)
+        x = openPos
+        cycle
+
+      end
+      break  ! opening '(' or any other G variant - stop
+
     else
-      break                              ! Non-literal - stop collecting
+      break  ! non-literal, non-group token - stop collecting
     end
   end
 
@@ -2737,6 +2902,7 @@ x      long,auto
 vitRegex.analyseMinLength Procedure()
 !===============================================================================
 x              long,auto
+z              long,auto
 minLen         long(0)
 altMinLen      long(0)
 groupMinLen    long,auto
@@ -2763,17 +2929,16 @@ subMax         long,auto   ! max length returned by analyseSubPatternLengths
     get(self.patterns, x)
 
     !---------------------------------------------------------------------------
-    ! ZERO-WIDTH TOKENS: Don't contribute to minimum length
+    ! ZERO-WIDTH TOKENS:
     !---------------------------------------------------------------------------
-    case val(self.patterns.tokenType)
-    of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
-      ! 'N' (^) orof 'E' ($) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
-      ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G)
-      ! Anchors and boundaries are zero-width
-      x += 1
-      cycle
+    z = val(self.patterns.tokenType)
 
-    of 81                          ! 'Q' - Assertions (lookahead/lookbehind)
+    if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+      x += 1
+      cycle  ! ZERO-WIDTH TOKENS: skip over these as don't contribute to minimum length
+    end
+
+    if z = 81                          ! 'Q' - Assertions (lookahead/lookbehind)
       ! Assertions are zero-width - skip to closing bracket
       if self.patterns.linkIndex > x
         x = self.patterns.linkIndex + 1
@@ -2793,7 +2958,7 @@ subMax         long,auto   ! max length returned by analyseSubPatternLengths
       closingPos = self.patterns.linkIndex
       if closingPos > x
         ! Check if group contains alternation
-        if self.scanForAlternation(x + 1)
+        if self.scanForAlternation(x + 1, closingPos - 1)
           !---------------------------------------------------------------------
           ! ALTERNATION: Find minimum across all branches
           !---------------------------------------------------------------------
@@ -3135,30 +3300,39 @@ bitmapLongs  long,dim(8),over(bitmapCopy)
 !   - Groups: Analyse first element (handle alternations by merging)
 !   - Escape sequences: Set appropriate character ranges
 !   - Anchors (^): Skip (zero-width)
-!   - Optional elements: Can't optimise (anything could be first)
+!   - Optional elements: accumulate their first chars into the set *and*
+!     continue scanning for the next token (mandatory or optional).  Only give
+!     up on the optimisation if (a) we hit something too complex to analyse, or
+!     (b) we exhaust all tokens without ever finding a mandatory one (meaning the
+!     pattern can match empty string, so any position is a valid start).
 !   - Top-level alternation: Merge first chars from ALL branches
 !
 ! Token-type bitmap work is delegated to mergeTokenFirstChars() to avoid
 ! code duplication across the four distinct structural paths.
 !
-! BENEFIT:
-!   Pattern (cat|dog) on "The elephant..."
-!   Without: Tries matching at 'T', 'h', 'e', ' ', 'e'...
-!   With: Skips directly to positions with 'c' or 'd'
+! EXAMPLES of the optional-prefix enhancement:
+!   a?b         -> firstCharSet = {a, b}    (was: no optimisation)
+!   \w?\d       -> firstCharSet = {\w, \d}  (was: no optimisation)
+!   [a-z]?foo   -> firstCharSet = {a-z, f}  (was: no optimisation)
+!   a?b?c       -> firstCharSet = {a, b, c} (was: no optimisation)
+!   (?:foo)?bar -> firstCharSet = {f, b}    (was: no optimisation)
+!   a?b?c?      -> no optimisation (all optional, pattern matches empty string)
 !
 !===============================================================================
 vitRegex.analyseFirstCharSet Procedure()
 !===============================================================================
-x              long,auto
-y              long,auto
-closingPos     long,auto
-tmpBitmap      string(32),auto
-tmpLongs       long,dim(8),over(tmpBitmap)
-mergedBitmap   string(32),auto
-mergedLongs    long,dim(8),over(mergedBitmap)
-branchStart    long,auto
-tokenPos       long,auto
-foundChar      bool,auto
+x               long,auto
+y               long,auto
+z               long,auto
+closingPos      long,auto
+tmpBitmap       string(32),auto
+tmpLongs        long,dim(8),over(tmpBitmap)
+mergedBitmap    string(32),auto
+mergedLongs     long,dim(8),over(mergedBitmap)
+branchStart     long,auto
+tokenPos        long,auto
+foundChar       bool,auto
+groupIsOptional bool,auto    ! tracks whether the current group is optional
   code
   clear(self.firstCharSet,-1)
   clear(tmpBitmap,-1)
@@ -3181,12 +3355,13 @@ foundChar      bool,auto
     ! Process each top-level alternation branch
     loop
       !-------------------------------------------------------------------------
-      ! Find first MATCHABLE character in this branch
-      !-------------------------------------------------------------------------
-      ! Skip zero-width tokens (^, \b, lookaheads) to find first real char
+      ! Find first MATCHABLE character in this branch.
+      ! CHANGED: we no longer give up when the first consuming token is optional.
+      ! Instead we OR its first chars into tmpBitmap and keep scanning until we
+      ! find a mandatory token (foundChar=true) or exhaust the branch.
       !-------------------------------------------------------------------------
       foundChar = false
-      tokenPos = branchStart
+      tokenPos  = branchStart
       clear(tmpBitmap,-1)            ! clear accumulator for this branch
 
       loop while tokenPos <= records(self.patterns)
@@ -3197,16 +3372,13 @@ foundChar      bool,auto
           break                      ! End of this branch
         end
 
-        !-----------------------------------------------------------------------
-        ! Skip zero-width tokens
-        !-----------------------------------------------------------------------
-        case val(self.patterns.tokenType)
-        of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
-          ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'K' (\K)
-          ! orof 'P' (\A) orof 'T' (\z) orof 'J' (\Z) orof 'F' (\G)
+        z = val(self.patterns.tokenType)
+        if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
           tokenPos += 1
-          cycle                      ! These don't consume characters, keep looking
-        of 81                        ! 'Q' - assertion, skip entire body using linkIndex
+          cycle  ! ZERO-WIDTH TOKENS: skip over these as don't consume characters, so keep looking
+        end
+
+        if z = 81                        ! 'Q' - assertion, skip entire body using linkIndex
           if self.patterns.linkIndex > tokenPos
             tokenPos = self.patterns.linkIndex + 1
           else
@@ -3216,16 +3388,25 @@ foundChar      bool,auto
         end
 
         !-----------------------------------------------------------------------
-        ! Check if this token is REQUIRED (not optional)
+        ! CHANGED for vers 1.17: Optional consuming token.
+        ! Previously: return immediately (no optimisation).
+        ! Now: OR its first chars into tmpBitmap and keep scanning.
+        !      foundChar stays false until a MANDATORY token is found.
+        ! Note: opening 'G(' always has quantMin=1; optional groups are caught
+        !       inside the 'G' handler below via the closing-bracket quantifier.
         !-----------------------------------------------------------------------
         if self.patterns.quantMin = 0
-          ! Optional token - can't use for first-char optimisation
-?         self.stTmp.trace('[VitRegex.analyseFirstCharSet] Branch has optional first token - aborting')
-          return                                  ! Can't optimise
+          if ~self.mergeTokenFirstChars(tmpBitmap)
+?           self.stTmp.trace('[VitRegex.analyseFirstCharSet] Optional token too complex - aborting')
+            return                   ! Cannot determine first chars: bail
+          end
+          tokenPos += 1
+          cycle                      ! foundChar stays false - not yet mandatory
         end
+        ! --- if we reach here, quantMin >= 1 (mandatory token) ---
 
         !-----------------------------------------------------------------------
-        ! 'G' - GROUP (opening bracket) as first token of a top-level branch
+        ! 'G' - GROUP (opening bracket) as first (or next) mandatory token
         !-----------------------------------------------------------------------
         if val(self.patterns.tokenType) = 71 and |
            self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '('
@@ -3233,15 +3414,18 @@ foundChar      bool,auto
           closingPos = self.patterns.linkIndex
           if closingPos <= tokenPos then return.  ! safety check
 
-          ! Get quantifier from closing bracket - if optional we cannot pin
+          ! check closing-bracket quantifier to see if optional
           get(self.patterns, closingPos)
-          if self.patterns.quantMin = 0 then return.
+          if self.patterns.quantMin = 0
+            groupIsOptional = true ! true for (...)? or (...)*  etc.
+          else
+            groupIsOptional = false
+          end
 
           if self.scanForAlternation(tokenPos + 1, closingPos - 1)
             !-------------------------------------------------------------------
-            ! ALTERNATING GROUP: e.g. (cat|\d+) as first token of branch
+            ! ALTERNATING GROUP: e.g. (cat|\d+) as first/next token of branch
             ! Walk each inner branch, OR its first chars into tmpBitmap.
-            ! The outer merge below then folds tmpBitmap into mergedBitmap.
             !-------------------------------------------------------------------
             x = tokenPos + 1         ! first token inside group
             loop                     ! inner branch loop
@@ -3250,12 +3434,15 @@ foundChar      bool,auto
 
                 if x >= closingPos or self.patterns.tokenType = 'O' then return.
 
-                case val(self.patterns.tokenType)
-                of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+                z = val(self.patterns.tokenType)
+
+                if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
                   ! zero-width - skip
                   x += 1
                   cycle
-                of 81                ! Q - assertion, skip body
+                end
+
+                if z = 81                ! Q - assertion, skip body
                   if self.patterns.linkIndex > x
                     x = self.patterns.linkIndex + 1
                   else
@@ -3264,7 +3451,7 @@ foundChar      bool,auto
                   cycle
                 end
 
-                if self.patterns.quantMin = 0 then return.
+                if self.patterns.quantMin = 0 then return.  ! optional inside inner branch: too complex
 
                 ! OR this inner branch's first chars into tmpBitmap
                 if ~self.mergeTokenFirstChars(tmpBitmap)
@@ -3282,9 +3469,8 @@ foundChar      bool,auto
 
           else
             !-------------------------------------------------------------------
-            ! NON-ALTERNATING GROUP: e.g. (\d+) as first token of branch
-            ! Walk forward past zero-width tokens to find first consuming token,
-            ! OR its first chars into tmpBitmap.
+            ! NON-ALTERNATING GROUP: e.g. (\d+) as first/next token of branch
+            ! Walk forward past zero-width tokens to find first consuming token.
             !-------------------------------------------------------------------
             x = tokenPos + 1         ! first token inside group
             loop
@@ -3292,12 +3478,15 @@ foundChar      bool,auto
 
               if x >= closingPos or self.patterns.tokenType = 'O' then return.
 
-              case val(self.patterns.tokenType)
-              of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+              z = val(self.patterns.tokenType)
+
+              if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
                 ! zero-width - skip
                 x += 1
                 cycle
-              of 81                 ! Q - assertion, skip body
+              end
+
+              if z = 81                 ! Q - assertion, skip body
                 if self.patterns.linkIndex > x
                   x = self.patterns.linkIndex + 1
                 else
@@ -3306,7 +3495,7 @@ foundChar      bool,auto
                 cycle
               end
 
-              if self.patterns.quantMin = 0 then return.
+              if self.patterns.quantMin = 0 then return.  ! optional first token inside: too complex
 
               ! OR this token's first chars into tmpBitmap
               if ~self.mergeTokenFirstChars(tmpBitmap)
@@ -3317,10 +3506,18 @@ foundChar      bool,auto
             end  ! end zero-width skip loop
           end  ! end if scanForAlternation (alternating vs non-alternating group)
 
-          foundChar = true
+          ! CHANGED v117: if the group itself is optional, advance past it and continue
+          !               scanning for the mandatory token; otherwise we are done.
+          if groupIsOptional
+            tokenPos = closingPos + 1  ! skip optional group, outer loop continues
+            cycle                       ! foundChar stays false
+          else
+            foundChar = true
+            break                       ! mandatory group found: done with this branch
+          end
 
         !-----------------------------------------------------------------------
-        ! All other consuming tokens - delegate entirely to helper
+        ! All other mandatory consuming tokens - delegate entirely to helper
         !-----------------------------------------------------------------------
         else
           if ~self.mergeTokenFirstChars(tmpBitmap)
@@ -3328,17 +3525,18 @@ foundChar      bool,auto
             return                   ! Can't optimise
           end
           foundChar = true
+          break
         end
 
-        if foundChar then break.
-        tokenPos += 1
       end  ! end find-first-consuming-token loop
 
       !-------------------------------------------------------------------------
-      ! Validate that we found a first character for this branch
+      ! Validate that we found a MANDATORY first character for this branch.
+      ! If foundChar is false, the branch has no mandatory token (can match
+      ! empty string), so firstCharSet cannot skip any position.
       !-------------------------------------------------------------------------
       if ~foundChar
-?       self.stTmp.trace('[VitRegex.analyseFirstCharSet] Could not determine first char for branch - aborting')
+?       self.stTmp.trace('[VitRegex.analyseFirstCharSet] Could not determine mandatory first char for branch - aborting')
         return                       ! Can't optimise if any branch is ambiguous
       end
 
@@ -3371,152 +3569,196 @@ foundChar      bool,auto
 
   !-----------------------------------------------------------------------------
   ! NO TOP-LEVEL ALTERNATION - Process single branch
+  !
+  ! CHANGED V117: Restructured from a single first-token check into a tokenPos loop
+  ! that accumulates optional-token first-chars and stops on the first mandatory
+  ! token.  Behaviour for purely optional patterns (e.g. a?b?c?) is unchanged:
+  ! we do not set hasFirstCharSet if no mandatory token is ever reached.
+  !
+  ! The firstCharSet for a pattern like a?b is now {a, b}: previously it was
+  ! unset (the old code returned on the optional 'a' before seeing 'b').
+  !
+  ! Anchor tokens (^, \b, \A, \G) still cause an immediate return because
+  ! firstCharSet is irrelevant for anchored patterns (findPos already handles
+  ! those with dedicated fast-paths before the exhaustive search loop).
   !-----------------------------------------------------------------------------
-  get(self.patterns, 1)
+  clear(mergedBitmap,-1)
+  foundChar = false
+  tokenPos  = 1
 
-  !-----------------------------------------------------------------------------
-  ! ZERO-WIDTH ANCHORS and ASSERTIONS: Can't optimise
-  !-----------------------------------------------------------------------------
-  case val(self.patterns.tokenType)
-  of 78 orof 66 orof 86 orof 80 orof 70          ! 'N' (^) orof 'B' (\b) orof 'V' (\B) orof 'P' (\A) orof 'F' (\G)
-    return                                       ! Anchors are zero-width, can't determine first char
-  of 81                                          ! 'Q' - Assertions (lookahead/lookbehind)
-    return                                       ! Zero-width assertions
-  end
+  loop while tokenPos <= records(self.patterns)
+    get(self.patterns, tokenPos)
 
-  if self.patterns.quantMin = 0 then return.
+    !---------------------------------------------------------------------------
+    ! ZERO-WIDTH ANCHORS and ASSERTIONS at any point in the scan: can't optimise
+    !---------------------------------------------------------------------------
+    case val(self.patterns.tokenType)
+    of 78 orof 66 orof 86 orof 80 orof 70 |        ! 'N' (^) 'B' (\b) 'V' (\B) 'P' (\A) 'F' (\G)
+          orof 75 orof 84 orof 74                  ! (75='K'), \z (84='T'), and \Z (74='J')
+      return                                       ! Anchored - firstCharSet not needed
+    of 81                                          ! 'Q' - Assertions (lookahead/lookbehind)
+      return                                       ! Zero-width assertions - conservative bail
+    end
 
-  !-----------------------------------------------------------------------------
-  ! GROUP: Analyse first element (handle alternations)
-  !-----------------------------------------------------------------------------
-  if val(self.patterns.tokenType) = 71           ! 'G'
-    if self.patterns.value._DataEnd <> 1 or self.patterns.value.valuePtr[1] <> '(' then return.
+    !---------------------------------------------------------------------------
+    ! 'G' - GROUP (opening bracket)
+    ! Note: opening bracket always has quantMin=1; optionality is on the closing bracket.
+    !---------------------------------------------------------------------------
+    if val(self.patterns.tokenType) = 71             ! 'G'
+      if self.patterns.value._DataEnd <> 1 or self.patterns.value.valuePtr[1] <> '(' then return.
 
-    closingPos = self.patterns.linkIndex
-    if closingPos <= 1 then return.
+      closingPos = self.patterns.linkIndex
+      if closingPos <= tokenPos then return.
 
-    ! Get quantifiers from closing bracket
-    get(self.patterns, closingPos)
-    if self.patterns.quantMin = 0 then return.   ! Optional group
+      ! save optionality flag from closing bracket
+      get(self.patterns, closingPos)
+      if self.patterns.quantMin = 0
+        groupIsOptional = true
+      else
+        groupIsOptional = false
+      end
 
-    ! Check if group contains alternation
-    if self.scanForAlternation(2)
-      !-------------------------------------------------------------------------
-      ! ALTERNATING GROUP: Merge first chars from all branches into mergedBitmap
-      !-------------------------------------------------------------------------
-      clear(mergedBitmap,-1)
-      x = 2                                      ! Start after opening (
-      loop                                       ! branch loop - one iteration per alternation branch
-        loop                                     ! advance past zero-width tokens
+      ! Check if group contains alternation
+      if self.scanForAlternation(tokenPos + 1, closingPos - 1)
+        !-----------------------------------------------------------------------
+        ! ALTERNATING GROUP: Merge first chars from all inner branches
+        !-----------------------------------------------------------------------
+        x = tokenPos + 1             ! Start after opening (
+        loop                         ! branch loop - one iteration per alternation branch
+          loop                       ! advance past zero-width tokens
+            get(self.patterns, x)
+
+            ! Hit alternation marker or closing bracket before finding a consuming
+            ! token: this branch has no pinnable first character so abort entirely
+            if x >= closingPos or self.patterns.tokenType = 'O' then return.
+
+            z = val(self.patterns.tokenType)
+
+            if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+              ! zero-width - skip
+              x += 1
+              cycle
+            end
+
+            if z = 81                            ! Q - assertion, skip entire body
+              if self.patterns.linkIndex > x
+                x = self.patterns.linkIndex + 1
+              else
+                x += 1
+              end
+              cycle                              ! cycles inner loop
+            end
+
+            ! Optional consuming token inside inner branch: too complex
+            if self.patterns.quantMin = 0 then return.
+
+            !-------------------------------------------------------------------
+            ! OR this branch's first chars into tmpBitmap, then fold into mergedBitmap
+            !-------------------------------------------------------------------
+            clear(tmpBitmap,-1)
+            if ~self.mergeTokenFirstChars(tmpBitmap)
+              return                             ! nested group, backreference etc - too complex
+            end
+            loop y = 1 to 8
+              mergedLongs[y] = bor(mergedLongs[y], tmpLongs[y])
+            end
+
+            break                                ! first consuming token processed - break inner loop
+          end  ! end inner loop
+
+          ! Successfully processed this branch - find the next alternation
+          x = self.getNextAlt(x, closingPos)
+          if x = 0 or x >= closingPos then break.
+          x += 1                                 ! skip past the | to start of next branch
+        end  ! end Branch Loop
+
+      else
+        !-----------------------------------------------------------------------
+        ! NON-ALTERNATING GROUP: analyse first consuming token inside group.
+        ! Walk forward from tokenPos+1 past any zero-width tokens.
+        !-----------------------------------------------------------------------
+        x = tokenPos + 1             ! first token inside group (tokenPos is the '(')
+        loop while x < closingPos
           get(self.patterns, x)
 
-          ! Hit alternation marker or closing bracket before finding a consuming
-          ! token - this branch has no pinnable first character so abort entirely
-          if x >= closingPos or self.patterns.tokenType = 'O' then return.
+          z = val(self.patterns.tokenType)
 
-          !---------------------------------------------------------------------
-          ! ZERO-WIDTH TOKENS: advance to next token
-          !---------------------------------------------------------------------
-          case val(self.patterns.tokenType)
-          of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
-            ! N(^) B(\b) V(\B) K(\K) P(\A) T(\z) J(\Z) F(\G)
+          if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
             x += 1
-            cycle                              ! cycles inner loop
-          of 81                                ! Q - assertion, skip entire body
+            cycle  ! ZERO-WIDTH TOKENS: skip over these
+          end
+
+          If z = 81                                  ! Q - assertion, skip entire body
             if self.patterns.linkIndex > x
               x = self.patterns.linkIndex + 1
             else
               x += 1
             end
-            cycle                              ! cycles inner loop
+            cycle
           end
 
-          ! Optional consuming token - first-char pinning is impossible
+          ! Optional first token inside non-alternating group: too complex
           if self.patterns.quantMin = 0 then return.
 
-          !---------------------------------------------------------------------
-          ! OR this branch's first chars into tmpBitmap, then fold into mergedBitmap
-          !---------------------------------------------------------------------
+          ! OR this token's first chars into tmpBitmap then fold into mergedBitmap
           clear(tmpBitmap,-1)
           if ~self.mergeTokenFirstChars(tmpBitmap)
-            return                             ! nested group, backreference etc - too complex
+            return                               ! nested group, backreference etc - too complex
           end
           loop y = 1 to 8
             mergedLongs[y] = bor(mergedLongs[y], tmpLongs[y])
           end
 
-          break                                ! first consuming token processed - break inner loop
-        end  ! end inner loop
+          break                                  ! only need the first token
+        end
+      end
 
-        ! Successfully processed this branch - find the next alternation
-        x = self.getNextAlt(x, closingPos)
-        if x = 0 or x >= closingPos then break.
-        x += 1                                 ! skip past the | to start of next branch
-      end  ! end Branch Loop
+      ! if this group is optional, advance past it and keep scanning;
+      ! if mandatory, we have a complete set and can return.
+      if groupIsOptional
+        tokenPos = closingPos + 1    ! skip optional group; loop continues
+        cycle                        ! foundChar stays false - not yet mandatory
+      end
 
+      foundChar = true
       self.firstCharSet = mergedBitmap
       self.hasFirstCharSet = true
+?     self.stTmp.trace('[VitRegex.analyseFirstCharSet] First character set calculated (mandatory group)')
+      return
+    end  ! end 'G' group handler
 
-    else
-      !-------------------------------------------------------------------------
-      ! NON-ALTERNATING GROUP: analyse first consuming token inside group
-      !-------------------------------------------------------------------------
-      ! Walk forward from token 2 (skip opening '(') past any zero-width tokens
-      ! to find the first character-consuming token, then read its first-char set.
-      ! Examples: (\d+)foo  ([A-Z]+):  (\w+)\s+
-      !-------------------------------------------------------------------------
-      x = 2                                    ! first token inside group (patterns[1] is the '(')
-      loop while x < closingPos
-        get(self.patterns, x)
-
-        !-----------------------------------------------------------------------
-        ! SKIP ZERO-WIDTH TOKENS
-        !-----------------------------------------------------------------------
-        case val(self.patterns.tokenType)
-        of 78 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
-          ! N(^) B(\b) V(\B) K(\K) P(\A) T(\z) J(\Z) F(\G) - zero-width, skip
-          x += 1
-          cycle
-        of 81                                  ! Q - assertion, skip entire body
-          if self.patterns.linkIndex > x
-            x = self.patterns.linkIndex + 1
-          else
-            x += 1
-          end
-          cycle
-        end
-
-        ! If first real token is optional we cannot pin down a first character
-        if self.patterns.quantMin = 0 then return.
-
-        ! OR this token's first chars into tmpBitmap then assign to firstCharSet
-        clear(tmpBitmap,-1)
-        if ~self.mergeTokenFirstChars(tmpBitmap)
-          return                               ! nested group, backreference etc - too complex
-        end
-        self.firstCharSet = tmpBitmap
-        self.hasFirstCharSet = true
-
-        break                                  ! only need the first token
-      end
+    !---------------------------------------------------------------------------
+    ! ALL OTHER TOKENS (L, C, D, W, S, H, I, X, Y, Z, U, A)
+    ! Delegate to helper; OR result into mergedBitmap.
+    ! Then decide: mandatory ? done; optional ? keep scanning.
+    !---------------------------------------------------------------------------
+    clear(tmpBitmap,-1)
+    if ~self.mergeTokenFirstChars(tmpBitmap)
+      return                         ! too complex to analyse
     end
-    return
-  end
+    loop y = 1 to 8
+      mergedLongs[y] = bor(mergedLongs[y], tmpLongs[y])
+    end
 
-  !-----------------------------------------------------------------------------
-  ! ALL OTHER FIRST TOKENS (L, C, D, W, S, H, I, X, Y, Z, U, A)
-  ! Delegate entirely to helper
-  !-----------------------------------------------------------------------------
-  clear(tmpBitmap,-1)
-  if ~self.mergeTokenFirstChars(tmpBitmap)
-    return
-  end
-  self.firstCharSet = tmpBitmap
-  self.hasFirstCharSet = true
+    if self.patterns.quantMin >= 1
+      ! Mandatory token: first-char set is complete
+      foundChar = true
+      self.firstCharSet = mergedBitmap
+      self.hasFirstCharSet = true
+?     self.stTmp.trace('[VitRegex.analyseFirstCharSet] First character set calculated')
+      return
+    end
 
-? if self.hasFirstCharSet
-?   self.stTmp.trace('[VitRegex.analyseFirstCharSet] First character set calculated')
-? end
+    ! Optional token - keep scanning for the mandatory anchor
+    tokenPos += 1
+    ! foundChar remains false until a mandatory token is reached
+
+  end  ! end tokenPos loop
+
+  ! We reached end of pattern without finding a mandatory token.
+  ! The pattern can match empty string, so every position is a valid start:
+  ! do *not& set hasFirstCharSet (leave it false so the optimisation is not used).
+  return
 
 vitRegex.analyseSubPatternLengths Procedure(long pStart, long pEnd, *long pMin, *long pMax)
 curIdx      long,auto
@@ -3715,12 +3957,10 @@ searchPos      long,auto
 maxStartPos    long,auto
 len            long,auto
 result         long(0)       ! initialise to (0) so we do not auto
-!reqdTok1Pos    long,static,thread ! start position of first found required token
 lowerTextOwned bool,auto     ! true if THIS call allocated lowerText (must return to pool on exit)
 matchStart     long,auto
 sufLen         long,auto     ! suffix length
 suffix         &string
-!txtRef         &string       ! pointer to pText to check if subsequent call is using same text
 lowerText      &StringTheory
   code
 
@@ -3809,7 +4049,7 @@ lowerText      &StringTheory
     if x > 0
       ! Found it - record match positions
       get(self.matchGroups, 1)
-      self.matchGroups.startPos = choose(self.kAnchorPos>0, self.kAnchorPos, x)
+      self.matchGroups.startPos = x
       self.matchGroups.endPos   = x + self.literalPrefix._dataEnd - 1
       put(self.matchGroups)
 ?     self.stTmp.trace('[VitRegex.findPos] Pure literal match at ' & x)
@@ -3817,16 +4057,13 @@ lowerText      &StringTheory
       ! Clean up before returning
       if lowerTextOwned and not lowerText &= null
         lowerText &= self.returnStToPool(lowerText)
-!       lowerTextOwned = false
       end
-      return choose(self.kAnchorPos > 0, self.kAnchorPos, x)
-
+      return x
     else
 ?     self.stTmp.trace('[VitRegex.findPos] Pure literal not found')
       ! Clean up before returning
       if lowerTextOwned and not lowerText &= null
         lowerText &= self.returnStToPool(lowerText)
-!       lowerTextOwned = false
       end
       return 0
     end
@@ -6173,8 +6410,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
 
         of 65                                         ! 'A' - ANY CHARACTER (.)
           if ~self.patterns.tokenDotAll               ! not dotAll so matches everything except newLines (dotAll matches everything)
-           case bChar
-            of 10 to 13                               !  \v = LF, VT, FF, CR (we Inline isVerticalWhitespace)
+            case bChar
+            of 13 orof 10
               break
             end
           end
@@ -6369,7 +6606,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
         of 65                                                      ! 'A' - Any character
           if ~self.patterns.tokenDotAll
             case bChar
-            of 10 to 13
+            of 13 orof 10
               break
             end
           end
@@ -6860,9 +7097,8 @@ bTok        &byte
     if pDotAll
       return true                                                                 ! Matches everything
     else
-      ! Inline isVerticalWhitespace
       case bChar
-        of 10 to 13               !  \v = LF, VT, FF, CR
+        of 13 orof 10  ! CR or LF
         return false
       else
         return true

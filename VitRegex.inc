@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-04-13 version 1.16 - see version history in clw file or docs
+! 2026-04-16 version 1.17 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS

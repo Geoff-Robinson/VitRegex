@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.16
-                               13th April 2026
+                                Version 1.17
+                               16th April 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3711,6 +3711,64 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.17 -- 16th April 2026
+    VitRegex.clw                            7356 lines
+    VitRegex debug version with tracing.clw 7652 lines
+
+ - minor optimisation in findPos - code on pure-literal fast path was checking
+   for kAnchorPos but pure literal patterns cannot contain \K, so kAnchorPos
+   is always 0 here so simplified code.
+
+ - improved analyseLiteralSuffix to look inside closing groups.  Previously
+   the backward scan in analyseLiteralSuffix did a break on any non-literal
+   token, including ")". This has been improved to prepend mandatory
+   non-alternating groups containing only simple literals.  This is similar
+   to what we did recently in analyseLiteralPrefix, but in reverse order.
+
+ - fix problem where {n,0} quantifier became {n,} (infinite) whereas it
+   should have thrown an error of max < min where min > 0
+
+ - improvement/optimisation: analyseMinLength called scanForAlternation
+   without an upper bound and hence potentially did more work than needed.
+   (it still got the correct answer but could take longer)
+
+ - optimisation: analyseFirstCharSet, in the non-top-level-alternation scan
+   loop (non-alternation path) it previously bailed out on \K, \z, and \Z
+   whereas these can in fact be optimised as the first character is known.
+
+ - When a group has a {0} or {0,0} quantifier (meaning it would never match
+   anything as zero repetitions required and zero allowed), we remove the
+   group and issue a warning message. Previously we also decremented
+   self.groupCounter when we deleted the "zero times" group. Note that
+   following groups retain their position numbers and this is their
+   "groupID". There is a check near the start of MatchAll that checks the
+   (optional) groupNumber passed in to make sure it doesn't exceed
+   self.groupCounter. Hence I have decided it is best *not* to decrement
+   self.groupCounter when deleting any dodgy "zero times" groups so that
+   subsequent groups will always still work fine and not be rejected as
+   having too high an ID. Note: Improved warning message when {0} is
+   applied to a group so it now explicitly notes that group numbers after
+   the removed group are unaffected.
+
+ - when skipping zero-width tokens be sure to include E ('$')
+
+ - added zeroWidthTokenBitmap to speed checking for zero width tokens
+   so:
+
+   case z
+   of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+
+   replaced by:
+
+   if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+
+ - in v1.07 change for PCRE compatibility, we altered ^ and $ (multiline)
+   to correctly treat only <10> and <13> as line separators but . (when
+   ~dotAll) still excluded 10 to 13 (LF, VT, FF, CR).  This was altered to
+   only specifically exclude 13 (CR) and 10 (LF) for both consistency and
+   PCRE compatibility.
+
+
 
  Version 1.16 -- 13th April 2026
     VitRegex.clw                            7118 lines
@@ -4685,5 +4743,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.16 -- 13th April 2026
+End of VitRegex Documentation -- Version 1.17 -- 16th April 2026
 ===============================================================================
