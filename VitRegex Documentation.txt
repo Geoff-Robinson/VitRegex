@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.17
-                               16th April 2026
+                                Version 1.18
+                               21st April 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -3711,6 +3711,24 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 14. VERSION HISTORY
 ===============================================================================
 
+ Version 1.18 -- 21st April 2026
+    VitRegex.clw                            7377 lines
+    VitRegex debug version with tracing.clw 7678 lines
+
+ - change to allow leniency where group name is given as a number.
+   Some regex engines allow an alternative syntax ${1} as a numbered
+   reference so that has been implemented now in VitRegex in addition to the
+   normal $1 form.
+
+ - fix bug where variable lookbehind was not constraining end position.
+   The lookbehind sub-match needed a hard end position constraint passed into
+   tryMatch. This required a new optional parameter on tryMatch such that the
+   candidate start position *and* the required end position are both enforced.
+
+ - lots more tests added
+
+
+
  Version 1.17 -- 16th April 2026
     VitRegex.clw                            7356 lines
     VitRegex debug version with tracing.clw 7652 lines
@@ -4743,5 +4761,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.17 -- 16th April 2026
+End of VitRegex Documentation -- Version 1.18 -- 21st April 2026
 ===============================================================================

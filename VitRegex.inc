@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-04-16 version 1.17 - see version history in clw file or docs
+! 2026-04-21 version 1.18 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
@@ -354,7 +354,7 @@ matchAll              Procedure(StringTheory pText, long pStart=1, bool pPositio
 ! 5. Handle simple matches (literals, character classes, anchors)
 ! 6. On failure, try next alternation branch (if available)
 !-------------------------------------------------------------------------------
-tryMatch              Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0), bool
+tryMatch              Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0, long textEnd=0), bool
 
 !-------------------------------------------------------------------------------
 ! Split Methods

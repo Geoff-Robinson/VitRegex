@@ -29,6 +29,20 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-04-21 version 1.18
+!  - change to allow leniency where group name is given as a number.
+!    Some regex engines allow an alternative syntax ${1} as a numbered
+!    reference so that has been implemented now in VitRegex in addition to the
+!    normal $1 form.
+!
+!  - fix bug where variable lookbehind was not constraining end position.
+!    The lookbehind sub-match needed a hard end position constraint passed into
+!    tryMatch. This required a new optional parameter on tryMatch such that the
+!    candidate start position *and* the required end position are both enforced.
+!
+!  - lots more tests added
+!
+!
 ! 2026-04-16 version 1.17
 !  - minor optimisation in findPos - code on pure-literal fast path was checking
 !    for kAnchorPos but pure literal patterns cannot contain \K, so kAnchorPos
@@ -5288,7 +5302,7 @@ b               byte,over(c)
 ! recursive calls for quantifiers, alternation, and nested groups.
 !
 !===============================================================================
-vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0) !, bool
+vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0, long textEnd=0) !, bool
 !===============================================================================
 len                long,auto
 matchCount         long         ! not auto
@@ -5337,6 +5351,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   end
 
   len = size(pText)
+  if textEnd > 0 and textEnd < len then len = textEnd.   ! constrain for lookbehind sub-match
   if patternEnd = 0 then patternEnd = records(self.patterns).
 
   !-----------------------------------------------------------------------------
@@ -5402,7 +5417,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
           break
         end
 
-        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
+        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount, textPos - 1)
           ! Fetch the latest match group (Group 0 is the full match)
           get(self.matchGroups, 1)
 
@@ -7100,6 +7115,12 @@ y     long,auto
       if self.matchGroups.endPos < self.matchGroups.startPos then return ''.       ! Zero-width (valid empty string)
       return self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos] ! Return the captured text
     end
+  end
+
+  ! some regex engines allow some leniency re syntax such that if a named group is numeric then use that as the group number
+  x = pName
+  if x > 0
+    return self.getGroup(x)  ! treat "name" as group number
   end
   return ''
 

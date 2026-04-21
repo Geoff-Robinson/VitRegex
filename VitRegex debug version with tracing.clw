@@ -29,6 +29,20 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-04-21 version 1.18
+!  - change to allow leniency where group name is given as a number.
+!    Some regex engines allow an alternative syntax ${1} as a numbered
+!    reference so that has been implemented now in VitRegex in addition to the
+!    normal $1 form.
+!
+!  - fix bug where variable lookbehind was not constraining end position.
+!    The lookbehind sub-match needed a hard end position constraint passed into
+!    tryMatch. This required a new optional parameter on tryMatch such that the
+!    candidate start position *and* the required end position are both enforced.
+!
+!  - lots more tests added
+!
+!
 ! 2026-04-16 version 1.17
 !  - minor optimisation in findPos - code on pure-literal fast path was checking
 !    for kAnchorPos but pure literal patterns cannot contain \K, so kAnchorPos
@@ -5482,7 +5496,7 @@ b               byte,over(c)
 ! recursive calls for quantifiers, alternation, and nested groups.
 !
 !===============================================================================
-vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0) !, bool
+vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0, long textEnd=0) !, bool
 !===============================================================================
 len                long,auto
 matchCount         long         ! not auto
@@ -5533,12 +5547,14 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
   end
 
   len = size(pText)
+  if textEnd > 0 and textEnd < len then len = textEnd.   ! constrain for lookbehind sub-match
   if patternEnd = 0 then patternEnd = records(self.patterns).
 
   !-----------------------------------------------------------------------------
   ! BASE case: Pattern completely matched
   !-----------------------------------------------------------------------------
   if patternPos > patternEnd
+?   self.stTmp.trace('[VitRegex.tryMatch] BASE case SUCCESS at textPos=' & textPos)
     ! Success! Record the end position of the full match
     get(self.matchGroups, 1)  ! Group 0
     if errorcode()
@@ -5549,6 +5565,7 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
       self.matchGroups.endPos = textPos - 1
       put(self.matchGroups)
     end
+?   self.stTmp.trace('[VitRegex.tryMatch] Group 0 endPos set to ' & (textPos-1))
     return true
   end
 
@@ -5607,9 +5624,8 @@ flags              byte(0)        ! packed booleans - see tM_* equates in inc fi
         end
 
 ?       self.stTmp.trace('[VitRegex.tryMatch] Testing Lookbehind at TextPos: ' & lookbackPos)
-
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 3 (lookbehind - test candidate start position)')
-        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
+        if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount, textPos - 1)
           ! Fetch the latest match group (Group 0 is the full match)
           get(self.matchGroups, 1)
 
@@ -7379,6 +7395,7 @@ vitRegex.getNamedGroup Procedure(*string pName)
 x     long,auto
 y     long,auto
   code
+? self.stTmp.trace('[VitRegex.getNamedGroup] Looking for Name: [' & pName & ']')
   ! Loop all groupNames looking for every group that shares this name
   loop x = 1 to records(self.groupNames)
     if self.groupNames.getLine(x) <> pName then cycle.
@@ -7389,9 +7406,18 @@ y     long,auto
       if self.matchGroups.groupId <> x then cycle.
       if self.matchGroups.startPos < 1 then cycle.                                 ! Didn't participate
       if self.matchGroups.endPos < self.matchGroups.startPos then return ''.       ! Zero-width (valid empty string)
+?     self.stTmp.trace('[VitRegex.getNamedGroup] SUCCESS - Found capture in groupId ' & x & ' pos ' & self.matchGroups.startPos & '-' & self.matchGroups.endPos)
       return self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos] ! Return the captured text
     end
   end
+
+  ! some regex engines allow some leniency re syntax such that if a named group is numeric then use that as the group number
+  x = pName
+  if x > 0
+?   self.stTmp.trace('[VitRegex.getNamedGroup] No matching group found for name [' & pName & '] so trying as group number')
+    return self.getGroup(x)  ! treat "name" as group number
+  end
+? self.stTmp.trace('[VitRegex.getNamedGroup] No matching group found for name [' & pName & ']')
   return ''
 
 !===============================================================================
