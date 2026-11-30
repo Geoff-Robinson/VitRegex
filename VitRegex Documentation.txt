@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.18
-                               21st April 2026
+                                Version 1.19
+                              1st December 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -674,6 +674,8 @@ COMBINING RANGES AND ESCAPES INSIDE CLASSES
     [-abc]          Matches '-', 'a', 'b', or 'c' (hyphen at the start).
     [abc-]          Matches 'a', 'b', 'c', or '-' (hyphen at the end).
     [][]            Matches ']' or '[' (closing bracket at the start).
+    [^[]            Matches anything except '[' (inside a class '[' is an
+                    ordinary character, unless it opens a POSIX name).
 
 POSIX CHARACTER CLASSES
 
@@ -690,6 +692,9 @@ POSIX CHARACTER CLASSES
     [[:upper:]]     Matches any uppercase letter (equivalent to [A-Z])
     [[:xdigit:]]    Matches any hexadecimal digit (equivalent to [0-9A-Fa-f])
     [[:punct:]]     Matches any punctuation character
+    [[:word:]]      Matches any word character (equivalent to \w)
+
+  A name that is not in this list is a compile error.
 
   POSIX classes can be freely mixed with other characters or ranges:
 
@@ -854,7 +859,9 @@ WORD BOUNDARIES
     \0       Null character (ASCII 0)
     \xNN     Character with hex code NN (e.g. \x41 = 'A', \xFF = char 255)
     \1-\9    Backreference to capturing group N
-    \10+     Multi-digit backreferences (e.g. \12 = group 12)
+    \10+     Multi-digit backreferences (e.g. \12 = group 12). A second digit is
+             only taken while a group of that number exists: with one group,
+             (a)\10 is group 1 followed by a literal 0.
     \k<n>    Named backreference -- \k<groupname>
 
 NOTE ON \R (GENERIC LINE BREAK)
@@ -862,7 +869,7 @@ NOTE ON \R (GENERIC LINE BREAK)
   \R is special in that it can match either 1 or 2 characters depending on
   what it finds. If the current position has \r followed immediately by \n,
   it consumes both (the pair is treated as one line ending). Otherwise it
-  matches a lone \r, lone \n, VT, or FF. This makes \R suitable for parsing
+  matches a lone \r or a lone \n. This makes \R suitable for parsing
   files with mixed line endings.
 
 NOTE ON \K (RESET MATCH START)
@@ -1109,6 +1116,11 @@ PUBLIC PROPERTIES
     compiledPattern   StringTheory  The most recently compiled pattern string
     lastError         StringTheory  Error message from last failed operation
     maxRecursionDepth long          Maximum recursion depth in TryMatch (default 3500)
+    maxFlowSteps      long          How many times in one search a repeated group may be
+                                    matched again in another way (default 100000).
+                                    Past it, repeated groups are matched one repetition
+                                    after another without looking back into a repetition.
+                                    It keeps patterns such as (a+)+$ from taking for ever.
     kAnchorPos        long          Internal: position set by \K (0 = not used)
 
   NOTE ON kAnchorPos: This property is updated by the \K escape sequence
@@ -1282,11 +1294,17 @@ matchPositions() -> string
       matched = regex.matchPositions(st, '\d+', startPos, endPos)
       if ~startPos then break.
       ! process matched here...
-      startPos = endPos + 1   ! advance past the end of this match
+      if endPos < startPos    ! a match of no length (endPos = startPos - 1)
+        startPos += 1         ! step over one character, or the same match is found again
+      else
+        startPos = endPos + 1 ! advance past the end of this match
+      end
     end
 
-  note usually you want non-overlapping matches hence the line at the
-  bottom of the loop
+  note usually you want non-overlapping matches hence the lines at the
+  bottom of the loop. A match of no length (for example of \b, of $ or of
+  a*) is reported with pEnd = pStart - 1; it can also be found one place past
+  the last character of the text.
 
       startPos = endPos + 1   ! advance past the end of this match
 
@@ -1442,7 +1460,8 @@ replace() -> long
     pText          The StringTheory object to modify
     pRegex         The pattern to search for
     pReplacement   The replacement template (see Appendix G)
-    pStart         1-based position to start replacing from (you usually set to 1)
+    pStart         1-based position to start replacing from (you usually set to 1).
+                   The text before pStart is kept as it is.
 
   NOTES
     - The replacement template is pre-compiled into a binary token list before
@@ -1451,6 +1470,8 @@ replace() -> long
     - Replacement proceeds left to right. The search position advances past
       the end of each match before looking for the next one, ensuring no match
       is replaced more than once.
+    - After a match of no length the search goes on one character further (the
+      same in matchAll and split): a* replaced by - in 'baaac' gives '-b--c-'.
     - The pattern is compiled on the first call; subsequent calls with the same
       pattern string reuse the cached compilation.
     - If the pattern does not match anywhere in the text, replace() returns 0
@@ -1458,6 +1479,8 @@ replace() -> long
       work on non-matching calls.
     - When \K is used in the pattern, the prefix matched before \K is preserved
       in the output; only the portion from the \K position onward is replaced.
+    - After replace() the groups are empty: getGroup() returns ''. (The text
+      they pointed into has been replaced.)
 
   EXAMPLE -- swap first and last name
 
@@ -3367,6 +3390,10 @@ CURRENT LIMITATIONS
   No recursive patterns:
     (?R) or (?1) recursive sub-pattern calls are not currently supported.
 
+  A pattern that uses one of these forms, or (?P<name>...), (?'name'...) or
+  (?|...), does not compile: compileRegex() returns false and lastError says
+  which form was met.
+
   No Unicode property escapes:
     \p{} and \P{} Unicode property classes are not currently supported.
 
@@ -3710,6 +3737,129 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 ===============================================================================
 14. VERSION HISTORY
 ===============================================================================
+
+ Version 1.19 -- 1st December 2026 -- bugfix release
+    VitRegex.clw                            7932 lines
+    VitRegex debug version with tracing.clw 8222 lines
+
+
+ Searching and replacing
+ - fix: replace() with a start position above 1 lost the text before that
+   position. The text before pStart is now kept as it is.
+ - fix: a pattern that differed from the previously compiled one only by
+   spaces on the end was taken to be the same pattern and was not compiled.
+ - fix: compiling an empty pattern made the next compile of the pattern
+   before it return false. An empty pattern now leaves nothing compiled.
+ - fix: after a compile that failed, the calls that use the compiled pattern
+   (findPos, match, matchAll, split, replace without a pattern) searched with
+   the part of the pattern read before the error. They now find nothing.
+ - fix: ${} in a replacement text is plain text (it made a bad slice).
+ - fix: getGroup after match() or matchPositions() with the text passed as a
+   plain string could read memory that had been released. These overloads
+   now keep a copy of the text, as findPos already did. After replace() the
+   groups are empty (the text they pointed into has been replaced).
+ - fix: matchPositions could not report a match of no length at the end of
+   the text, nor a match in an empty text.
+ - fix: after a search that found nothing, getGroup could still return text
+   from an attempt that had failed, or from the search before.
+ - findPos with a start position more than one past the end returns 0.
+ - a pattern that ends with \K (foo\K): matchAll and replace now carry on
+   from the \K, so 'foofoo' gives two matches. \K inside a lookahead or
+   lookbehind no longer moves the reported start of the match (it could
+   make matchAll loop for ever).
+
+ Shortcuts that rejected text the pattern matches
+ - fix: a required text was joined across an optional or repeated character,
+   so \bcolou?r\b did not find 'colour', \bhttps?:// did not find
+   'https://' and \d+ab+c did not find '1abbc'. A required text now ends at
+   an optional character, after a character that may repeat, and at an
+   optional group.
+ - fix: text inside a lookahead or lookbehind was required to come after the
+   text before it, so (?=.*foo).*bar did not match 'bar foo'. The contents of
+   an assertion are no longer used as required text.
+ - fix: the end-of-text shortcut for patterns ending in $ rejected hel+o$ on
+   'hello', a|bc$ on 'xa' and (?<!;)$ on 'x = 1'. It now stops at a character
+   that may repeat, is not used when the pattern has an alternation at the
+   top level, and never takes the contents of a lookaround.
+ - fix: the minimum-length shortcut counted the contents of a lookaround
+   inside a group, so (q(?!u)) did not find the q at the end of 'Iraq'.
+ - fix: the first-character shortcut said a dot cannot match a vertical tab
+   or a form feed. It can (only CR and LF are excluded).
+ - fix: the required texts of one pattern could be shown for the next one
+   when that was a plain literal.
+
+ Reading the pattern
+ - fix: a [ inside a character class is an ordinary character. [^[]+ and
+   [][] did not compile. A [ only has a special meaning in a class when it
+   opens a POSIX name such as [:digit:].
+ - POSIX names may be of any length; [:word:] is added; a name that is not
+   known is now a compile error (it was read as single characters).
+ - fix: a range that ends with an escape, [A-\x5A], was read as "A to
+   backslash". \b inside a class is a backspace.
+ - fix: extended mode (?x) removed spaces inside a character class, and put
+   a quantifier written after a space on the whole run of letters before it
+   ("ab +" was (ab)+). In extended mode each letter is now its own token.
+ - fix: an inline modifier (?i) (?m) (?s) (?x) inside a group now ends with
+   that group: (a(?i)b)c no longer matches 'abC'.
+ - a group form that is not supported - (?P<name>..) (?'name'..) (?|..)
+   (?R) (?1) (?(1)a|b) - is now a compile error. Before, it was compiled
+   into a different pattern without a word. A quantifier straight after an
+   opening bracket or after | is a compile error too.
+ - fix: braces. a{ } a{,} and a{1,2,3} are plain text (a{ } removed the a).
+   A ? or + after {0} no longer lands on the token before. After (a){0} the
+   groups that follow keep their numbers and are captured.
+ - backreferences: \1 to \9 are always backreferences; a further digit is
+   taken only while a group of that number exists, so (a)\10 is group 1
+   followed by a literal 0.
+   A backreference to a group that took no part in the match matches the
+   empty string (unchanged, now stated in the documentation).
+
+ Matching
+ - fix: when a token in the middle of an alternative failed, the next
+   alternative was tried from the place of the failure and not from where
+   the alternation began, and the match reported included the part of the
+   first alternative that had matched: end\s+if|if on 'endif' gave 'endif'
+   at 1 (now 'if' at 4), a\d|b on 'ab' gave 'ab' (now 'b').
+   Only the first token of an alternative goes on to the next alternative
+   now (new method getBranchAlt).
+ - fix: a repeated group - (..)* (..)+ (..){n,m} and lazy groups - took the
+   first way each repetition could match and never tried another, so
+   (a|ab)*c did not match 'abc' and ^(?:\d+\.?)+\d$ did not match '1.23'.
+   When the rest of the pattern fails, the repetitions are now matched again
+   in other ways ("Strategy 4" in tryMatch). Two guards: if the recursion
+   limit is reached, or more than maxFlowSteps (a new property, default
+   100000) repetitions have been closed in one search, the group is matched
+   the previous way, so a long run of repetitions still matches and a
+   pattern such as (a+)+$ cannot take for ever.
+ - fix: a group could keep the text of a repetition that was given up.
+ - fix: variable-length lookbehind. The end limit was only applied to the
+   first token of the contents, so (?<=foo.*)bar and (?<=a\w+)c did not
+   match, and (?<=a|ab)c did not try its second alternative.
+ - $ (without (?m)) now also matches just before a line end that ends the
+   text (LF, CR or CRLF), as the documentation has always said and as \Z
+   does: abc$ matches 'abc<10>'.
+
+ Stack
+ - tryMatch uses less stack at each level of recursion than 1.18 (the
+   places where it called itself to try the next alternative are now one
+   routine), so the default maxRecursionDepth of 3500 has more room.
+
+ Case
+ - (?i) now knows the letters above 127 (an e-acute matches an E-acute).
+   Until now only A-Z were matched without regard to case. One case mapping
+   is used throughout the engine - literals, character classes,
+   backreferences and the searches for a prefix, a suffix or a required
+   text: the one Windows gives for the system's ANSI code page
+   (CharLowerBuffA / CharUpperBuffA).
+
+ Debug version (the lines that start with ?)
+ - fix: three trace lines (in findPos, matchAll and split) sliced the text of
+   the match without looking whether the match had any length, so a match of
+   no length at the end of the text stopped a debug build with "Index out of
+   range" (foo\K on 'foo'). They now trace "Zero Width Match".
+
+ - 203 tests added
+
 
  Version 1.18 -- 21st April 2026
     VitRegex.clw                            7377 lines
@@ -4331,8 +4481,14 @@ C. ESCAPE SEQUENCE REFERENCE
   Escape      Matches
   ------      ----------------------------------------------------------------
   \1 -- \9    Text captured by group N in the current match
-  \10, \11    Groups 10 and above (greedy digit consumption)
+  \10, \11    Groups 10 and above, when the pattern has that many groups so far;
+              otherwise \1 followed by a literal digit
   \k<name>    Text captured by named group (< doubled in Clarion literals)
+
+  A backreference to a group that took no part in the match (an optional group
+  that was skipped, or a group in another alternative) matches the empty string:
+  (a)?b\1 matches 'b'. A reference to a group number the pattern does not have
+  compiles and never matches.
 
   NOTE ON BACKSLASH IN CLARION
 
@@ -4367,12 +4523,15 @@ D. ANCHOR REFERENCE
 
   Normal mode:    Matches only at position 1, regardless of pStart.
   Multiline (?m): Also matches immediately after CR or LF
-                  (but not between CR and LF of a CRLF pair).
+                  (but not between CR and LF of a CRLF pair). This includes
+                  the place after a line end that ends the string.
 
   DOLLAR $ BEHAVIOUR
 
-  Normal mode:    Matches at the end of the string, or before a final \n.
-  Multiline (?m): Also matches immediately before LF, VT, FF, or CR.
+  Normal mode:    Matches at the end of the string, or just before a line end
+                  (LF, CR or CRLF) that ends the string.
+  Multiline (?m): Also matches immediately before CR or LF
+                  (but not between CR and LF of a CRLF pair).
 
   WORD BOUNDARY \b
 
@@ -4442,6 +4601,11 @@ F. MODIFIER REFERENCE
   When (?i) is active, literal tokens are stored in lowercase and matching is
   performed against a lowercased copy of the subject. Character class bitmaps
   include both cases. This design means zero per-character overhead at runtime.
+
+  From version 1.19 the letters above 127 are matched without regard to case too
+  (an e-acute matches an E-acute). One case mapping is used for literals,
+  character classes and backreferences: the one Windows gives for the system's
+  ANSI code page. Before 1.19 only A-Z were.
 
   EXTENDED MODE DETAIL
 
@@ -4713,7 +4877,8 @@ MIGRATING FROM OTHER REGEX LIBRARIES
   .NET:
     - Named groups use (?<name>...) (same as .NET).
     - Balancing groups (?<name-other>...) are not supported.
-    - No inline (? ...) option groups with scope -- use (?i) globally.
+    - No (?i:...) option groups. Put the modifier inside a group instead:
+      (?:(?i)abc) - a modifier ends with the group it is in.
 
   POSIX (grep, awk):
     - VitRegex implements both Perl/PCRE syntax *and* POSIX syntax for
@@ -4761,5 +4926,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.18 -- 21st April 2026
+End of VitRegex Documentation -- Version 1.19 -- 1st December 2026
 ===============================================================================

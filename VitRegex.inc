@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-04-21 version 1.18 - see version history in clw file or docs
+! 2026-12-01 version 1.19 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
@@ -151,6 +151,8 @@ groupID           long             ! Which group this stack entry belongs to
 startTextPos      long             ! Text position where this group started matching
 startPatternPos   long             ! Pattern position of the opening '('
 remainingIters    long             ! Strategy 3: iterations remaining for {n} exact repeats
+iterDone          long             ! Strategy 4: repetitions of the group complete before the one this entry is for
+flowThrough       byte             ! Strategy 4: true for an entry of a repeated group matched by flow-through
                  end
 
 !-------------------------------------------------------------------------------
@@ -202,6 +204,12 @@ gAnchorPos         long              ! position for \G anchor - set by findPos t
                                      !   this naturally advances because each successive findPos call passes
                                      !   the previous match end as pStart, so \G enforces contiguous matching
 reqdTok1Pos        long              ! start position of first found required token
+flowSteps          long              ! repetitions of repeated groups closed (by backtracking into them) in the current search
+maxFlowSteps       long(100000)      ! past this many in one search, repeated groups are matched one repetition after another without
+                                     !   looking back into a repetition (as before 1.19) - protects against patterns such as (a+)+$
+                                     !   note: you can alter it in code, as maxRecursionDepth
+lookbehindPatEnd   long              ! while the contents of a lookbehind are matched: the pattern position of their last token (0 = not in one)
+lookbehindEnd      long              ! ... and the text position they must end at
 !-------------------------------------------------------------------------------
 ! Optimisation Properties
 !-------------------------------------------------------------------------------
@@ -429,6 +437,7 @@ isVerticalWhitespace    Procedure(string pChar),bool              ! \v - matches
 !-------------------------------------------------------------------------------
 checkChar             Procedure(string pChar, string pTokenType, *StringTheory pTokenValue, bool pNoCase, bool pDotAll),BOOL
 checkLineBreak        Procedure(*string pText, long pPos, long pLen),long ! returns 0 or 1 (cr or lf) or 2 (crlf)
+isEndOrFinalBreak     Procedure(*string pText, long pPos, long pLen),bool ! true at the end of the text or just before a line end that ends it
 
 !-------------------------------------------------------------------------------
 ! Pattern Navigation Helpers
@@ -436,6 +445,7 @@ checkLineBreak        Procedure(*string pText, long pPos, long pLen),long ! retu
 ! These methods navigate through the compiled pattern structure
 !-------------------------------------------------------------------------------
 getNextAlt            Procedure(long pStart, long pEnd), long   ! Finds next alternation (|) at same nesting level
+getBranchAlt          Procedure(long pStart, long pEnd), long   ! The same for the matcher: 0 unless pStart is the first token of its alternative
 
 !-------------------------------------------------------------------------------
 ! Debugging and Utility
