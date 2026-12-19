@@ -4507,13 +4507,14 @@
 
 ? st.trace('---- Named Group Test 6: Forward Named Backreference ----')
   st.setValue('hello')
-  ! Most standard regex engines fail on forward references, so we expect pos=0
+  ! A forward reference: \k<<later> is reached before the group has captured anything, and a reference to a group
+  ! that took no part matches the empty string (as documented; PCRE2 fails it), so the whole word matches
   matchPos = regex.findPos(st, '\k<<later>(?<<later>\w+)', 1)
-  if matchPos = 0
+  if matchPos = 1 and regex.getGroup(0) = 'hello'
     passCount += 1
   else
     errCount += 1
-    LogIt('Named Group Test 6: Expected no match for forward ref (pos=0), Actual pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+    LogIt('Named Group Test 6: Expected pos=[1] match=[hello] for a forward ref, Actual pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
     stop('Named Group Test 6 Failed')
   end
 
@@ -4641,7 +4642,7 @@
 
 ? st.trace('---- New Test C: Escaped hyphen and bracket edgecases in class ----')
   st.setValue('-]a')
-  matchPos = regex.findPos(st, '[\\-\\]]a', 1)   ! class containing '-' and ']' then 'a'
+  matchPos = regex.findPos(st, '[\-\]]+a', 1)   ! a class of '-' and ']', one or more, then 'a'
   if matchPos = 1 and regex.getGroup(0) = '-]a'
     passCount += 1
   else
@@ -5116,12 +5117,12 @@
 !
 !? st.trace('---- New Test F Escaped hyphen and ranges in class')
 !  st.setValue('-a')
-!  matchPos = regex.findPos(st, '[\\-a]', 1)
+!  matchPos = regex.findPos(st, '[\-a]', 1)
 !  if matchPos = 1 and regex.getGroup(0) = '-'
 !    passCount += 1
 !  else
 !    errCount += 1
-!    LogIt('Test F1: [\\-a] failed. pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+!    LogIt('Test F1: [\-a] failed. pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
 !    stop('Test F1 Failed')
 !  end
 !  st.setValue('m')
@@ -14978,6 +14979,2169 @@
   end
 
 ! <<< version 1.19 tests end
+
+! >>> version 1.20 tests start
+!===============================================================================
+! VERSION 1.20 TESTS - the position list grows to any index
+!===============================================================================
+? st.trace('----------------------------> Version 1.20 tests')
+
+? st.trace('---- 1.20 position list: line 127 ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('a', 127) & '<13,10>b')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*\R+', startPos, endPos)
+  if startPos = 1 and endPos = 129
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list line 127 Failed: ' & 'expected start=[1] end=[129], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list line 127 Failed')
+  end
+
+? st.trace('---- 1.20 position list: line 128 ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('a', 128) & '<13,10>b')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*\R+', startPos, endPos)
+  if startPos = 1 and endPos = 130
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list line 128 Failed: ' & 'expected start=[1] end=[130], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list line 128 Failed')
+  end
+
+? st.trace('---- 1.20 position list: line 129 ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('a', 129) & '<13,10>b')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*\R+', startPos, endPos)
+  if startPos = 1 and endPos = 131
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list line 129 Failed: ' & 'expected start=[1] end=[131], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list line 129 Failed')
+  end
+
+? st.trace('---- 1.20 position list: line 300 ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('a', 300) & '<13,10>b')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*\R+', startPos, endPos)
+  if startPos = 1 and endPos = 302
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list line 300 Failed: ' & 'expected start=[1] end=[302], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list line 300 Failed')
+  end
+
+? st.trace('---- 1.20 position list: possessive group ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('c', 200) & 'ab')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, 'c{{200}(?:ab)++', startPos, endPos)
+  if startPos = 1 and endPos = 202
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list possessive group Failed: ' & 'expected start=[1] end=[202], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list possessive group Failed')
+  end
+
+? st.trace('---- 1.20 position list: possessive group capture ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('c', 200) & 'abab')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, 'c{{200}(ab)++', startPos, endPos)
+  if startPos = 1 and endPos = 204 and regex.getGroup(1) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list possessive group capture Failed: ' & 'expected start=[1] end=[204], got start=[' & startPos & '] end=[' & endPos & '] group 1=[' & regex.getGroup(1) & ']')
+     stop('1.20 position list possessive group capture Failed')
+  end
+
+? st.trace('---- 1.20 position list: atomic group ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('c', 200) & 'ab')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, 'c{{200}(?>ab)+', startPos, endPos)
+  if startPos = 1 and endPos = 202
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list atomic group Failed: ' & 'expected start=[1] end=[202], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list atomic group Failed')
+  end
+
+? st.trace('---- 1.20 position list: dot then possessive group ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('c', 200) & 'ab')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*(?:ab)++', startPos, endPos)
+  if startPos = 1 and endPos = 202
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list dot then possessive group Failed: ' & 'expected start=[1] end=[202], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list dot then possessive group Failed')
+  end
+
+? st.trace('---- 1.20 position list: line 5000 ----')
+  dispose(regex.posArray)                                ! a new position list, so that the row starts from its first size
+  regex.posArray &= new VitDynaLong
+  st.setValue(all('a', 5000) & '<13,10>b')
+  startPos = 1 ; endPos = 0
+  text20 = regex.matchPositions(st, '.*\R+', startPos, endPos)
+  if startPos = 1 and endPos = 5002
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position list line 5000 Failed: ' & 'expected start=[1] end=[5002], got start=[' & startPos & '] end=[' & endPos & ']')
+     stop('1.20 position list line 5000 Failed')
+  end
+
+  !--- 1.20: counted quantifier after a bracket, quantified backreferences, backreferences in a lookbehind, a
+  !    counted group before a repeated group, empty alternatives, class ranges, position tests in a lookbehind
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, 'a|{{0}b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bar a Failed: ' & 'expected pos=[1] match=[a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 brace after bar a Failed')
+  end
+
+  st.setValue('{{0}b')
+  matchPos = regex.findPos(st, 'a|{{0}b', 1)
+  if matchPos = 1 and regex.getGroup(0) = '{{0}b' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bar b Failed: ' & 'expected pos=[1] match=[{{0}b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 brace after bar b Failed')
+  end
+
+  st.setValue('x{{0}ay')
+  matchPos = regex.findPos(st, 'x({{0}a)y', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'x{{0}ay' and len(regex.getGroup(0)) = 6 and regex.getGroup(1) = '{{0}a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bracket a Failed: ' & 'expected pos=[1] match=[x{{0}ay] group1=[{{0}a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']' & ' group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 brace after bracket a Failed')
+  end
+
+  st.setValue('xay')
+  matchPos = regex.findPos(st, 'x({{0}a)y', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bracket b Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 brace after bracket b Failed')
+  end
+
+  st.setValue('bx{{0}ay')
+  matchPos = regex.findPos(st, '(bx({{0}a)y)', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'bx{{0}ay' and len(regex.getGroup(0)) = 7 and regex.getGroup(1) = 'bx{{0}ay'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bracket c Failed: ' & 'expected pos=[1] match=[bx{{0}ay] group1=[bx{{0}ay], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']' & ' group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 brace after bracket c Failed')
+  end
+
+  st.setValue('{{0}a')
+  matchPos = regex.findPos(st, '(?={{0}a).', 1)
+  if matchPos = 1 and regex.getGroup(0) = '{{' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after lookahead Failed: ' & 'expected pos=[1] match=[{{], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 brace after lookahead Failed')
+  end
+
+  st.setValue('{{2}b')
+  matchPos = regex.findPos(st, 'a|{{2}b', 1)
+  if matchPos = 1 and regex.getGroup(0) = '{{2}b' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bar c Failed: ' & 'expected pos=[1] match=[{{2}b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 brace after bar c Failed')
+  end
+
+  st.setValue('{{3}a')
+  matchPos = regex.findPos(st, '({{3}a)', 1)
+  if matchPos = 1 and regex.getGroup(0) = '{{3}a' and len(regex.getGroup(0)) = 4 and regex.getGroup(1) = '{{3}a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 brace after bracket d Failed: ' & 'expected pos=[1] match=[{{3}a] group1=[{{3}a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']' & ' group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 brace after bracket d Failed')
+  end
+
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(a)\1*b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and len(regex.getGroup(0)) = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference a Failed: ' & 'expected pos=[1] match=[ab], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference a Failed')
+  end
+
+  st.setValue('aaa')
+  matchPos = regex.findPos(st, '^(a)\1*$', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aaa' and len(regex.getGroup(0)) = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference b Failed: ' & 'expected pos=[1] match=[aaa], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference b Failed')
+  end
+
+  st.setValue('aaab')
+  matchPos = regex.findPos(st, '(a)\1{{2}b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aaab' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference c Failed: ' & 'expected pos=[1] match=[aaab], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference c Failed')
+  end
+
+  st.setValue('abc')
+  matchPos = regex.findPos(st, '(ab)\1?c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abc' and len(regex.getGroup(0)) = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference d Failed: ' & 'expected pos=[1] match=[abc], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference d Failed')
+  end
+
+  st.setValue('aaa')
+  matchPos = regex.findPos(st, '(a)\1+?', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aa' and len(regex.getGroup(0)) = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference e Failed: ' & 'expected pos=[1] match=[aa], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference e Failed')
+  end
+
+  st.setValue('aaa')
+  matchPos = regex.findPos(st, '(a)\1*+a', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference f Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference f Failed')
+  end
+
+  st.setValue('aaaa')
+  matchPos = regex.findPos(st, '(a)\1{{2,}', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aaaa' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference g Failed: ' & 'expected pos=[1] match=[aaaa], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference g Failed')
+  end
+
+  st.setValue('aAaB')
+  matchPos = regex.findPos(st, '(?i)(a)\1+b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aAaB' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference h Failed: ' & 'expected pos=[1] match=[aAaB], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference h Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '()\1+b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference i Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference i Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '()\1{{2}b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference j Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference j Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '()\1+?b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference k Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference k Failed')
+  end
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, 'a()\1+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified backreference l Failed: ' & 'expected pos=[1] match=[a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 quantified backreference l Failed')
+  end
+
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '()b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group a Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group a Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '()\1b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group b Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group b Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '(a?)\1+b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group c Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group c Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '(x)?\1+b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group d Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group d Failed')
+  end
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, '(\b)a', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group e Failed: ' & 'expected pos=[1] match=[a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group e Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '(?:)b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty group f Failed: ' & 'expected pos=[1] match=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty group f Failed')
+  end
+
+
+  st.setValue('abc')
+  matchPos = regex.findPos(st, '(ab)(?<<=\1)c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abc' and len(regex.getGroup(0)) = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 backreference in a lookbehind a Failed: ' & 'expected pos=[1] match=[abc], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 backreference in a lookbehind a Failed')
+  end
+
+  st.setValue('abc')
+  matchPos = regex.findPos(st, '(ab)(?<<!\1)c', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 backreference in a lookbehind b Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 backreference in a lookbehind b Failed')
+  end
+
+  st.setValue('aabc')
+  matchPos = regex.findPos(st, '(a+)b(?<<=\1b)c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aabc' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 backreference in a lookbehind c Failed: ' & 'expected pos=[1] match=[aabc], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 backreference in a lookbehind c Failed')
+  end
+
+
+  st.setValue('aabc')
+  matchPos = regex.findPos(st, '(?:a|ab){{2}(?:x)*c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aabc' and len(regex.getGroup(0)) = 4
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 counted group then a repeated group a Failed: ' & 'expected pos=[1] match=[aabc], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 counted group then a repeated group a Failed')
+  end
+
+  st.setValue('aaabc')
+  matchPos = regex.findPos(st, '(?:a|ab){{3}(?:x)*c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aaabc' and len(regex.getGroup(0)) = 5
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 counted group then a repeated group b Failed: ' & 'expected pos=[1] match=[aaabc], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 counted group then a repeated group b Failed')
+  end
+
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(|a)b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and len(regex.getGroup(0)) = 2 and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty alternative a Failed: ' & 'expected pos=[1] match=[ab] group1=[a], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']' & ' group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 empty alternative a Failed')
+  end
+
+  st.setValue('xyz')
+  matchPos = regex.findPos(st, 'x(?:|y)z', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'xyz' and len(regex.getGroup(0)) = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty alternative b Failed: ' & 'expected pos=[1] match=[xyz], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty alternative b Failed')
+  end
+
+  st.setValue('bc')
+  matchPos = regex.findPos(st, '(a||b)c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'bc' and len(regex.getGroup(0)) = 2 and regex.getGroup(1) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty alternative c Failed: ' & 'expected pos=[1] match=[bc] group1=[b], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']' & ' group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 empty alternative c Failed')
+  end
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, '|a', 1)
+  if matchPos = 1 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 empty alternative d Failed: ' & 'expected pos=[1] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 empty alternative d Failed')
+  end
+
+
+  st.setValue('#')
+  matchPos = regex.findPos(st, '[\x20-\/]', 1)
+  if matchPos = 1 and regex.getGroup(0) = '#' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class range escape start a Failed: ' & 'expected pos=[1] match=[#], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 class range escape start a Failed')
+  end
+
+  st.setValue('AB')
+  matchPos = regex.findPos(st, '[\t-\\]+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'AB' and len(regex.getGroup(0)) = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class range escape start b Failed: ' & 'expected pos=[1] match=[AB], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 class range escape start b Failed')
+  end
+
+  st.setValue('<5>')
+  matchPos = regex.findPos(st, '[\x01-\b]', 1)
+  if matchPos = 1 and regex.getGroup(0) = '<5>' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class range escape start c Failed: ' & 'expected pos=[1] match=[<5>], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 class range escape start c Failed')
+  end
+
+  st.setValue('a-')
+  matchPos = regex.findPos(st, '[\0-\0]', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class range escape start d Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 class range escape start d Failed')
+  end
+
+
+  st.setValue('foobar')
+  matchPos = regex.findPos(st, '(?<<=foo\b)bar', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind a Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind a Failed')
+  end
+
+  st.setValue('foobar')
+  matchPos = regex.findPos(st, '(?<<!o\b)bar', 1)
+  if matchPos = 4 and regex.getGroup(0) = 'bar' and len(regex.getGroup(0)) = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind b Failed: ' & 'expected pos=[4] match=[bar], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind b Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?<<=a$)b', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind c Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind c Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?<<=a\z)b', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind d Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind d Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?<<=a\Z)b', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind e Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind e Failed')
+  end
+
+  st.setValue('ax')
+  matchPos = regex.findPos(st, '(?<<=\w\B)x', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'x' and len(regex.getGroup(0)) = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind f Failed: ' & 'expected pos=[2] match=[x], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind f Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?m)(?<<=a$)b', 1)
+  if matchPos = 0 and regex.getGroup(0) = '' and len(regex.getGroup(0)) = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 position test in a lookbehind g Failed: ' & 'expected pos=[0] match=[], got ' & 'pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('1.20 position test in a lookbehind g Failed')
+  end
+
+
+  x = regex.compileRegex('a\b+')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position a Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position a Failed')
+  end
+
+  x = regex.compileRegex('a\b{{2}')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position b Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position b Failed')
+  end
+
+  x = regex.compileRegex('^*a')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position c Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position c Failed')
+  end
+
+  x = regex.compileRegex('a$+')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position d Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position d Failed')
+  end
+
+  x = regex.compileRegex('a\b?b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position e Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position e Failed')
+  end
+
+  x = regex.compileRegex('a\K+b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position f Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified position f Failed')
+  end
+
+  x = regex.compileRegex('a\b{{x')
+  if x = true
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified position g Failed: ' & 'expected compileRegex=[1], got [' & x & ']')
+     stop('1.20 quantified position g Failed')
+  end
+
+  x = regex.compileRegex('a(?#note')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 unterminated comment Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 unterminated comment Failed')
+  end
+
+  x = regex.compileRegex('(?<<n>a)\k<<n')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 named backreference no close Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 named backreference no close Failed')
+  end
+
+  x = regex.compileRegex('(?<<n>a)\k<<>')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 named backreference no name Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 named backreference no name Failed')
+  end
+
+
+  !--- matchAll of a group and split after a \K, group names, captures inside an atomic group
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+  ! FAILS before the fix: 1 line
+  st.setValue('foofoo')
+  count1 = regex.matchAllRegex(st, '(f)oo\K', 1, false, '1')
+  if count1 = 2 and st.getLine(1) = 'f' and st.getLine(2) = 'f'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('matchAll group after K a Failed: expected 2 lines [f|f], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & ']')
+     stop('matchAll group after K a Failed')
+  end
+
+  ! FAILS before the fix: 2 lines 1 1
+  st.setValue('foofoo')
+  count1 = regex.matchAllRegex(st, '(f)oo\K', 1, true, '1')
+  if count1 = 2 and st.records() = 4 and st.getLine(1) = '1' and st.getLine(2) = '1' and st.getLine(3) = '4' and st.getLine(4) = '4'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('matchAll group after K b Failed: expected positions [1|1|4|4], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & ']')
+     stop('matchAll group after K b Failed')
+  end
+
+  ! PASSES before and after: the full match on the same input
+  st.setValue('foofoo')
+  count1 = regex.matchAllRegex(st, '(f)oo\K', 1, false, '0')
+  if count1 = 2 and st.records() = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('matchAll group after K c Failed: expected 2 matches, got ' & count1)
+     stop('matchAll group after K c Failed')
+  end
+
+  ! PASSES before and after: the same group with no \K
+  st.setValue('foofoo')
+  count1 = regex.matchAllRegex(st, '(f)oo', 1, false, '1')
+  if count1 = 2 and st.getLine(1) = 'f' and st.getLine(2) = 'f'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('matchAll group after K d Failed: expected 2 lines [f|f], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & ']')
+     stop('matchAll group after K d Failed')
+  end
+  ! FAILS before the fix: 3 parts o, oo, empty
+  st.setValue('ooo')
+  count1 = regex.split(st, 'o\K', 1)
+  if count1 = 4 and st.getLine(1) = 'o' and st.getLine(2) = 'o' and st.getLine(3) = 'o' and st.getLine(4) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('split after K a Failed: expected 4 parts [o|o|o|], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & ']')
+     stop('split after K a Failed')
+  end
+
+  ! FAILS before the fix: 3 parts a, bc, empty
+  st.setValue('abc')
+  count1 = regex.split(st, '\w\K', 1)
+  if count1 = 4 and st.getLine(1) = 'a' and st.getLine(2) = 'b' and st.getLine(3) = 'c' and st.getLine(4) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('split after K b Failed: expected 4 parts [a|b|c|], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & ']')
+     stop('split after K b Failed')
+  end
+
+  ! PASSES before and after: a zero-width split with no \K
+  st.setValue('abc')
+  count1 = regex.split(st, '(?=b)', 1)
+  if count1 = 2 and st.getLine(1) = 'a' and st.getLine(2) = 'bc'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('split after K c Failed: expected 2 parts [a|bc], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & ']')
+     stop('split after K c Failed')
+  end
+  ! FAILS before the fix: compiles
+  x = regex.compileRegex('(?<<n>a|b)(?<<n>c)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name a Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('duplicate name a Failed')
+  end
+
+  ! FAILS before the fix: compiles
+  x = regex.compileRegex('x|(?<<n>a)(?<<n>b)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name b Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('duplicate name b Failed')
+  end
+
+  ! FAILS before the fix: compiles
+  x = regex.compileRegex('((?<<n>a)|x)(?<<n>b)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name c Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('duplicate name c Failed')
+  end
+
+  ! PASSES before and after: refused
+  x = regex.compileRegex('(?<<n>a)(?<<n>b)|c')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name d Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('duplicate name d Failed')
+  end
+
+  ! PASSES before and after: different alternatives, at the top and inside a group, and in a group of its own
+  x = regex.compileRegex('(?<<n>a)|(?<<n>b)')
+  matchPos = regex.compileRegex('(?:(?<<n>a)|(?<<n>b))c')
+  m = regex.compileRegex('(?<<n>a)|x(?<<n>b)')
+  n = regex.compileRegex('(?<<n>a)|(x(?<<n>b))')
+  if x = true and matchPos = true and m = true and n = true
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name e Failed: expected compileRegex=[1|1|1|1], got [' & x & '|' & matchPos & '|' & m & '|' & n & ']')
+     stop('duplicate name e Failed')
+  end
+
+  ! PASSES before and after: the name found in the branch that matched
+  st.setValue('b')
+  matchPos = regex.findPos(st, '(?:(?<<n>a)|(?<<n>b))', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('duplicate name f Failed: expected pos=[1] match=[b], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('duplicate name f Failed')
+  end
+  ! FAILS before the fix: compiles
+  x = regex.compileRegex('(?<<o>a)?(?<<c-o>b)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('balancing group a Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('balancing group a Failed')
+  end
+
+  ! FAILS before the fix: compiles
+  x = regex.compileRegex('(?<<o>a)?(?<<-o>b)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('balancing group b Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('balancing group b Failed')
+  end
+
+  ! PASSES before and after: a name with _ and a lookbehind that holds a -
+  st.setValue('-b')
+  x = regex.compileRegex('(?<<c_o>b)')
+  matchPos = regex.findPos(st, '(?<<=-)b', 1)
+  if x = true and matchPos = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('balancing group c Failed: expected compileRegex=[1] pos=[2], got [' & x & '] pos=[' & matchPos & ']')
+     stop('balancing group c Failed')
+  end
+  ! FAILS before the fix: group 1 = b, from the repetition given up
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?>(a|b))*b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture a Failed: expected pos=[1] match=[ab] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('atomic group capture a Failed')
+  end
+
+  ! FAILS before the fix: group 2 = b, from the repetition given up
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?>(a)|(b))*b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = 'a' and regex.getGroup(2) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture b Failed: expected pos=[1] match=[ab] group1=[a] group2=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & '] group2=[' & regex.getGroup(2) & ']')
+     stop('atomic group capture b Failed')
+  end
+
+  ! FAILS before the fix: group 1 = a, from the alternative that failed
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(?>(a))x|ab)', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture c Failed: expected pos=[1] match=[ab] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('atomic group capture c Failed')
+  end
+
+  ! FAILS before the fix: group 1 = a, from the attempt at 1 that failed
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(?>(a))x|b)', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture d Failed: expected pos=[2] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('atomic group capture d Failed')
+  end
+
+  ! FAILS before the fix: [a]
+  st.setValue('ab')
+  count1 = regex.replace(st, '(?:(?>(a))x|ab)', '[$1]', 1)
+  if count1 = 1 and st.getValue() = '[]'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture e Failed: expected count=[1] text=[[]], got count=[' & count1 & '] text=[' & st.getValue() & ']')
+     stop('atomic group capture e Failed')
+  end
+
+  ! FAILS before the fix: b
+  st.setValue('ab')
+  count1 = regex.matchAllRegex(st, '(?>(a|b))*b', 1, false, '1')
+  if count1 = 1 and st.getLine(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture f Failed: expected 1 line [a], got ' & count1 & ' [' & st.getLine(1) & ']')
+     stop('atomic group capture f Failed')
+  end
+
+  ! PASSES before and after: nothing given up - each group keeps the repetition that set it last
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?>(a)|(b))*', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture g Failed: expected pos=[1] match=[ab] group1=[a] group2=[b], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & '] group2=[' & regex.getGroup(2) & ']')
+     stop('atomic group capture g Failed')
+  end
+
+  ! PASSES before and after: a possessive group keeps its last repetition
+  st.setValue('abc')
+  matchPos = regex.findPos(st, '(?:(a)|(b))*+c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abc' and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture h Failed: expected pos=[1] match=[abc] group1=[a] group2=[b], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & '] group2=[' & regex.getGroup(2) & ']')
+     stop('atomic group capture h Failed')
+  end
+
+  ! PASSES before and after: an atomic group with no capture inside
+  st.setValue('aab')
+  matchPos = regex.findPos(st, '(?>a+)b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('atomic group capture i Failed: expected pos=[1] match=[aab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('atomic group capture i Failed')
+  end
+
+
+  !--- an empty match after a \K step back is not taken twice at one place
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+  ! FAILS before the fix: 3 matches at 1, 3, 3
+  st.setValue('xo')
+  count1 = regex.matchAllRegex(st, 'o?\K', 1, true)
+  if count1 = 2 and st.records() = 4 and st.getLine(1) = '1' and st.getLine(2) = '0' and st.getLine(3) = '3' and st.getLine(4) = '2'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice a Failed: expected positions [1|0|3|2], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & '|' & st.getLine(5) & '|' & st.getLine(6) & ']')
+     stop('empty after K twice a Failed')
+  end
+
+  ! FAILS before the fix: 4 matches at 1, 3, 3, 4
+  st.setValue('xox')
+  count1 = regex.matchAllRegex(st, 'o?\K', 1, true)
+  if count1 = 3 and st.records() = 6 and st.getLine(1) = '1' and st.getLine(3) = '3' and st.getLine(5) = '4' and st.getLine(6) = '3'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice b Failed: expected positions [1|0|3|2|4|3], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(3) & '|' & st.getLine(5) & '|' & st.getLine(7) & ']')
+     stop('empty after K twice b Failed')
+  end
+
+  ! FAILS before the fix: group 1 three times, empty, o, empty
+  st.setValue('xo')
+  count1 = regex.matchAllRegex(st, '(o?)\K', 1, false, '1')
+  if count1 = 2 and st.records() = 2 and st.getLine(2) = 'o'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice c Failed: expected 2 lines [|o], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & ']')
+     stop('empty after K twice c Failed')
+  end
+
+  ! FAILS before the fix: 5 parts, empty, xo, empty, x, empty
+  st.setValue('xox')
+  count1 = regex.split(st, 'o?\K', 1)
+  if count1 = 4 and st.getLine(1) = '' and st.getLine(2) = 'xo' and st.getLine(3) = 'x' and st.getLine(4) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice d Failed: expected 4 parts [|xo|x|], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & '|' & st.getLine(5) & ']')
+     stop('empty after K twice d Failed')
+  end
+
+  ! FAILS before the fix: -xo--x- and 4
+  st.setValue('xox')
+  count1 = regex.replace(st, 'o?\K', '-', 1)
+  if st.getValue() = '-xo-x-' and count1 = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice e Failed: expected [-xo-x-] and 3, got [' & st.getValue() & '] and ' & count1)
+     stop('empty after K twice e Failed')
+  end
+
+  ! FAILS before the fix: -xo-- and 3
+  st.setValue('xo')
+  count1 = regex.replace(st, 'o?\K', '-', 1)
+  if st.getValue() = '-xo-' and count1 = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice f Failed: expected [-xo-] and 2, got [' & st.getValue() & '] and ' & count1)
+     stop('empty after K twice f Failed')
+  end
+
+  ! PASSES before and after: an empty match where a match WITH text ended is taken
+  st.setValue('ab')
+  count1 = regex.matchAllRegex(st, 'a?', 1, true)
+  if count1 = 3 and st.getLine(1) = '1' and st.getLine(2) = '1' and st.getLine(3) = '2' and st.getLine(4) = '1' and st.getLine(5) = '3' and st.getLine(6) = '2'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice g Failed: expected positions [1|1|2|1|3|2], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & '|' & st.getLine(5) & '|' & st.getLine(6) & ']')
+     stop('empty after K twice g Failed')
+  end
+
+  ! PASSES before and after: a second empty match after a \K, at the NEXT place
+  st.setValue('oo')
+  count1 = regex.matchAllRegex(st, 'o\K', 1, true)
+  if count1 = 2 and st.getLine(1) = '2' and st.getLine(2) = '1' and st.getLine(3) = '3' and st.getLine(4) = '2'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice h Failed: expected positions [2|1|3|2], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & '|' & st.getLine(4) & ']')
+     stop('empty after K twice h Failed')
+  end
+
+  ! PASSES before and after: replace of the same
+  st.setValue('oo')
+  count1 = regex.replace(st, 'o\K', '-', 1)
+  if st.getValue() = 'o-o-' and count1 = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice i Failed: expected [o-o-] and 2, got [' & st.getValue() & '] and ' & count1)
+     stop('empty after K twice i Failed')
+  end
+
+  ! PASSES before and after: split of the same
+  st.setValue('oo')
+  count1 = regex.split(st, 'o\K', 1)
+  if count1 = 3 and st.getLine(1) = 'o' and st.getLine(2) = 'o' and st.getLine(3) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('empty after K twice j Failed: expected 3 parts [o|o|], got ' & count1 & ' [' & st.getLine(1) & '|' & st.getLine(2) & '|' & st.getLine(3) & ']')
+     stop('empty after K twice j Failed')
+  end
+  ! FAILS before the fix: compiles, a group called a.b
+  x = regex.compileRegex('(?<<a.b>x)')
+  if x = false and instring('only letters, digits and _, at position 1', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars a Failed: expected compileRegex=[0] and the name message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('group name chars a Failed')
+  end
+
+  ! FAILS before the fix: compiles, a group called my name
+  x = regex.compileRegex('a(?<<my name>x)')
+  if x = false and instring('only letters, digits and _, at position 2', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars b Failed: expected compileRegex=[0] and the name message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('group name chars b Failed')
+  end
+
+  ! FAILS before the fix: compiles, a group called a\>b
+  x = regex.compileRegex('(?<<a\>b>x)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars c Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('group name chars c Failed')
+  end
+
+  ! FAILS before the fix: refused, but as a name not found
+  x = regex.compileRegex('(?<<n>a)\k<<n x>')
+  if x = false and instring('only letters, digits and _, at position 8', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars d Failed: expected compileRegex=[0] and the name message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('group name chars d Failed')
+  end
+
+  ! PASSES before and after: letters, digits and _
+  st.setValue('zxx')
+  matchPos = regex.findPos(st, '(?<<A_9z>x)\k<<A_9z>', 1)
+  if matchPos = 2 and regex.getNamedGroup('A_9z') = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars e Failed: expected pos=[2] group=[x], got pos=[' & matchPos & '] group=[' & regex.getNamedGroup('A_9z') & ']')
+     stop('group name chars e Failed')
+  end
+
+  ! PASSES before and after: a name with a - keeps the balancing group message
+  x = regex.compileRegex('(?<<o>a)?(?<<c-o>b)')
+  if x = false and instring('Balancing groups', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars f Failed: expected compileRegex=[0] and the balancing message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('group name chars f Failed')
+  end
+
+  ! PASSES before and after: a lookbehind is not a name
+  st.setValue('a.b')
+  matchPos = regex.findPos(st, '(?<<=\.)b', 1)
+  if matchPos = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('group name chars g Failed: expected pos=[3], got pos=[' & matchPos & ']')
+     stop('group name chars g Failed')
+  end
+
+
+  !--- what a way of matching that was given up leaves behind: a capture, or where a \K put the start
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+  ! FAILS before the fix: group 1 empty - the third repetition, given up, cleared it
+  st.setValue('1,2,x')
+  matchPos = regex.findPos(st, '(?:(\d+)?,)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = '1,2,' and regex.getGroup(1) = '2'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('optional group kept a Failed: expected pos=[1] match=[1,2,] group1=[2], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('optional group kept a Failed')
+  end
+
+  ! FAILS before the fix: <<>x
+  st.setValue('1,2,x')
+  count1 = regex.replace(st, '(?:(\d+)?,)+', '<<$1>', 1)
+  if st.getValue() = '<<2>x' and count1 = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('optional group kept b Failed: expected [<<2>x] and 1, got [' & st.getValue() & '] and ' & count1)
+     stop('optional group kept b Failed')
+  end
+
+  ! FAILS before the fix: group 1 empty
+  st.setValue('abc')
+  matchPos = regex.findPos(st, '(?:(a)?b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('optional group kept c Failed: expected pos=[1] match=[ab] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('optional group kept c Failed')
+  end
+
+  ! PASSES before and after: the group is left out and the rest matches without it - it takes no part
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(a)?ab', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('optional group kept d Failed: expected pos=[1] match=[ab] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('optional group kept d Failed')
+  end
+
+  ! a repetition that MATCHES without the group keeps what an earlier repetition captured, as in PCRE2, Perl
+  ! and .NET (ruled 19 Dec 2026; JavaScript clears it)
+  st.setValue('abb')
+  matchPos = regex.findPos(st, '(?:(a)?b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abb' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('optional group kept e Failed: expected pos=[1] match=[abb] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('optional group kept e Failed')
+  end
+
+
+
+  !--- what a way of matching that was given up leaves behind: a capture, or where a \K put the start
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+  ! FAILS before the fix: group 1 = a, set by the lookahead of the first alternative, which failed
+  st.setValue('ac')
+  matchPos = regex.findPos(st, '(?:(?=(a))ab|a)', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture a Failed: expected pos=[1] match=[a] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture a Failed')
+  end
+
+  ! FAILS before the fix: group 1 = a, left by the failed attempt at position 1
+  st.setValue('ac')
+  matchPos = regex.findPos(st, '(?=(a))ab|c', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'c' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture b Failed: expected pos=[2] match=[c] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture b Failed')
+  end
+
+  ! FAILS before the fix: a[a]
+  st.setValue('ac')
+  count1 = regex.replace(st, '(?=(a))ab|c', '[$1]', 1)
+  if st.getValue() = 'a[]' and count1 = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture c Failed: expected [a[]] and 1, got [' & st.getValue() & '] and ' & count1)
+     stop('lookaround capture c Failed')
+  end
+
+  ! FAILS before the fix: group 1 = a - a negative lookahead keeps no capture
+  st.setValue('a')
+  matchPos = regex.findPos(st, '(?:(?!(a))b|a)', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture d Failed: expected pos=[1] match=[a] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture d Failed')
+  end
+
+  ! FAILS before the fix: group 1 = x, from the third repetition, given up
+  st.setValue('a,b,x')
+  matchPos = regex.findPos(st, '(?:(?=(\w))\w,)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a,b,' and regex.getGroup(1) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture e Failed: expected pos=[1] match=[a,b,] group1=[b], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture e Failed')
+  end
+
+  ! PASSES before and after: a positive lookahead keeps its capture when what follows matches
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?=(a))a', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture f Failed: expected pos=[1] match=[a] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture f Failed')
+  end
+
+  ! PASSES before and after: a positive lookbehind keeps its capture
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?<<=(a))b', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture g Failed: expected pos=[2] match=[b] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture g Failed')
+  end
+
+  ! PASSES before and after: a negative lookbehind whose contents do not match
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?<<!(x))b', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('lookaround capture h Failed: expected pos=[2] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('lookaround capture h Failed')
+  end
+  ! FAILS before the fix: match b at 2 - the \K of the repetition given up stayed
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?>a\K)?ab', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('K in a group given up a Failed: expected pos=[1] match=[ab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('K in a group given up a Failed')
+  end
+
+  ! FAILS before the fix: match b at 2 - the \K of the alternative that failed stayed
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?>a\K)c|ab', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('K in a group given up b Failed: expected pos=[1] match=[ab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('K in a group given up b Failed')
+  end
+
+  ! PASSES before and after: the repetition with the \K stands
+  st.setValue('xab')
+  matchPos = regex.findPos(st, '(?>x\K)ab', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('K in a group given up c Failed: expected pos=[2] match=[ab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('K in a group given up c Failed')
+  end
+
+  ! PASSES before and after: a possessive group, the last \K stands
+  st.setValue('aab')
+  matchPos = regex.findPos(st, '(?:a\K)++b', 1)
+  if matchPos = 3 and regex.getGroup(0) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('K in a group given up d Failed: expected pos=[3] match=[b], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('K in a group given up d Failed')
+  end
+
+  ! PASSES before and after: the last repetition is given up, the \K of the first one stands
+  st.setValue('acb')
+  matchPos = regex.findPos(st, '(?>a\K|c)*cb', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'cb'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('K in a group given up e Failed: expected pos=[2] match=[cb], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('K in a group given up e Failed')
+  end
+
+
+
+  !--- a repeated group is matched in every way at each place, whatever was tried before it in the search
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+  ! FAILS before the fix: not found - 50000 times ab and a space before it used up maxFlowSteps
+  st.free()
+  loop i = 1 to 50000
+    st.append('ab ')
+  end
+  st.append('abc')
+  matchPos = regex.findPos(st, '(a|ab)+c', 1)
+  if matchPos = 150001 and regex.getGroup(0) = 'abc'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('flow steps at one place a Failed: expected pos=[150001] match=[abc], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('flow steps at one place a Failed')
+  end
+
+  ! PASSES before and after: 49999 times - found
+  st.free()
+  loop i = 1 to 49999
+    st.append('ab ')
+  end
+  st.append('abc')
+  matchPos = regex.findPos(st, '(a|ab)+c', 1)
+  if matchPos = 149998 and regex.getGroup(0) = 'abc'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('flow steps at one place b Failed: expected pos=[149998] match=[abc], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('flow steps at one place b Failed')
+  end
+
+
+  !--- a class: an escaped backslash that is not the last character
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+
+  ! FAILS before the fix: the / at 7 - the class held only /
+  st.setValue('C:\dir/x')
+  matchPos = regex.findPos(st, '[\\/]', 1)
+  if matchPos = 3 and regex.getGroup(0) = '\'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class a Failed: expected pos=[3] match=[\], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class a Failed')
+  end
+
+  ! FAILS before the fix: a\b - the backslash was not left out
+  st.setValue('a\b')
+  matchPos = regex.findPos(st, '[^\\/:*?"|]+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class b Failed: expected pos=[1] match=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class b Failed')
+  end
+
+  ! FAILS before the fix: no match - the class was a line feed
+  st.setValue('\n')
+  matchPos = regex.findPos(st, '[\\n]', 1)
+  if matchPos = 1 and regex.getGroup(0) = '\'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class c Failed: expected pos=[1] match=[\], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class c Failed')
+  end
+
+  ! FAILS before the fix: 1 - the class was the digits
+  st.setValue('5\')
+  matchPos = regex.findPos(st, '[\\d]', 1)
+  if matchPos = 2 and regex.getGroup(0) = '\'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class d Failed: expected pos=[2] match=[\], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class d Failed')
+  end
+
+  ! FAILS before the fix: the - matched - the range \ to \ is the backslash only
+  st.setValue('x-\')
+  matchPos = regex.findPos(st, '[\\-\\]', 1)
+  if matchPos = 3 and regex.getGroup(0) = '\'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class e Failed: expected pos=[3] match=[\], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class e Failed')
+  end
+
+  ! FAILS before the fix: C:\dir|x and 1
+  st.setValue('C:\dir/x')
+  count1 = regex.replace(st, '[\\/]', '|', 1)
+  if st.getValue() = 'C:|dir|x' and count1 = 2
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class f Failed: expected [C:|dir|x] and 2, got [' & st.getValue() & '] and ' & count1)
+     stop('escaped backslash in a class f Failed')
+  end
+
+  ! PASSES before and after: the backslash last in the class
+  st.setValue('a\')
+  matchPos = regex.findPos(st, '[/\\]', 1)
+  if matchPos = 2 and regex.getGroup(0) = '\'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class g Failed: expected pos=[2] match=[\], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class g Failed')
+  end
+
+  ! PASSES before and after: an escaped ] and an escaped -
+  st.setValue('x-]')
+  matchPos = regex.findPos(st, '[\]\-]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = '-]'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class h Failed: expected pos=[2] match=[-]], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class h Failed')
+  end
+
+  ! PASSES before and after: a range that starts and ends with an escape
+  st.setValue('+./')
+  matchPos = regex.findPos(st, '[\.-\/]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = './'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('escaped backslash in a class i Failed: expected pos=[2] match=[./], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('escaped backslash in a class i Failed')
+  end
+
+
+  !--- a class: a negated POSIX name, and a name that is not one
+  !    (each row says what it shows today, before the fix: FAILS = the fault, PASSES = a control)
+
+  ! FAILS before the fix: no match - read as single characters and a ]
+  st.setValue('a1b')
+  matchPos = regex.findPos(st, '[[:^digit:]]+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name a Failed: expected pos=[1] match=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('negated POSIX name a Failed')
+  end
+
+  ! FAILS before the fix: g] at 3 - after it, dig] whole: a ] is not a digit
+  st.setValue('dig]')
+  matchPos = regex.findPos(st, '[[:^digit:]]+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'dig]'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name b Failed: expected pos=[1] match=[dig]], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('negated POSIX name b Failed')
+  end
+
+  ! FAILS before the fix: no match - not a non-digit is a digit
+  st.setValue('a12')
+  matchPos = regex.findPos(st, '[^[:^digit:]]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = '12'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name c Failed: expected pos=[2] match=[12], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('negated POSIX name c Failed')
+  end
+
+  ! FAILS before the fix: compiles, as single characters
+  x = regex.compileRegex('[[:al1:]]')
+  if x = false and instring('Unknown POSIX class [:al1:]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name d Failed: expected compileRegex=[0] and the unknown name message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('negated POSIX name d Failed')
+  end
+
+  ! FAILS before the fix: compiles, as single characters
+  x = regex.compileRegex('[[:^nothing:]]')
+  if x = false and instring('Unknown POSIX class [:^nothing:]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name e Failed: expected compileRegex=[0] and the unknown name message, got [' & x & '] [' & regex.lastError.getValue() & ']')
+     stop('negated POSIX name e Failed')
+  end
+
+  ! PASSES before and after: a POSIX name beside other characters
+  st.setValue('x-a1')
+  matchPos = regex.findPos(st, '[-[:digit:]]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = '-'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name f Failed: expected pos=[2] match=[-], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('negated POSIX name f Failed')
+  end
+
+  ! PASSES before and after: a [ and a : that open no name
+  st.setValue('a[:b')
+  matchPos = regex.findPos(st, '[[:]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = '[:'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('negated POSIX name g Failed: expected pos=[2] match=[[:], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & ']')
+     stop('negated POSIX name g Failed')
+  end
+
+
+  !--- 1.20: a quantifier straight after a quantifier repeats nothing
+  x = regex.compileRegex('a**')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier a Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier a Failed')
+  end
+
+  x = regex.compileRegex('a{{2}*')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier b Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier b Failed')
+  end
+
+  x = regex.compileRegex('a{{2}{{3}')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier c Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier c Failed')
+  end
+
+  x = regex.compileRegex('a+*')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier d Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier d Failed')
+  end
+
+  x = regex.compileRegex('ab{{0}*')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier e Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier e Failed')
+  end
+
+  x = regex.compileRegex('(?x)a* *')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier f Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantifier after quantifier f Failed')
+  end
+
+  st.setValue('aab')
+  matchPos = regex.findPos(st, 'a*?b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier g Failed: expected pos=[1] match=[aab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 quantifier after quantifier g Failed')
+  end
+
+  st.setValue('aab')
+  matchPos = regex.findPos(st, 'a{{2}+b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier h Failed: expected pos=[1] match=[aab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 quantifier after quantifier h Failed')
+  end
+
+  st.setValue('aabb')
+  matchPos = regex.findPos(st, 'a*b*', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aabb'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantifier after quantifier i Failed: expected pos=[1] match=[aabb], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 quantifier after quantifier i Failed')
+  end
+
+
+  !--- 1.20: braces: a blank between two digits is not a quantifier
+  st.setValue('aa{{1 2}')
+  matchPos = regex.findPos(st, 'a{{1 2}', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'a{{1 2}'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 blank in braces a Failed: expected pos=[2] match=[a{{1 2}], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 blank in braces a Failed')
+  end
+
+  st.setValue('aaa')
+  matchPos = regex.findPos(st, 'a{{ 2 }', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aa'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 blank in braces b Failed: expected pos=[1] match=[aa], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 blank in braces b Failed')
+  end
+
+  st.setValue('aaa')
+  matchPos = regex.findPos(st, 'a{{1, 2}', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aa'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 blank in braces c Failed: expected pos=[1] match=[aa], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 blank in braces c Failed')
+  end
+
+
+  !--- 1.20: a quantifier on a lookahead or lookbehind is refused
+  x = regex.compileRegex('(?=a)?b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround a Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified lookaround a Failed')
+  end
+
+  x = regex.compileRegex('(?!a)*b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround b Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified lookaround b Failed')
+  end
+
+  x = regex.compileRegex('(?<<=a){{2}b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround c Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified lookaround c Failed')
+  end
+
+  x = regex.compileRegex('(?=a){{0}b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround d Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified lookaround d Failed')
+  end
+
+  x = regex.compileRegex('(?<<!(a))+b')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround e Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 quantified lookaround e Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(?=a)a)?b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround f Failed: expected pos=[1] match=[ab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 quantified lookaround f Failed')
+  end
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, '(?=(a))?', 1)
+  if matchPos = 0 and regex.lastError._dataEnd > 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 quantified lookaround g Failed: expected pos=[0] and an error, got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 quantified lookaround g Failed')
+  end
+
+
+  !--- 1.20: escapes inside a class: \H \V are the negated sets, \R \N \B \A \Z \z \K \G are refused
+  st.setValue('x')
+  matchPos = regex.findPos(st, '[\H]', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape a Failed: expected pos=[1] match=[x], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape a Failed')
+  end
+
+  st.setValue(' <9>x')
+  matchPos = regex.findPos(st, '[\H]+', 1)
+  if matchPos = 3 and regex.getGroup(0) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape b Failed: expected pos=[3] match=[x], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape b Failed')
+  end
+
+  st.setValue('x')
+  matchPos = regex.findPos(st, '[\V]', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape c Failed: expected pos=[1] match=[x], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape c Failed')
+  end
+
+  st.setValue('<10><13>x')
+  matchPos = regex.findPos(st, '[\V]+', 1)
+  if matchPos = 3 and regex.getGroup(0) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape d Failed: expected pos=[3] match=[x], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape d Failed')
+  end
+
+  st.setValue('x <9>y')
+  matchPos = regex.findPos(st, '[^\H]+', 1)
+  if matchPos = 2 and regex.getGroup(0) = ' <9>'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape e Failed: expected pos=[2] match=[ <9>], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape e Failed')
+  end
+
+  x = regex.compileRegex('[\R]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape f Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape f Failed')
+  end
+
+  x = regex.compileRegex('[\N]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape g Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape g Failed')
+  end
+
+  x = regex.compileRegex('[\B]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape h Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape h Failed')
+  end
+
+  x = regex.compileRegex('[\A]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape i Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape i Failed')
+  end
+
+  x = regex.compileRegex('[\Z]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape j Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape j Failed')
+  end
+
+  x = regex.compileRegex('[\z]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape k Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape k Failed')
+  end
+
+  x = regex.compileRegex('[\K]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape l Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape l Failed')
+  end
+
+  x = regex.compileRegex('[\G]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape m Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape m Failed')
+  end
+
+  x = regex.compileRegex('[A-\R]')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape n Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 class escape n Failed')
+  end
+
+  st.setValue('a<8>')
+  matchPos = regex.findPos(st, '[\b]', 1)
+  if matchPos = 2 and regex.getGroup(0) = '<8>'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 class escape o Failed: expected pos=[2] match=[<8>], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 class escape o Failed')
+  end
+
+
+  !--- 1.20: an optional group skipped in a later repetition keeps its capture; nothing leaks from a failed attempt
+  st.setValue('1x2xx')
+  matchPos = regex.findPos(st, '(?:(\d)?x)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = '1x2xx' and regex.getGroup(1) = '2'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture a Failed: expected pos=[1] match=[1x2xx] group1=[2], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture a Failed')
+  end
+
+  st.setValue('abb')
+  matchPos = regex.findPos(st, '(?:(a)*b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abb' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture b Failed: expected pos=[1] match=[abb] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture b Failed')
+  end
+
+  st.setValue('abb')
+  matchPos = regex.findPos(st, '(?:(a)*?b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abb' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture c Failed: expected pos=[1] match=[abb] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture c Failed')
+  end
+
+  st.setValue('bab')
+  matchPos = regex.findPos(st, '(?:(a)?b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'bab' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture d Failed: expected pos=[1] match=[bab] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture d Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(a)x)?b', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture e Failed: expected pos=[2] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture e Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(a)x)*b', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture f Failed: expected pos=[2] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture f Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(a)?c|b', 1)
+  if matchPos = 2 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture g Failed: expected pos=[2] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture g Failed')
+  end
+
+  st.setValue('b')
+  matchPos = regex.findPos(st, '(a)?b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b' and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture h Failed: expected pos=[1] match=[b] group1=[], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture h Failed')
+  end
+
+  st.setValue('ab')
+  matchPos = regex.findPos(st, '(?:(a)|b)+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ab' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 skipped group keeps capture i Failed: expected pos=[1] match=[ab] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 skipped group keeps capture i Failed')
+  end
+
+
+  !--- 1.20: the depth limit - an exact count matched iteratively when it is reached, and no match trusted while it stands
+  st.free()
+  loop i = 1 to 4000
+    st.append('ab')
+  end
+  matchPos = regex.findPos(st, '(?:ab){{2000}', 1)
+  if matchPos = 1 and len(regex.getGroup(0)) = 4000 and regex.recursionExceeded = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit a Failed: expected pos=[1] length=[4000] exceeded=[0], got pos=[' & matchPos & '] length=[' & len(regex.getGroup(0)) & '] exceeded=[' & regex.recursionExceeded & ']')
+     stop('1.20 depth limit a Failed')
+  end
+
+  matchPos = regex.findPos(st, '(ab){{2000}c|(ab){{3}', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'ababab' and regex.getGroup(2) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit b Failed: expected pos=[1] match=[ababab] group2=[ab], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group2=[' & regex.getGroup(2) & ']')
+     stop('1.20 depth limit b Failed')
+  end
+
+  st.free()
+  loop i = 1 to 2000
+    st.append('ab')
+  end
+  matchPos = regex.findPos(st, '^(?!(?:ab){{2000})', 1)
+  if matchPos = 0 and regex.recursionExceeded = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit c Failed: expected pos=[0] exceeded=[0], got pos=[' & matchPos & '] exceeded=[' & regex.recursionExceeded & ']')
+     stop('1.20 depth limit c Failed')
+  end
+
+  ! the body of the lookahead uses up the depth and has no way round it: no match, and the depth flag tells why
+  st.setValue(all('a', 3600))
+  st1.setValue('^(?!')
+  loop i = 1 to 3600
+    st1.append('(?:a)')
+  end
+  st1.append(')')
+  matchPos = regex.findPos(st, st1, 1)
+  if matchPos = 0 and regex.recursionExceeded = true
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit f Failed: expected pos=[0] exceeded=[1], got pos=[' & matchPos & '] exceeded=[' & regex.recursionExceeded & ']')
+     stop('1.20 depth limit f Failed')
+  end
+
+  st.setValue('abab')
+  matchPos = regex.findPos(st, '^(?!(?:ab){{2})', 1)
+  if matchPos = 0 and regex.recursionExceeded = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit d Failed: expected pos=[0] exceeded=[0], got pos=[' & matchPos & '] exceeded=[' & regex.recursionExceeded & ']')
+     stop('1.20 depth limit d Failed')
+  end
+
+  st.setValue('abx')
+  matchPos = regex.findPos(st, '^(?!(?:ab){{2})', 1)
+  if matchPos = 1 and regex.recursionExceeded = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 depth limit e Failed: expected pos=[1] exceeded=[0], got pos=[' & matchPos & '] exceeded=[' & regex.recursionExceeded & ']')
+     stop('1.20 depth limit e Failed')
+  end
+
+
+  !--- 1.20: without regard to case, a character and a class that holds it match the same characters - all 256 of each
+  st.free()
+  loop i = 0 to 255
+    st.append(chr(i))
+  end
+  m = -1
+  loop i = 0 to 255
+    regex.compileRegex('(?i)\G\x' & sub('0123456789abcdef', bshift(i, -4) + 1, 1) & sub('0123456789abcdef', band(i, 15) + 1, 1))
+    st1.setValue(all('0', 256))
+    loop n = 0 to 255
+      if regex.findPos(st, n + 1) then st1.valuePtr[n + 1] = '1'.
+    end
+    regex.compileRegex('(?i)\G[\x' & sub('0123456789abcdef', bshift(i, -4) + 1, 1) & sub('0123456789abcdef', band(i, 15) + 1, 1) & ']')
+    loop n = 0 to 255
+      if choose(regex.findPos(st, n + 1) > 0, '1', '0') <> st1.valuePtr[n + 1] and m < 0 then m = i ; count = n.
+    end
+  end
+  if m < 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 case sets Failed: character ' & m & ' and a class holding it disagree on character ' & count)
+     stop('1.20 case sets Failed')
+  end
+
+
+  !--- 1.20: \k<name> may name a group that opens later in the pattern; a name of no group is refused
+  st.setValue('aab')
+  matchPos = regex.findPos(st, '(?:\k<<n>b|(?<<n>a))+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aab' and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 forward name a Failed: expected pos=[1] match=[aab] group1=[a], got pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group1=[' & regex.getGroup(1) & ']')
+     stop('1.20 forward name a Failed')
+  end
+
+  x = regex.compileRegex('(?<<n>a)\k<<m>')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 forward name b Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 forward name b Failed')
+  end
+
+  x = regex.compileRegex('\k<<m>(?<<n>a)')
+  if x = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 forward name c Failed: expected compileRegex=[0], got [' & x & ']')
+     stop('1.20 forward name c Failed')
+  end
+
+
+  !--- 1.20: flowStepsExceeded says when a search passed maxFlowSteps - for matchAll and replace, over every search they made
+  st.setValue(all('a', 30) & 'x')
+  matchPos = regex.findPos(st, '(a+)+$', 1)
+  if matchPos = 0 and regex.flowStepsExceeded = true and instring('maxFlowSteps', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 flow flag a Failed: expected pos=[0] flowStepsExceeded=[1] and a note, got pos=[' & matchPos & '] flowStepsExceeded=[' & regex.flowStepsExceeded & '] error=[' & regex.lastError.getValue() & ']')
+     stop('1.20 flow flag a Failed')
+  end
+
+  st.setValue('a')
+  matchPos = regex.findPos(st, 'a', 1)
+  if matchPos = 1 and regex.flowStepsExceeded = false
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 flow flag b Failed: expected pos=[1] flowStepsExceeded=[0], got pos=[' & matchPos & '] flowStepsExceeded=[' & regex.flowStepsExceeded & ']')
+     stop('1.20 flow flag b Failed')
+  end
+
+  st.setValue('b' & all('a', 30) & 'x')
+  regex.compileRegex('(a+)+$|b')
+  matches = regex.matchAll(st)
+  if matches = 1 and regex.flowStepsExceeded = true
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 flow flag c Failed: expected matches=[1] flowStepsExceeded=[1], got matches=[' & matches & '] flowStepsExceeded=[' & regex.flowStepsExceeded & ']')
+     stop('1.20 flow flag c Failed')
+  end
+
+  st.setValue('b' & all('a', 30) & 'x')
+  count = regex.replace(st, '(a+)+$|b', 'B', 1)
+  if count = 1 and st.getValue() = 'B' & all('a', 30) & 'x' and regex.flowStepsExceeded = true
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.20 flow flag d Failed: expected count=[1] flowStepsExceeded=[1], got count=[' & count & '] flowStepsExceeded=[' & regex.flowStepsExceeded & ']')
+     stop('1.20 flow flag d Failed')
+  end
+
+! <<< version 1.20 tests end
 
  if stout.len() then stout.saveFile('failed regex tests ' & timeStamp() &'.txt').
 
