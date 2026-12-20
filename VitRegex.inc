@@ -28,7 +28,7 @@
 !===============================================================================
 ! requires Capesoft's StringTheory
 !===============================================================================
-! 2026-12-20 version 1.20 - see version history in clw file or docs
+! 2026-12-21 version 1.21 - see version history in clw file or docs
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
@@ -198,6 +198,7 @@ dotAll              bool                                                        
 extendedMode        bool                                                              ! Extended mode flag (set by (?x)) - ignore whitespace and allow comments
 isPureLiteral       bool                                                              ! Pattern is just a simple literal string
 kAnchorPos          long                                                              ! position set by \K (0 = not used)
+limitFallbacks      long                                                              ! counts the times a repeated group was matched one repetition at a time because a limit was reached
 maxRecursionDepth   long(3500)                                                        ! limit recursion depth to protect against pathological or untrusted regex patterns with catastrophic backtracking etc
                                                                                       !   note: you can alter the depth in code if you think a higher or lower limit is required
 recursionExceeded   bool                                                              ! this flag is set to true when the depth has been exceeded - the searching stops and returns failed to match

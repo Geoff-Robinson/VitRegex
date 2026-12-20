@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.20
-                             20th December 2026
+                                Version 1.21
+                             21st December 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -231,8 +231,8 @@ that.. for a starter in Australian English I think it would probably be
 "battle tested"?  I think at the time it was true that I *did* have 150 or so
 tests and that has grown now to around triple that so it is certainly more tested
 now, but to me "battle tested" means more like a decade or more in production
-in numerous places. (Edit: as at Version 1.20 in December 2026 there are now 
-1637 tests so a factor of 10+ on the original 150 tests.) 
+in numerous places. (Edit: as at Version 1.21 in December 2026 there are now 
+1716 tests so a factor of 10+ on the original 150 tests.) 
 
 oh well I am probably nitpicking and you get the idea.. suffice to say it's a
 great addition to your Clarion toolkit.
@@ -660,9 +660,10 @@ NEGATED CLASSES
 COMBINING RANGES AND ESCAPES INSIDE CLASSES
 
   Escape sequences such as \d, \w, \s, \h and \v, and their negated forms \D, \W,
-  \S, \H and \V, can be used inside character classes and combined with ranges.
+  \S, \H and \V, can also be used inside character classes and combined with ranges.
   \R \N \B \A \Z \z \K and \G have no meaning inside a class and are a compile
-  error there (\b inside a class is a backspace):
+  error there. Any other letter or digit after a \ that has no meaning in a class
+  is a compile error too, as outside a class (\b inside a class is a backspace):
 
     Pattern         Matches
     -------         -----------------------------------------------
@@ -851,6 +852,9 @@ WORD BOUNDARIES
     \S       Non-whitespace
     \h       Horizontal whitespace: space (32), tab (9), NBSP (160)
     \v       Vertical whitespace: LF (10), VT (11), FF (12), CR (13)
+    \H       Any character but horizontal whitespace
+    \V       Any character but vertical whitespace
+    \N       Any character but a line break (CR or LF), even in (?s) mode
     \R       Generic line break: \r\n as a pair, or lone \r or lone \n
     \K       Reset match start -- see section 5.8
     \b       Word boundary (zero-width -- see section 3.4)
@@ -868,6 +872,10 @@ WORD BOUNDARIES
              only taken while a group of that number exists: with one group,
              (a)\10 is group 1 followed by a literal 0.
     \k<n>    Named backreference -- \k<groupname>
+
+  Any other letter after a \ is a compile error, so that a pattern written for
+  another engine (\p{L}, \Q...\E) does not quietly mean something else. Any
+  other character after a \ is that character: \. \- \# \\ and so on.
 
 NOTE ON \R (GENERIC LINE BREAK)
 
@@ -1046,6 +1054,11 @@ affect all tokens that follow them in the same group scope.
     (?-x)      Disable extended mode
 
   Modifiers can be combined: (?im) enables both case-insensitive and multiline.
+  A - turns off the modes after it: (?i-s) turns case-insensitive mode on and
+  dot-all mode off. Only one - is allowed in a group.
+
+  A mode change matches no characters, so a quantifier straight after it, as in
+  a(?i)+, is a compile error.
 
   See section 5.5, 5.6, and 5.7 for detailed explanations with examples.
 
@@ -1195,7 +1208,7 @@ compileRegex(pattern) -> bool
   ERROR CONDITIONS
     - Unmatched parentheses
     - Invalid quantifier syntax (e.g. {5,3} where min > max)
-    - Unknown escape sequence
+    - Unknown escape sequence (a \ before a letter VitRegex does not know)
     - Malformed named group syntax
     - Lookbehind assertion with invalid sub-pattern
 
@@ -1388,7 +1401,8 @@ matchAllRegex() -> long
     pGroup       Which part of each match to store:
                    '' or '0'   = full match (default)
                    '1' to 'N'  = that capturing group number
-                   name string = named group (resolved to a number internally)
+                   name string = named group. When several groups share the
+                                 name, each match gives the one that took part
 
   POSITIONS MODE
 
@@ -1821,7 +1835,7 @@ to improve readability.
 
 HOW IT WORKS
 
-  - Whitespace characters (space, tab, CR, LF) are ignored everywhere in the
+  - Whitespace characters (space, tab, CR, LF, VT, FF) are ignored everywhere in the
     pattern except inside character classes or when escaped.
   - A # character starts a comment that continues to the end of the line.
   - Literal spaces or hashes must be escaped: '\ ' or '\#', or put inside [ ].
@@ -3508,8 +3522,8 @@ BEST PRACTICES
 11. ERROR MESSAGES REFERENCE
 ===============================================================================
 The following errors may be reported in lastError.getValue() after an
-operation. A non-empty lastError does not always mean failure - see the
-warning note under unknown escape sequences below.
+operation. A non-empty lastError does not always mean failure: after a search, a
+message about maxFlowSteps says only that a match may have been missed.
 
   COMPILATION ERRORS
   These are set by compileRegex() which also returns false. After a failed
@@ -3589,14 +3603,16 @@ warning note under unknown escape sequences below.
     '[VitRegex.compileRegex] Trailing backslash at end of pattern in: <pattern>'
       An escape is not closed - there is a \ at the end of the pattern
 
+    '[VitRegex.compileRegex] Unknown escape sequence \X at position N in: <pattern>'
+      A \ is followed by a letter VitRegex does not know, such as \p or \Q.
+      For the letter itself, leave out the \. For a backslash, write \\.
 
-  COMPILATION WARNINGS
-  These set lastError but compileRegex() still returns true. The pattern
-  is compiled and usable.
+    '[VitRegex.compileRegex] Unknown escape sequence \X inside a character class in: <pattern>'
+      The same inside [...]: a \ is followed by a letter or digit that has no
+      meaning in a class, such as [\p].
 
-    '[VitRegex.compileRegex] Warning: unknown escape sequence \X at position N treated as literal in: <pattern>'
-      An unrecognised \X escape was encountered. The character X is used
-      as a literal. If you intended a literal backslash use \\.
+    '[VitRegex.compileRegex] \k at position N is not followed by <name> in: <pattern>'
+      \k is only a named backreference, written \k<name>.
 
   RUNTIME ERRORS (findPos / match / matchAll / split)
 
@@ -3770,6 +3786,109 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 ===============================================================================
 14. VERSION HISTORY
 ===============================================================================
+
+ Version 1.21 -- 21st December 2026
+    This is a bugfix release.
+
+    VitRegex.clw                            8681 lines
+    VitRegex debug version with tracing.clw 8972 lines
+
+   79 new tests were added - V1.21 runs 1,716 tests
+
+ Thanks to Mark Sarson, whose careful review of 1.20 found most of what this
+ release fixes, with a test for each.
+
+ Searching and replacing
+ - A search without regard to case now works in a program that declares a
+   VitRegex object as a global. Such an object can be made before VitRegex's
+   own data is set up, and the case tables were then left blank: every search
+   with '(?i)', in every VitRegex object of the program, could miss a match or
+   give a wrong one. '(?i)a+b' did not find 'AAB', and '(?i)cat|dog|fish' found
+   "The Dog barked" at position 1.
+ - A pattern with a '|' at the top level no longer misses a match when a '.'
+   follows something that may be left out. '\s*.|x' and '\n?.|x' on a line feed
+   followed by 'y' found the match one place too late, and '(\n|.)|y' on a line
+   feed found none.
+ - A pattern with a '|' at the top level no longer misses a match when the
+   alternative before the '|' holds ten or more runs of plain text:
+   'a1.b2.c3.d4.e5.f6.g7.h8.i9.j0.|k' now finds 'k'.
+ - A negative lookahead or lookbehind no longer gives a wrong match when what
+   is inside it reaches 'maxRecursionDepth' or 'maxFlowSteps'. A repeated group
+   that reaches one of these limits is matched one repetition at a time, and
+   that can miss a match. Inside '(?!...)' or '(?<!...)' a missed match becomes
+   a wrong one, so the search now gives no match there, and 'recursionExceeded'
+   and 'lastError' say why. 1.20 did this only when the limit was not handled
+   by matching one repetition at a time, as in '^(?!(?:a|ab)+c)' on a long
+   text.
+ - '$' and '\Z' no longer match between the CR and the LF of a CR LF that ends
+   the text. '$' on 'a' CR LF now matches twice, before the CR and at the end,
+   as multiline '$' already did.
+ - 'matchAll()' asked for a group by a name that several groups share now gives
+   the group of that name that took part in each match. Before, it always gave
+   the first group of that name, so '(?<v>\d+)|(?<v>[A-Z]+)' on '12 AB' gave
+   '12' and an empty line.
+ - After 'match()' is refused because the start is 0, 'getGroup()' gives
+   nothing. Before, it could read the groups of the previous match out of text
+   that had already been replaced or freed.
+ - 'split()' after a pattern that failed to compile returns 0, as 'matchAll()'
+   and 'replace()' do. Before, it returned 1 and the whole text.
+
+ Captures
+ - A possessive optional group that takes no part in a later repetition keeps
+   what it captured in an earlier one: '(?:(a)?+b)+' on 'abb' gives group 1
+   'a', as '(?:(a)?b)+' already did.
+
+ Replacements
+ - '${0}' is the whole match, as '$0' is.
+ - A group number too large for any group, such as '$4294967297', inserts
+   nothing. Before, a number that large wrapped round and could insert the
+   whole match or another group.
+ - 'getNamedGroup('')' returns nothing. Before, it returned the first group
+   without a name.
+
+ Reading the pattern
+ - '\N' is any character but a line break, as in PCRE: a '.' that never matches
+   CR or LF, even in '(?s)' mode.
+ - '\H' and '\V' outside a class are the negated sets, as they already were
+   inside a class: '\H' is any character but a space, a tab or a no-break
+   space, and '\V' is any character but LF, VT, FF or CR. Before, they were the
+   letters H and V.
+ - '(?i-s)' turns some modes on and others off in one group, as in PCRE, .NET
+   and JavaScript.
+ - A count with leading zeros is read by its value: 'a{0000001}' is 'a{1}'.
+   Before, it was refused as too large.
+ - In extended mode '(?x)', a vertical tab and a form feed are skipped too, as
+   a space, a tab, CR and LF are.
+ - A pattern now compiles much faster when it repeats text many times before
+   '$'. 'a{999999}$' took minutes.
+
+ Now refused at compile time
+
+ These compiled before, into a pattern that could never match, or into a
+ different pattern:
+ - an escaped letter or digit that VitRegex does not know, such as '\p{L}',
+   '\Q...\E', '\g' or '\c'. Before, the letter was taken as plain text, and
+   only 'lastError' held a warning. The same inside a class: '[\p{L}]' was
+   quietly the characters 'p', '{', 'L' and '}'.
+ - '\k' not followed by '<name>'. Before, it was the letter 'k'.
+ - an invalid '\x' escape at the end of a range in a class, as in '[\t-\xZZ]'.
+   Before, it was accepted and the rest of the class was dropped.
+ - a quantifier straight after a mode change, as in 'a(?i)+'. Before, it
+   repeated the 'a'. A counted quantifier there, as in 'a(?i){2}', is plain
+   text, as it is after an opening bracket.
+ - a second '-' in a mode group, as in '(?i-s-m)'.
+
+ Code
+ - VitRegex compiles with Clarion 12. Two messages held '{0}' in a string
+   literal, which Clarion 12 refuses (and Clarion 10 and 11 dropped from the
+   message).
+
+ A change to check in your own code
+ - An escaped letter or digit that VitRegex does not know is now a compile
+   error, inside a class too. It used to be taken as the character, with a
+   warning in 'lastError' (or, in a class, without one). If a pattern of yours
+   has one, write the character without the '\'.
+
 
  Version 1.20 -- 20th December 2026 
     This is a bugfix release with stricter checking of patterns.
@@ -4719,6 +4838,8 @@ D. ANCHOR REFERENCE
 
   Normal mode:    Matches at the end of the string, or just before a line end
                   (LF, CR or CRLF) that ends the string.
+                  (Never between the CR and LF of that CRLF. \Z matches at
+                  the same places.)
   Multiline (?m): Also matches immediately before CR or LF
                   (but not between CR and LF of a CRLF pair).
 
@@ -4816,6 +4937,7 @@ G. REPLACEMENT SYNTAX REFERENCE
   $10+         Multi-digit group numbers (greedy -- $12 means group 12)
   ${name}      Text of named capturing group
   ${1}         Text of group 1, the same as $1 - use it when a digit follows: ${1}2
+  ${0}         The full match, the same as $0
   $$           A literal dollar sign
 
   A backslash has no special meaning in a replacement: '\$1' is a backslash
@@ -5120,5 +5242,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.20 -- 20th December 2026
+End of VitRegex Documentation -- Version 1.21 -- 21st December 2026
 ===============================================================================
