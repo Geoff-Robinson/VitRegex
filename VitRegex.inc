@@ -212,6 +212,11 @@ flowStepsExceeded   bool                                                        
 maxFlowSteps        long(100000)                                                      ! past this many at one place, for the rest of that search repeated groups are matched one repetition after another without
                                                                                       !   looking back into a repetition (as before 1.19) - protects against patterns such as (a+)+$
                                                                                       !   note: you can alter it in code, as maxRecursionDepth
+matchSteps          long                                                              ! the steps (calls of tryMatch) made at the place being tried
+maxMatchSteps       long(10000000)                                                    ! past this many steps at one place the search stops: recursionExceeded is set and lastError says why
+                                                                                      !   - protects against patterns such as (?:a|a){30}b that backtrack for ever outside a repeated group
+                                                                                      !   note: you can alter it in code, as maxRecursionDepth
+possessiveOpen      long                                                              ! the opening bracket of a group X{n,m}+ (n > 1) while it is matched as the greedy X{n,m} inside its atomic limit
 lookbehindPatEnd    long                                                              ! while the contents of a lookbehind are matched: the pattern position of their last token (0 = not in one)
 lookbehindEnd       long                                                              ! ... and the text position they must end at
 !-------------------------------------------------------------------------------
@@ -256,6 +261,7 @@ analyseMinLength         Procedure()                                            
 analyseFirstCharSet      Procedure()                                                  ! Calculates first character set bitmap
 mergeTokenFirstChars     Procedure(*string pTarget), bool                             ! helper: OR current token's first-char bits into pTarget (32-byte bitmap)
 scanForAlternation       Procedure(long pStartPos, long pEndPos=0), bool              ! scan pattern for top-level alternations - returns true/false
+isOneWayRepeat           Procedure(long pOpen, long pClose), bool                     ! can every repetition of this group match in one way only?
                                                                                       ! pEndPos=0 means scan to end of patterns
 initialiseMatchGroups    Procedure()                                                  ! Resets match group positions (keeps groupID intact)
 analyseSubPatternLengths Procedure(long pStart, long pEnd, *long pMin, *long pMax)

@@ -17941,6 +17941,422 @@
      LogIt('1.21 review ' & 'E16' & ' ' & 'split after a good compile still works (control)' & ' Failed: ' & 'count = ' & count)
      stop('1.21 review ' & 'E16' & ' Failed')
   end
+
+? st.trace('----------------------------> 1.21 review: C. From the deep dive of 1.21 (test numbers are its finding numbers)')
+
+  i = regex.maxFlowSteps                           ! put back after this test
+  regex.maxFlowSteps = 1000
+  st.setValue(all('a', 22) & 'xbbbd')
+  matchPos = regex.findPos(st, '(?:a+)+$|(?!(?:b)+c)b', 1)
+  if matchPos = 24
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C2.1' & ' ' & 'maxFlowSteps 1000: (?:a+)+$|(?!(?:b)+c)b on a*22 x bbbd -> 24' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C2.1' & ' Failed')
+  end
+  matchPos = regex.findPos(st, '(?:a+)+$|b(?<<!(?:a)+x)', 1)
+  if matchPos = 24
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C2.2' & ' ' & 'the same with a negative lookbehind: (?:a+)+$|b(?<<!(?:a)+x) -> 24' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'C2.2' & ' Failed')
+  end
+  st.setValue(all('a', 22) & 'x')
+  matchPos = regex.findPos(st, '^(?!(?:a+)+x)', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C2.3' & ' ' & 'maxFlowSteps 1000: a limit reached INSIDE the lookaround is still not trusted: ^(?!(?:a+)+x) -> no match' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'C2.3' & ' Failed')
+  end
+  regex.maxFlowSteps = i
+
+  ! (the timing of such a loop is checked by DeepDiveTests C5.1 on the release form: the debug version traces the
+  ! whole text on every match, so a timing test cannot run on it)
+  regex.compileRegex('(?i)foo@\w+')
+  st.setValue('word123 Foo@bar.com, x=45;<13,10>')
+  st.setAll(28 * 50)
+  count = 0
+  matchPos = 1
+  loop
+    regex.matchPositions(st, matchPos, endPos)
+    if ~matchPos then break.
+    count += 1
+    if matchPos <> (count - 1) * 28 + 9 or endPos <> matchPos + 6 then break.
+    matchPos = endPos + 1
+  end
+  if count = 50 and ~matchPos
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C5.1' & ' ' & 'matchPositions loop, (?i)foo@\w+ over 50 lines -> 50 matches, each at 9 of its line' & ' Failed: ' & 'found ' & count & ' last start = ' & matchPos & ' end = ' & endPos)
+     stop('1.21 review ' & 'C5.1' & ' Failed')
+  end
+  st.setValue('xFOO@a foo@b')
+  matchPos = 3
+  regex.matchPositions(st, matchPos, endPos)
+  if matchPos = 8 and endPos = 12
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C5.2' & ' ' & '(?i)foo@\w+ from position 3 on xFOO@a foo@b -> 8 to 12' & ' Failed: ' & 'start = ' & matchPos & ' end = ' & endPos)
+     stop('1.21 review ' & 'C5.2' & ' Failed')
+  end
+
+  matchPos = regex.findPos('b', 'x*y|(?>b)', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C6.1' & ' ' & 'x*y|(?>b) on b -> match at 1, text b' & ' Failed: ' & 'findPos = ' & matchPos & ' group0 = [' & regex.getGroup(0) & ']')
+     stop('1.21 review ' & 'C6.1' & ' Failed')
+  end
+  matchPos = regex.findPos('bc', 'x?y|(b)++c', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C6.2' & ' ' & 'x?y|(b)++c on bc -> match at 1' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C6.2' & ' Failed')
+  end
+  matchPos = regex.findPos('bb', 'x*y|(b){{2}+', 1)
+  if matchPos = 1 and regex.getGroup(1) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C6.3' & ' ' & 'x*y|(b){{2}+ on bb -> group 1 = b' & ' Failed: ' & 'findPos = ' & matchPos & ' group1 = [' & regex.getGroup(1) & ']')
+     stop('1.21 review ' & 'C6.3' & ' Failed')
+  end
+  matchPos = regex.findPos('a', 'a*b|(?>a)\b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C6.4' & ' ' & 'a*b|(?>a)\b on a -> match at 1 (read index 0 before)' & ' Failed: ' & 'findPos = ' & matchPos & ' group0 = [' & regex.getGroup(0) & ']')
+     stop('1.21 review ' & 'C6.4' & ' Failed')
+  end
+
+  matchPos = regex.findPos('   ', '(\1 ){{3}+', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C8.1' & ' ' & '(\1 ){{3}+ on 3 spaces -> no match (PCRE2 and Perl)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C8.1' & ' Failed')
+  end
+  matchPos = regex.findPos('b', '(b|\1)++', 1)
+  if matchPos = 1 and regex.getGroup(1) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C8.2' & ' ' & '(b|\1)++ on b -> group 1 = b' & ' Failed: ' & 'findPos = ' & matchPos & ' group1 = [' & regex.getGroup(1) & ']')
+     stop('1.21 review ' & 'C8.2' & ' Failed')
+  end
+  matchPos = regex.findPos('abab', '(ab)++', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abab' and regex.getGroup(1) = 'ab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C8.3' & ' ' & '(ab)++ on abab -> group 1 = the second ab (control)' & ' Failed: ' & 'findPos = ' & matchPos & ' group0 = [' & regex.getGroup(0) & ']')
+     stop('1.21 review ' & 'C8.3' & ' Failed')
+  end
+
+  matchPos = regex.findPos('ab', 'a(?=(b))(?<<=\1)b', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C10.1' & ' ' & 'a(?=(b))(?<<=\1)b on ab -> no match' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C10.1' & ' Failed')
+  end
+  matchPos = regex.findPos('ab', 'a(?=(b))(?<<!\1)b', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C10.2' & ' ' & 'a(?=(b))(?<<!\1)b on ab -> match at 1' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C10.2' & ' Failed')
+  end
+  matchPos = regex.findPos('abab', '(ab)(?<<=\1)', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C10.3' & ' ' & '(ab)(?<<=\1) on abab -> match at 1 (control)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C10.3' & ' Failed')
+  end
+
+  matchPos = regex.findPos('ab', 'a\5?b', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C11.1' & ' ' & 'a\5?b on ab -> no match (no group 5: never matches)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C11.1' & ' Failed')
+  end
+  matchPos = regex.findPos('ab', 'a\5*b', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C11.2' & ' ' & 'a\5*b on ab -> no match' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C11.2' & ' Failed')
+  end
+  matchPos = regex.findPos('aab', '(a)\1?b', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aab'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C11.3' & ' ' & '(a)\1?b on aab -> match at 1 (control)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C11.3' & ' Failed')
+  end
+
+  st.setValue('ab')
+  count = regex.replace(st, '(a)(b)', 'X${{4294967297}Y', 1)
+  if st.getValue() = 'XY'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C12.1' & ' ' & 'X${{4294967297}Y -> XY' & ' Failed: ' & 'result = [' & st.getValue() & ']')
+     stop('1.21 review ' & 'C12.1' & ' Failed')
+  end
+  st.setValue('ab')
+  count = regex.replace(st, '(a)(b)', 'X${{1.5}Y', 1)
+  if st.getValue() = 'XY'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C12.2' & ' ' & 'X${{1.5}Y -> XY (1.5 is not a group number)' & ' Failed: ' & 'result = [' & st.getValue() & ']')
+     stop('1.21 review ' & 'C12.2' & ' Failed')
+  end
+  st.setValue('ab')
+  count = regex.replace(st, '(a)(b)', 'X${{2}${{0}Y', 1)
+  if st.getValue() = 'XbabY'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C12.3' & ' ' & 'X${{2}${{0}Y -> XbabY (control)' & ' Failed: ' & 'result = [' & st.getValue() & ']')
+     stop('1.21 review ' & 'C12.3' & ' Failed')
+  end
+
+  matchPos = regex.findPos('abc', '(?i)', 1)
+  if matchPos = 1 and regex.getGroup(0) = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C13.1' & ' ' & '(?i) on abc -> empty match at 1' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C13.1' & ' Failed')
+  end
+  matchPos = regex.findPos('abc', 'a{{0}', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C13.2' & ' ' & 'a{{0} on abc -> empty match at 1' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C13.2' & ' Failed')
+  end
+  st.setValue('ab')
+  count = regex.replace(st, 'x{{0}', '-', 1)
+  if st.getValue() = '-a-b-'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C13.3' & ' ' & 'replace x{{0} with - on ab -> -a-b-' & ' Failed: ' & 'result = [' & st.getValue() & ']')
+     stop('1.21 review ' & 'C13.3' & ' Failed')
+  end
+
+  m = regex.compileRegex('(?<<n>a){{0}\k<<n>b')
+  if m <> false and regex.findPos('b') = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C14.1' & ' ' & '(?<<n>a){{0}\k<<n>b compiles and matches b, as (a){{0}\1b does' & ' Failed: ' & 'compile = ' & m & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C14.1' & ' Failed')
+  end
+
+  ! a limit on the work at one place (maxMatchSteps), lowered here so the test is quick
+  regex.maxMatchSteps = 100000
+  st.setValue('b' & all('a', 22) & 'c')
+  matchPos = regex.findPos(st, '(?:a|a){{22}b', 1)
+  if matchPos = 0 and regex.recursionExceeded and instring('maxMatchSteps', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C3.1' & ' ' & 'maxMatchSteps 100000: (?:a|a){{22}b on b a*22 c -> no match, recursionExceeded set, lastError says maxMatchSteps' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C3.1' & ' Failed')
+  end
+  st.setValue('b' & all('a', 22) & 'b')
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 2 and ~regex.recursionExceeded and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C3.3' & ' ' & 'the same compiled pattern on b a*22 b -> 2: no flag and no message left from the search before' & ' Failed: ' & 'findPos = ' & matchPos & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C3.3' & ' Failed')
+  end
+  st.setValue('b' & all('a', 10) & 'b')
+  matchPos = regex.findPos(st, '(?:a|a){{10}b', 1)
+  if matchPos = 2 and ~regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C3.2' & ' ' & 'maxMatchSteps 100000: (?:a|a){{10}b on b a*10 b -> 2, no flag (control)' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'C3.2' & ' Failed')
+  end
+  regex.maxMatchSteps = 10000000
+
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 60))
+  matchPos = regex.findPos(st, '(?:a|ab)+$', 1)
+  if matchPos = 1 or instring('maxRecursionDepth reached', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C4.1' & ' ' & 'depth 50: (?:a|ab)+$ on ab*60 -> a match at 1, or lastError saying a match may have been missed' & ' Failed: ' & 'findPos = ' & matchPos & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C4.1' & ' Failed')
+  end
+  regex.maxRecursionDepth = n
+  matchPos = regex.findPos(st, '(?:a|ab)+$', 1)
+  if matchPos = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C4.2' & ' ' & 'normal depth: (?:a|ab)+$ on ab*60 -> 1, lastError empty (control)' & ' Failed: ' & 'findPos = ' & matchPos & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'C4.2' & ' Failed')
+  end
+
+  matchPos = regex.findPos('aba', '(?:b*.){{3}+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aba'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.1' & ' ' & '(?:b*.){{3}+ on aba -> match at 1, as (?>(?:b*.){{3})' & ' Failed: ' & 'findPos = ' & matchPos & ' group0 = [' & regex.getGroup(0) & ']')
+     stop('1.21 review ' & 'C7.1' & ' Failed')
+  end
+  matchPos = regex.findPos('abac', '(?:a|ab){{2}+c', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'abac'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.2' & ' ' & '(?:a|ab){{2}+c on abac -> match at 1' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C7.2' & ' Failed')
+  end
+  matchPos = regex.findPos('aaaa', '(a+){{2}+a', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.3' & ' ' & '(a+){{2}+a on aaaa -> no match: the group keeps aaa and a, and gives nothing back' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C7.3' & ' Failed')
+  end
+  matchPos = regex.findPos('aaaa', '(a+){{2}a', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.4' & ' ' & '(a+){{2}a on aaaa -> match at 1 (control: not possessive)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C7.4' & ' Failed')
+  end
+  matchPos = regex.findPos('abab', '((a)|(b)){{2,3}+', 1)
+  if matchPos = 1 and regex.getGroup(0) = 'aba' and regex.getGroup(1) = 'a' and regex.getGroup(3) = 'b'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.5' & ' ' & '((a)|(b)){{2,3}+ on abab -> aba, group 1 = a, group 3 = b' & ' Failed: ' & 'group0 = [' & regex.getGroup(0) & '] group1 = [' & regex.getGroup(1) & '] group3 = [' & regex.getGroup(3) & ']')
+     stop('1.21 review ' & 'C7.5' & ' Failed')
+  end
+  matchPos = regex.findPos('abax', '(?:(a)|b){{2,}+x', 1)
+  if matchPos = 1 and regex.getGroup(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.6' & ' ' & '(?:(a)|b){{2,}+x on abax -> match at 1, group 1 = a' & ' Failed: ' & 'findPos = ' & matchPos & ' group1 = [' & regex.getGroup(1) & ']')
+     stop('1.21 review ' & 'C7.6' & ' Failed')
+  end
+  matchPos = regex.findPos('xxabc', '(?:a|ab){{2}+|abc', 1)
+  if matchPos = 3 and regex.getGroup(0) = 'abc'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C7.7' & ' ' & '(?:a|ab){{2}+|abc on xxabc -> 3, by the second alternative (the group fails and gives nothing back)' & ' Failed: ' & 'findPos = ' & matchPos & ' group0 = [' & regex.getGroup(0) & ']')
+     stop('1.21 review ' & 'C7.7' & ' Failed')
+  end
+
+  ! a limit fallback of a group whose repetitions match in one way only is trusted (depth lowered to 50)
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 120) & 'c')
+  matchPos = regex.findPos(st, '(?<<!(?:ab){{1,200}d)c', 1)
+  if matchPos = 121 and ~regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'L1' & ' ' & 'depth 50: (?<<!(?:ab){{1,200}d)c on ab*60 c -> 121: (ab) matches one way only, so its fallback is trusted' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'L1' & ' Failed')
+  end
+  matchPos = regex.findPos(st, '^(?!(?:a|ab)+d)', 1)
+  if matchPos = 0 and regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'L2' & ' ' & 'depth 50: ^(?!(?:a|ab)+d) -> no match and recursionExceeded: (a|ab) can match two ways, so its fallback is not trusted' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'L2' & ' Failed')
+  end
+  st.setValue(all('ab', 120))
+  matchPos = regex.findPos(st, '(?:ab)+$', 1)
+  if matchPos = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'L3' & ' ' & 'depth 50: (?:ab)+$ on ab*60 -> 1 with no message (one way only: the fallback gives the same answer)' & ' Failed: ' & 'findPos = ' & matchPos & ' lastError = [' & regex.lastError.getValue() & ']')
+     stop('1.21 review ' & 'L3' & ' Failed')
+  end
+  st.setValue(all('ab', 120) & 'c')
+  matchPos = regex.findPos(st, '^(?!(?:ab)+c)', 1)
+  if matchPos = 0 and ~regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'L4' & ' ' & 'depth 50: ^(?!(?:ab)+c) on ab*60 c -> no match, and no flag (the contents do match)' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     stop('1.21 review ' & 'L4' & ' Failed')
+  end
+  regex.maxRecursionDepth = n
+
+  matchPos = regex.findPos('a<10>', '(?m)^$', 1)
+  if matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C15.1' & ' ' & '(?m)^$ on a LF -> no match (^ is not after a line end that ends the text, as in PCRE)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C15.1' & ' Failed')
+  end
+  matchPos = regex.findPos('a<10>b', '(?m)^b', 1)
+  if matchPos = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C15.2' & ' ' & '(?m)^b on a LF b -> 3 (control)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C15.2' & ' Failed')
+  end
+  matchPos = regex.findPos('a<10><10>b', '(?m)^$', 1)
+  if matchPos = 3
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C15.3' & ' ' & '(?m)^$ on a LF LF b -> 3, the empty line in the middle (control)' & ' Failed: ' & 'findPos = ' & matchPos)
+     stop('1.21 review ' & 'C15.3' & ' Failed')
+  end
+  st.setValue('a<13,10>b<13,10>')
+  count = regex.matchAllRegex(st, '(?m)^', 1, true)
+  if count = 2 and st.getLine(1) = '1' and st.getLine(3) = '4'
+     passCount += 1
+  else
+     errCount += 1
+     LogIt('1.21 review ' & 'C15.4' & ' ' & 'matchAll (?m)^ on a CR LF b CR LF -> 2 (at 1 and 4)' & ' Failed: ' & 'count = ' & count & ' starts = ' & st.getLine(1) & ',' & st.getLine(3) & ',' & st.getLine(5))
+     stop('1.21 review ' & 'C15.4' & ' Failed')
+  end
 ! <<< version 1.21 tests end
 
  if stout.len() then stout.saveFile('failed regex tests ' & timeStamp() &'.txt').

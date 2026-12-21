@@ -30,12 +30,34 @@
 !===============================================================================
 !
 ! 2026-12-21 version 1.21 - bugfix release.
-!  Every fix has tests: the suite now has 1,716 tests (79 new).
+!  Every fix has tests: the suite now has 1,761 tests (124 new).
 !
-!  Thanks to Mark Sarson, whose careful review of 1.20 found most of what this
-!  release fixes, with a test for each.
+!  Thanks to Mark Sarson, whose careful reviews of 1.20 and of this release
+!  found most of what it fixes, with a test for each.
 !
 !  Searching and replacing
+!  - A VitRegex object made with 'NEW' now works. It started with
+!    'maxRecursionDepth' and 'maxFlowSteps' at 0 (an object made with 'NEW'
+!    does not get the starting values of the class data), so almost no pattern
+!    could match: 'b.' did not find 'abc'. A local or global object was not
+!    affected.
+!  - A pattern whose first alternative starts with something that may repeat or
+!    be left out, as in '\s*foo|(?>bar)' or 'x?y|(b)++c', no longer goes wrong
+!    when that alternative fails: an atomic or possessive group in a later
+!    alternative could end the match in the wrong place, lose its captures or
+!    miss the match, and could read outside its list of positions.
+!  - A possessive quantifier on a group with a minimum of 2 or more, as in
+!    '(?:a|ab){2}+c', works as the atomic group around the greedy one,
+!    '(?>(?:a|ab){2})c', as in PCRE: the repetitions may backtrack into each
+!    other until the count is met. Before, each repetition kept the first way
+!    it matched, so '(?:a|ab){2}+c' did not find 'abac'.
+!  - When a repeated group reaches 'maxRecursionDepth' and is matched one
+!    repetition at a time, 'lastError' now says so: the match found may not be
+!    the first one, or a match may have been missed. Before, nothing said so,
+!    and '(?:a|ab)+$' on 2,000 times 'ab' silently reported a match starting at
+!    1669. Such a message is cleared when the next search starts. A group whose
+!    repetitions match one way only, as '(?:ab)', gives the same answer that
+!    way, so it gives no message.
 !  - A search without regard to case now works in a program that declares a
 !    VitRegex object as a global. Such an object can be made before VitRegex's
 !    own data is set up, and the case tables were then left blank: every search
@@ -54,9 +76,14 @@
 !    group that reaches one of these limits is matched one repetition at a
 !    time, and that can miss a match. Inside '(?!...)' or '(?<!...)' a missed
 !    match becomes a wrong one, so the search now gives no match there, and
-!    'recursionExceeded' and 'lastError' say why. 1.20 did this only when the
-!    limit was not handled by matching one repetition at a time, as in
-!    '^(?!(?:a|ab)+c)' on a long text.
+!    'recursionExceeded' and 'lastError' say why. This is only when the limit
+!    is reached by what is inside the lookaround (a limit passed earlier in the
+!    search does not change it), and only when a repetition of the group that
+!    met it could match in more than one way, as '(?:a|ab)' can: a group such
+!    as '(?:ab)' matches one way only, and matching it one repetition at a time
+!    gives the same answer. 1.20 did this only when the limit was not handled
+!    by matching one repetition at a time, as in '^(?!(?:a|ab)+c)' on a long
+!    text.
 !  - '$' and '\Z' no longer match between the CR and the LF of a CR LF that
 !    ends the text. '$' on 'a' CR LF now matches twice, before the CR and at
 !    the end, as multiline '$' already did.
@@ -69,21 +96,46 @@
 !    text that had already been replaced or freed.
 !  - 'split()' after a pattern that failed to compile returns 0, as
 !    'matchAll()' and 'replace()' do. Before, it returned 1 and the whole text.
+!  - A backreference inside a lookbehind to a group that a lookahead before it
+!    captured, as in 'a(?=(b))(?<=\1)b', compares the captured text. Before, it
+!    was taken as a group that took no part, and matched empty.
+!  - A backreference with '?' or '*' to a group the pattern does not have, as
+!    in 'a\5?b', never matches, as 'a\5b' already did. Before, it matched as if
+!    it were not there.
+!  - A pattern that holds nothing to match, such as '(?i)' or 'a{0}' alone,
+!    matches the empty text, as in PCRE. Before, it never matched.
+!  - A loop of 'findPos()' or 'matchPositions()' calls over one text with a
+!    pattern without regard to case is much faster on a long text: each call
+!    lowered the whole text again. 8,192 matches in 229 KB took 8 seconds.
+!  - A group repeated very many times, when it is matched one repetition at a
+!    time, no longer slows down with the square of the count: its list of
+!    positions now at least doubles when it grows.
+!  - Multiline '^' no longer matches after a line end that ends the text, as in
+!    PCRE and Perl: '(?m)^$' on 'a' LF finds nothing, and 'matchAll' of '(?m)^'
+!    on two lines that each end with a line end gives 2, not 3.
 !
 !  Captures
 !  - A possessive optional group that takes no part in a later repetition keeps
 !    what it captured in an earlier one: '(?:(a)?+b)+' on 'abb' gives group 1
 !    'a', as '(?:(a)?b)+' already did.
+!  - In a possessive repeated group, a backreference to the group itself sees
+!    what the group captured in the repetition before: '(b|\1)++' on 'b' gives
+!    group 1 'b', and '(\1 ){3}+' does not match three spaces, as in PCRE.
 !
 !  Replacements
 !  - '${0}' is the whole match, as '$0' is.
-!  - A group number too large for any group, such as '$4294967297', inserts
-!    nothing. Before, a number that large wrapped round and could insert the
-!    whole match or another group.
+!  - A group number too large for any group, such as '$4294967297' or
+!    '${4294967297}', inserts nothing. Before, a number that large wrapped
+!    round and could insert the whole match or another group. '${...}' holding
+!    anything but digits, as '${1.5}', is a name, not a group number.
+!  - 'getNamedGroup()' takes a name of digits only as a group number, as
+!    before, but no longer '1.5', '+1' or a number too large for any group.
 !  - 'getNamedGroup('')' returns nothing. Before, it returned the first group
 !    without a name.
 !
 !  Reading the pattern
+!  - A named group removed by '{0}' keeps its name, so '(?<n>a){0}\k<n>'
+!    compiles, as '(a){0}\1' does. Before, it was refused.
 !  - '\N' is any character but a line break, as in PCRE: a '.' that never
 !    matches CR or LF, even in '(?s)' mode.
 !  - '\H' and '\V' outside a class are the negated sets, as they already were
@@ -116,12 +168,23 @@
 !    text, as it is after an opening bracket.
 !  - a second '-' in a mode group, as in '(?i-s-m)'.
 !
+!  New
+!  - Property 'maxMatchSteps' (default 10,000,000, as PCRE's 'match_limit'):
+!    how many steps a search may take at one place of the text. Past it the
+!    search stops with no match, 'recursionExceeded' is set and 'lastError'
+!    says why. 'maxFlowSteps' bounds the backtracking into repeated groups;
+!    this bounds everything else, such as '(?:a|a){30}b', which ran for hours,
+!    or 'a*a*a*a*a*a*a*a*c' on a long line.
+!
 !  Code
 !  - VitRegex compiles with Clarion 12. Two messages held '{0}' in a string
 !    literal, which Clarion 12 refuses (and Clarion 10 and 11 dropped from the
 !    message).
 !
 !  A change to check in your own code
+!  - Multiline '^' no longer matches after a line end that ends the text (see
+!    above). A loop over the lines of a text that ends with a line end now
+!    stops at the last line, and no longer finds an empty one after it.
 !  - An escaped letter or digit that VitRegex does not know is now a compile
 !    error, inside a class too. It used to be taken as the character, with a
 !    warning in 'lastError' (or, in a class, without one). If a pattern of
@@ -787,6 +850,7 @@ MEMBER
     end
     vrFoldInit ()                                       ! fills foldLower and foldUpper (once)
     vrFoldCmp  (long buf1, long buf2, long count), long ! case insensitive compare: 0 = the same
+    vrFindNoCase (*string pText, long pStart, *string pNeedle), long
     vrLowerSt  (StringTheory pSt)                       ! lower case in place
   end
 
@@ -916,6 +980,28 @@ b2  byte,auto
   return 0
 
 !===============================================================================
+! vrFindNoCase - find a lowered text in a text, without regard to case
+!===============================================================================
+! Returns the first place at or after pStart where pNeedle (already lowered by vrLowerSt) stands in pText without
+! regard to case, or 0. It looks only as far as that place, so a loop of findPos calls along one text costs as much
+! as one walk over it (lowering a copy of the text on every call made such a loop slow with the square of the
+! length).
+!===============================================================================
+vrFindNoCase  Procedure(*string pText, long pStart, *string pNeedle)
+x     long,auto
+last  long,auto
+first string(1),auto
+  code
+  last = size(pText) - size(pNeedle) + 1
+  if pStart < 1 then pStart = 1.
+  first = pNeedle[1]
+  loop x = pStart to last
+    if foldLower[val(pText[x]) + 1] <> first then cycle.
+    if size(pNeedle) = 1 or vrFoldCmp(address(pText) + x, address(pNeedle) + 1, size(pNeedle) - 1) = 0 then return x.
+  end
+  return 0
+
+!===============================================================================
 ! vrLowerSt - lower case a StringTheory value in place, by the same mapping
 !===============================================================================
 vrLowerSt  Procedure(StringTheory pSt)
@@ -937,6 +1023,9 @@ x  long,auto
 vitRegex.construct Procedure()
 !===============================================================================
   code
+  self.maxRecursionDepth = 3500                ! an object made with NEW does not get the initial values of the CLASS data,
+  self.maxFlowSteps      = 100000              ! so the limits are set here as well (with 0 almost no pattern could match)
+  self.maxMatchSteps     = 10000000
   self.stPool           &= new stPoolQType     ! Object pool for StringTheory reuse
   self.patterns         &= new patternQType    ! Compiled pattern tokens
   self.matchGroups      &= new matchGroupQType ! Match results (remember: [1]=Group 0, [2]=Group 1, etc.)
@@ -1658,10 +1747,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                        self.patterns.groupID > 0
                       ! Capturing group: its matchGroups entry STAYS (it will never be filled), because
                       ! every group is looked up by its number: removing the row would move the groups after it
-                      ! Clear the groupName entry if present
-                      if self.patterns.groupID <= self.groupNames.records()
-                        self.groupNames.setLine(self.patterns.groupID, '')
-                      end
+                      ! (its name stays too, so that \k<name> is allowed as \1 is: it matches empty, as for any group that took no part)
                       !self.groupCounter -= 1  note: decided not to reduce groupCounter as subsequent groups have not been renumbered
                     end
                   end
@@ -3781,6 +3867,34 @@ maxSuffixLen  equate(4096)        ! the end of the text is compared with the suf
 ?                   ' NoCase: ' & self.literalSuffixNoCase)
 
 !===============================================================================
+! VitRegex.isOneWayRepeat - can every repetition of a group match in one way only?
+!===============================================================================
+! True when the contents of the group from pOpen to pClose hold no alternation, no token whose count may vary,
+! no \R and no backreference: then each repetition can match in one way only, and matching the group one
+! repetition at a time (the fallback at a limit) gives the same answer as trying every way. When it is false,
+! that fallback can miss a match.
+! The patterns queue is left on the record it was on.
+!===============================================================================
+vitRegex.isOneWayRepeat Procedure(long pOpen, long pClose) !, bool
+!===============================================================================
+x       long,auto
+wasOn   long,auto
+oneWay  bool(true)
+  code
+  wasOn = pointer(self.patterns)
+  loop x = pOpen + 1 to pClose - 1
+    get(self.patterns, x)
+    case val(self.patterns.tokenType)
+    of 79 orof 85 orof 82 ! 'O' an alternation, 'U' \R (one or two characters), 'R' a backreference
+      oneWay = false
+      break
+    end
+    if self.patterns.quantMin <> self.patterns.quantMax then oneWay = false ; break.
+  end
+  if wasOn then get(self.patterns, wasOn).
+  return oneWay
+
+!===============================================================================
 vitRegex.scanForAlternation Procedure(long pStartPos, long pEndPos=0) !, bool  returns true/false
 !===============================================================================
 ! Scans from pStartPos to pEndPos looking for top-level alternations.
@@ -4906,7 +5020,6 @@ searchPos      long,auto
 maxStartPos    long,auto
 len            long,auto
 result         long(0)       ! initialise to (0) so we do not auto
-lowerTextOwned bool,auto     ! true if THIS call allocated lowerText (must return to pool on exit)
 matchStart     long,auto
 sufLen         long,auto     ! suffix length
 suffix         &string
@@ -4934,6 +5047,9 @@ lowerText      &StringTheory
 
   self.kAnchorPos = 0                                                                  ! Reset \K anchor for this search
   self.flowSteps = 0                                                                   ! repetitions closed by Strategy 4 at the place being tried
+  self.matchSteps = 0                                                                  ! steps made at the place being tried
+  if self.lastError._dataEnd >= 19 and self.lastError.valuePtr[1 : 19] = '[VitRegex.tryMatch]' then self.lastError._dataEnd = 0. ! a limit message of an earlier search
+  self.possessiveOpen = 0
   self.capTop = 0                                                                      ! the captures saved by Strategy 2 in this search
   self.lookbehindPatEnd = 0                                                            ! not inside a lookbehind
   self.lookbehindEnd    = 0
@@ -4977,9 +5093,8 @@ lowerText      &StringTheory
   end
 
   ! If matchAll pre-built a lowerText, use it directly without owning it.
-  ! Otherwise lowerText stays null and each path that needs it will allocate.
+  ! Otherwise lowerText stays null, and those searches use vrFindNoCase on pText itself.
   lowerText       &= self.lowerText                                                    ! alias - may be null
-  lowerTextOwned  = false
 
   !-----------------------------------------------------------------------------
   ! FAST PATH: PURE LITERAL PATTERN
@@ -4993,14 +5108,11 @@ lowerText      &StringTheory
 
     if self.literalPrefixNoCase
       ! Case-insensitive search
-      if lowerText &= null
-        lowerText &= self.getStFromPool()
-?       self.stTmp.trace('[VitRegex.findPos] setting lower text 0')
-        lowerText.setValue(pText)
-        vrLowerSt(lowerText)
-        lowerTextOwned = true
+      if lowerText &= null                                                             ! (matchAll lowers the text once for its whole loop)
+        x = vrFindNoCase(pText, pStart, self.literalPrefix.getValuePtr())
+      else
+        x = lowerText.findChars(self.literalPrefix.getValuePtr(), pStart)
       end
-      x = lowerText.findChars(self.literalPrefix.getValuePtr(), pStart)
     else
       ! Case-sensitive search
       x = self.stTmp.findChars(self.literalPrefix.getValuePtr(), pStart, , pText)
@@ -5015,16 +5127,10 @@ lowerText      &StringTheory
 ?     self.stTmp.trace('[VitRegex.findPos] Pure literal match at ' & x)
 
       ! Clean up before returning
-      if lowerTextOwned and not lowerText &= null
-        lowerText &= self.returnStToPool(lowerText)
-      end
       return x
     else
 ?     self.stTmp.trace('[VitRegex.findPos] Pure literal not found')
       ! Clean up before returning
-      if lowerTextOwned and not lowerText &= null
-        lowerText &= self.returnStToPool(lowerText)
-      end
       return 0
     end
   end
@@ -5079,7 +5185,15 @@ lowerText      &StringTheory
   ! This prevents scanning 1MB of text for a pattern that can only be at char 1.
   !-----------------------------------------------------------------------------
   get(self.patterns, 1)
-  if errorcode() then return 0.
+  if errorcode()
+    ! The pattern holds no tokens ((?i) or a{0} alone): it matches the empty text at pStart, as in PCRE
+    get(self.matchGroups, 1)
+    if errorcode() then return 0.
+    self.matchGroups.startPos = pStart
+    self.matchGroups.endPos   = pStart - 1
+    put(self.matchGroups)
+    return pStart
+  end
 
   if self.patterns.tokenType = 'N' and ~self.patterns.tokenMultiLine and ~self.scanForAlternation(1)
     ! Anchored pattern can *only* match at position 1
@@ -5166,21 +5280,17 @@ lowerText      &StringTheory
 
     searchPos = pStart
 
-    if self.literalPrefixNoCase and lowerText &= null
-      lowerText &= self.getStFromPool()
-?     self.stTmp.trace('[VitRegex.findPos] setting lower text 1')
-      lowerText.setValue(pText)
-      vrLowerSt(lowerText)
-      lowerTextOwned = true
-    end
-
     loop
       !-------------------------------------------------------------------------
       ! Find next occurrence of prefix using st.findChars
       !-------------------------------------------------------------------------
       if self.literalPrefixNoCase
         ! use lowercased both strings
-        x = lowerText.findChars(self.literalPrefix.getValuePtr(), searchPos)
+        if lowerText &= null
+          x = vrFindNoCase(pText, searchPos, self.literalPrefix.getValuePtr())
+        else
+          x = lowerText.findChars(self.literalPrefix.getValuePtr(), searchPos)
+        end
       else
         ! Case sensitive: direct search on pText
         x = self.stTmp.findChars(self.literalPrefix.getValuePtr(), searchPos,, pText)
@@ -5202,16 +5312,13 @@ lowerText      &StringTheory
         loop y = 1 to self.requiredToken.records()
           self.requiredToken.setValueFromLine(y)
           if self.requiredTokenNoCase[y]
-            if lowerText &= null
-              lowerText &= self.getStFromPool()
-?             self.stTmp.trace('[VitRegex.findPos] setting lower text 2')
-              lowerText.setValue(pText)
-              vrLowerSt(lowerText)
-              lowerTextOwned = true
-            end
 ?           self.stTmp.trace('[VitRegex.findPos] Checking for required token "' & self.requiredToken.getValue() & |
 ?                            '" (noCase) after prefix starting from pos ' & z)
-            z = lowerText.findChars(self.requiredToken.getValuePtr(), z)
+            if lowerText &= null
+              z = vrFindNoCase(pText, z, self.requiredToken.getValuePtr())
+            else
+              z = lowerText.findChars(self.requiredToken.getValuePtr(), z)
+            end
           else
 ?           self.stTmp.trace('[VitRegex.findPos] Checking for required token "' & self.requiredToken.getValue() & |
 ?                            '" (Case sensitive) after prefix starting from pos ' & z)
@@ -5223,9 +5330,6 @@ lowerText      &StringTheory
             ! either since required tokens must follow in order.
 ?           self.stTmp.trace('[VitRegex.findPos] Required token ' & y & ' [' & self.requiredToken.getValue() & |
 ?                                                '] not found after prefix at ' & x & ' - aborting')
-            if lowerTextOwned and not lowerText &= null
-              lowerText &= self.returnStToPool(lowerText)
-            end
             self.ReqdTok1Pos = 0                                                       ! reset pos of 1st required token as not all required tokens found
             return 0
           end
@@ -5241,6 +5345,7 @@ lowerText      &StringTheory
       self.kAnchorPos = 0                                                              ! Reset \K for each attempt
       ! the repetitions are counted at each place, until one place has passed maxFlowSteps
       if self.flowSteps <= self.maxFlowSteps then self.flowSteps = 0.
+      self.matchSteps = 0
       self.matchAttemptStart = x
 ?     self.stTmp.trace('[VitRegex.findPos] tryMatch call 4 (literal prefix candidate position)')
       ! a match reached while the depth limit stood is not trusted
@@ -5264,9 +5369,6 @@ lowerText      &StringTheory
       if searchPos > len then break.
     end
 
-    if lowerTextOwned and not lowerText &= null
-      lowerText &= self.returnStToPool(lowerText)
-    end
     if ~result then self.initialiseMatchGroups().                                      ! a failed search leaves no captures behind
     return result
   end
@@ -5286,14 +5388,10 @@ lowerText      &StringTheory
         ! Case-insensitive search
 ?       self.stTmp.trace('[VitRegex.findPos] Optimisation: Checking required token (noCase): ' & self.requiredToken.getValue())
         if lowerText &= null
-          lowerText &= self.getStFromPool()
-?         self.stTmp.trace('[VitRegex.findPos] setting lower text 3')
-          lowerText.setValue(pText)
-          vrLowerSt(lowerText)
-          lowerTextOwned = true
+          searchPos = vrFindNoCase(pText, searchPos, self.requiredToken.getValuePtr())
+        else
+          searchPos = lowerText.findChars(self.requiredToken.getValuePtr(), searchPos)
         end
-        ! Case-insensitive search on the lowercased copy
-        searchPos = lowerText.findChars(self.requiredToken.getValuePtr(), searchPos)
       else
         ! Case-sensitive search directly on pText
 ?       self.stTmp.trace('[VitRegex.findPos] Optimisation: Checking required token (case sensitive): ' & self.requiredToken.getValue())
@@ -5302,9 +5400,6 @@ lowerText      &StringTheory
 
       if searchPos = 0
         ! Token not found! Abort match.
-        if lowerTextOwned and not lowerText &= null
-          lowerText &= self.returnStToPool(lowerText)
-        end
         self.ReqdTok1Pos = 0                      ! reset pos of 1st required token as not all required tokens found
         return 0
       end
@@ -5346,6 +5441,7 @@ lowerText      &StringTheory
     self.kAnchorPos = 0              ! Reset \K for each attempt
     ! the repetitions are counted at each place, until one place has passed maxFlowSteps
     if self.flowSteps <= self.maxFlowSteps then self.flowSteps = 0.
+    self.matchSteps = 0
     self.matchAttemptStart = x
 ?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 5 (exhaustive search position)')
     ! a match reached while the depth limit stood is not trusted
@@ -5366,17 +5462,11 @@ lowerText      &StringTheory
 ?                  ' Match: [' & pText[self.matchGroups.startPos : self.matchGroups.endPos] & ']' & |
 ?                  ' matchedText = [' & self.matchedText & ']'))
 
-      if lowerTextOwned and not lowerText &= null
-        lowerText &= self.returnStToPool(lowerText)
-      end
       return matchStart                    ! Return position where match was found
     end
     if self.recursionExceeded then break.  ! do not keep searching if exceeded recursion limit
   end
 
-  if lowerTextOwned and not lowerText &= null
-    lowerText &= self.returnStToPool(lowerText)
-  end
   self.initialiseMatchGroups()             ! a failed search leaves no captures behind
   return 0                                 ! No match found
 
@@ -6602,6 +6692,15 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     return false
   end
 
+  ! Guard against a search that takes too long at one place: the depth limit bounds how deep it goes, not how
+  ! much work it does, and a pattern such as (?:a|a){30}b can try a thousand million ways
+  self.matchSteps += 1
+  if self.matchSteps > self.maxMatchSteps
+    self.recursionExceeded = true                                                       ! findPos gives no match and stops searching
+    self.lastError.setValue('[VitRegex.tryMatch] maxMatchSteps passed at one place: the search was stopped, and a match may have been missed')
+    return false
+  end
+
   len = size(pText)
   if textEnd > 0 and textEnd < len then len = textEnd.                                  ! constrain for lookbehind sub-match
   if self.lookbehindPatEnd and self.lookbehindEnd < len then len = self.lookbehindEnd.  ! inside a lookbehind the text stops where the lookbehind stands
@@ -6802,6 +6901,47 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       if self.patterns.isLazy   then flags = bor(flags, tM_qIsLazy).
 
       !-------------------------------------------------------------------------
+      ! A POSSESSIVE COUNTED GROUP X{n,m}+ (n > 1) is (?>X{n,m}): the repetitions may backtrack into each other
+      ! until the count is met, and only the finished match is kept. Strategy 2 below matches each repetition by
+      ! itself, which is right for (?>X){n,m} but misses (?:a|ab){2}+c on abac. So the group is matched here as the
+      ! greedy X{n,m}, up to its own closing bracket, the first way found is kept, and the rest of the pattern
+      ! follows with no way back into the group. (With n = 0 or 1 the two give the same result.)
+      !-------------------------------------------------------------------------
+      if band(flags, tM_qIsAtomic) and ~band(flags, tM_isAtomicGroup) and qMin > 1
+        if self.possessiveOpen = patternPos
+          flags = band(flags, bxor(tM_qIsAtomic, 0FFh))                                 ! (called from below: match it as the greedy group)
+        else
+          oldStart = 0
+          oldEnd   = 0
+          if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
+            get(self.matchGroups, thisGroupID + 1)
+            oldStart = self.matchGroups.startPos
+            oldEnd   = self.matchGroups.endPos
+          end
+          matchCount = 0
+          do capFind
+          capBase = self.capTop
+          do capSave                                                                    ! the captures inside and the \K start, as they are now
+          scanPos = self.possessiveOpen                                                 ! (scanPos and nextPos are free here)
+          self.possessiveOpen = patternPos
+          nextPos = 0
+          if self.tryMatch(pText, textPos, patternPos, bracketPos, depth+1, startMatchIdx)
+            get(self.matchGroups, 1)                                                    ! where the group ended
+            nextPos = self.matchGroups.endPos + 1
+          end
+          self.possessiveOpen = scanPos
+          if nextPos and ~self.recursionExceeded
+            if self.tryMatch(pText, nextPos, bracketPos+1, patternEnd, depth+1, startMatchIdx) then return true.
+          end
+          z = 0
+          do capPut                                                                     ! nothing is left behind by the attempt that failed
+          self.capTop = capBase
+          do restoreCapture
+          do tryNextAlt
+        end
+      end
+
+      !-------------------------------------------------------------------------
       ! STRATEGY 1: Flow-Through Recursion (Simple and Optional Groups)
       !-------------------------------------------------------------------------
       ! Used for:
@@ -6919,13 +7059,22 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           ! The next alternative (there is one only if this group is the first token of its alternative)
           do tryNextAlt
         end
-        ! The depth limit was reached: forget that, and match the group iteratively instead
-        self.limitFallbacks += 1                                                        ! (a negative lookaround checks this: see untrustedNo)
+        ! The depth limit was reached: forget that, and match the group iteratively instead. When every repetition can
+        ! match in one way only that gives the same answer; otherwise a match may be missed (see untrustedNo)
         self.recursionExceeded = false
-        if self.flowStepsExceeded
-          self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
+        if self.matchSteps > self.maxMatchSteps
+          ! (maxMatchSteps was passed: the search is stopping, and lastError says so)
         else
-          self.lastError._dataEnd = 0
+          if ~self.isOneWayRepeat(patternPos, bracketPos)
+            self.limitFallbacks += 1                                                    ! (a negative lookaround checks this: see untrustedNo)
+          end
+          if self.flowStepsExceeded
+            self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
+          elsif self.isOneWayRepeat(patternPos, bracketPos)
+            self.lastError._dataEnd = 0                                                 ! the same answer: the depth message goes
+          else
+            self.lastError.setValue('[VitRegex.tryMatch] maxRecursionDepth reached in a repeated group: it was matched one repetition at a time, so a match may have been missed or a later one found instead')
+          end
         end
       end
 
@@ -6974,10 +7123,6 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! past maxFlowSteps this strategy stands aside in the same way, for the rest of that search.
       !-------------------------------------------------------------------------
       ! (an exact {n} that reached the depth limit in Strategy 3 goes straight to the iterative match)
-      if self.flowSteps > self.maxFlowSteps and ~band(flags, bor(tM_qIsAtomic, tM_isAtomicGroup)) and ~self.recursionExceeded and |
-         ~(qMin > 1 and qMax = qMin and ~band(flags, tM_atomicOrLazy))
-        self.limitFallbacks += 1                                                        ! this strategy stands aside only for the flow limit (see untrustedNo)
-      end
       if ~band(flags, bor(tM_qIsAtomic, tM_isAtomicGroup)) and ~self.recursionExceeded and self.flowSteps <= self.maxFlowSteps and |
          ~(qMin > 1 and qMax = qMin and ~band(flags, tM_atomicOrLazy))
 
@@ -7017,13 +7162,22 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           do tryNextAlt
         end
 
-        ! The depth limit was reached: forget that, and match the group iteratively instead
-        self.limitFallbacks += 1                                                        ! (a negative lookaround checks this: see untrustedNo)
+        ! The depth limit was reached: forget that, and match the group iteratively instead. When every repetition can
+        ! match in one way only that gives the same answer; otherwise a match may be missed (see untrustedNo)
         self.recursionExceeded = false
-        if self.flowStepsExceeded
-          self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
+        if self.matchSteps > self.maxMatchSteps
+          ! (maxMatchSteps was passed: the search is stopping, and lastError says so)
         else
-          self.lastError._dataEnd = 0
+          if ~self.isOneWayRepeat(patternPos, bracketPos)
+            self.limitFallbacks += 1                                                    ! (a negative lookaround checks this: see untrustedNo)
+          end
+          if self.flowStepsExceeded
+            self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
+          elsif self.isOneWayRepeat(patternPos, bracketPos)
+            self.lastError._dataEnd = 0                                                 ! the same answer: the depth message goes
+          else
+            self.lastError.setValue('[VitRegex.tryMatch] maxRecursionDepth reached in a repeated group: it was matched one repetition at a time, so a match may have been missed or a later one found instead')
+          end
         end
       end
 
@@ -7375,15 +7529,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     if refIdx <= records(self.matchGroups)
       get(self.matchGroups, refIdx)
 
-      ! Check if the referenced group actually matched.
-      ! Note: the 'endPos > len' test is purely defensive.  initialiseMatchGroups
-      ! zeroes every capture at the start of each findPos, so within a single match
-      ! attempt a participating group's endPos can never exceed len.  The guard only
-      ! matters if a compiled pattern were somehow queried with a capture left over
-      ! from a longer earlier haystack - in that case we treat it as 'did not match'
-      ! (refLen = 0 -> empty backreference) rather than reading past the buffer.
+      ! Check if the referenced group actually matched. A capture is checked against the whole text, not len:
+      ! inside a lookbehind len stops where the lookbehind stands, and a lookahead before it may have captured
+      ! text past that place, as in a(?=(b))(?<=\1)b.
       if errorcode() or self.matchGroups.startPos < 1                                   |
-                     or self.matchGroups.endPos > len                                   |
+                     or self.matchGroups.endPos > size(pText)                           |
                      or self.matchGroups.endPos < self.matchGroups.startPos
         refLen = 0                                                                      ! Group didn't match - backreference matches empty string
       else
@@ -7494,6 +7644,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     ! (also at the end of the text, where the loops below stop before they look at it)
     if b = 82
       refIdx = self.patterns.value.getValue() + 1
+      if refIdx > records(self.matchGroups) then do tryNextAlt.                         ! no such group: never matches, even with ? or *
       if refIdx <= records(self.matchGroups)
         get(self.matchGroups, refIdx)
         if errorcode() or self.matchGroups.startPos < 1 or self.matchGroups.endPos < self.matchGroups.startPos
@@ -8000,6 +8151,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     end
 
     ! Quantified match failed - try alternation
+    if matchCount < 0 then matchCount = 0.                                              ! the back-off loop above ends at qMin - 1, which is -1 for * and ?
     do tryNextAlt
   end
 
@@ -8015,10 +8167,12 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   of 78                                                                                 ! 'N' (Start of string/line ^)
     if self.patterns.tokenMultiLine
       do realTextLen                                                                    ! (inside a lookbehind len stops where the lookbehind stands)
-      ! In multiline mode, ^ matches after any newline, but not between <13> and <10>
-      if textPos = 1                                                               or   |
-         (textPos > 1 and (pText[textPos-1] = '<13>' or pText[textPos-1] = '<10>') and  |
-           (textPos > len or pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
+      ! In multiline mode, ^ matches after any line end, but not between <13> and <10>, and not after a line end
+      ! that ends the text (as in PCRE and Perl)
+      if textPos = 1                                               or                   |
+         (textPos > 1 and textPos <= len                           and                  |
+          (pText[textPos-1] = '<13>' or pText[textPos-1] = '<10>') and                  |
+           (pText[textPos-1] <> '<13>' or pText[textPos] <> '<10>'))
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 28 (^ multiline - position after newline, continue)')
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
@@ -8271,6 +8425,14 @@ greedyPhase  routine                                  ! Strategy 2, phase 1: the
       ! Store this match position
       matchCount += 1
       self.posArray.set(startMatchIdx + matchCount, nextPos)
+      ! The group's own capture is this repetition, so that a backreference to it in the next one sees it
+      ! (phase 2 and restoreCapture set it again afterwards)
+      if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
+        get(self.matchGroups, thisGroupID + 1)
+        self.matchGroups.startPos = scanPos
+        self.matchGroups.endPos   = nextPos - 1
+        put(self.matchGroups)
+      end
       do capSave                                      ! and after each
 
       ! Zero-width infinite loop guard - prevent infinite looping when a group
@@ -8710,11 +8872,18 @@ y     long,auto
     end
   end
 
-  ! some regex engines allow some leniency re syntax such that if a named group is numeric then use that as the group number
-  if numeric(clip(pName))                                                          ! a number: ${0} is the whole match, as $0 is
-    x = pName
+  ! some regex engines allow ${1} for group 1: a name of digits only is a group number, and ${0} the whole match,
+  ! as $0 is. No more than 9 digits, so that the number fits a LONG (a longer one is no group).
+  y = len(clip(pName))
+  if y <= 9
+    loop x = 1 to y
+      if val(pName[x]) < 48 or val(pName[x]) > 57 then break.                      ! not a digit (1.5, +1 and the like are no group number)
+    end
+    if x > y
+      x = pName
 ?   self.stTmp.trace('[VitRegex.getNamedGroup] No matching group found for name [' & pName & '] so trying as group number')
-    if x >= 0 then return self.getGroup(x).                                        ! treat "name" as group number
+      return self.getGroup(x)                                                      ! treat "name" as group number
+    end
   end
 ? self.stTmp.trace('[VitRegex.getNamedGroup] No matching group found for name [' & pName & ']')
   return ''
@@ -8938,18 +9107,22 @@ vitDynaLong.destruct Procedure()
 !===============================================================================
 vitDynaLong.set Procedure(long pIdx,long pValue)
 !===============================================================================
-oldLen long,auto
+oldLen   long,auto
+newLongs long,auto
   code
   if pIdx < 1 then return.
   if self.intArraySt &= null
     self.intArraySt &= new(StringTheory)                                                 ! allocate ST object first time
-    self.intArraySt.setLength(256,true)                                                  ! initially set up for 64 longs
+    self.intArraySt.setLength(choose(pIdx < 65, 256, bShift(pIdx,2)),true)               ! initially set up for minimum 64 longs
     vrMemSet(address(self.intArraySt.valueptr),0,self.intArraySt._dataEnd)               ! clear to low values
   end
   if pIdx > bShift(self.intArraySt._dataEnd,-2)                                          ! divide len by 4 to give max number of longs
-    ! expand the array in one go: room for pIdx longs, rounded up to the next 1k (256 longs)
+    ! expand the array in one go: room for pIdx longs and at least twice as many as now (so that a list filled one
+    ! place at a time is copied only a few times), rounded up to the next 1k (256 longs)
     oldLen = self.intArraySt._dataEnd
-    self.intArraySt.setLength(bshift(bshift(pIdx + 255,-8),10),true)                     ! blocks of 256 longs needed, times 1024 bytes
+    newLongs = bshift(oldLen, -1)                                                        ! twice the longs it holds now (bytes / 4 * 2)
+    if newLongs < pIdx then newLongs = pIdx.
+    self.intArraySt.setLength(bshift(bshift(newLongs + 255,-8),10),true)                 ! blocks of 256 longs needed, times 1024 bytes
     vrMemSet(address(self.intArraySt.valueptr)+oldLen,0,self.intArraySt._dataEnd-oldLen) ! clear to low values
 ?   self.intArraySt.trace('[VitDynaLong.set] expanded array from ' & oldLen &  |
 ?                                           ' to ' & self.intArraySt._dataEnd & ' bytes')
