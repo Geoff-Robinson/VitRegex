@@ -4,8 +4,8 @@
                               for Clarion Language
                                  MIT License
 
-                                Version 1.21
-                             21st December 2026
+                                Version 1.22
+                             28th December 2026
 ===============================================================================
 TABLE OF CONTENTS
 ===============================================================================
@@ -32,6 +32,9 @@ TABLE OF CONTENTS
     3.8  Assertions (Lookahead/Lookbehind)
     3.9  Inline Modifiers
     3.10 Backreferences
+    3.11 Recursion and Calling a Group
+    3.12 Conditions
+    3.13 Character Properties
 
 4.  API REFERENCE
     4.1 Class Initialization
@@ -236,8 +239,8 @@ that.. for a starter in Australian English I think it would probably be
 "battle tested"?  I think at the time it was true that I *did* have 150 or so
 tests and that has grown now to around triple that so it is certainly more tested
 now, but to me "battle tested" means more like a decade or more in production
-in numerous places. (Edit: as at Version 1.21 in December 2026 there are now 
-1761 tests so a factor of 10+ on the original 150 tests.) 
+in numerous places. (Edit: as at Version 1.22 in December 2026 there are now 
+5334 tests so a factor of 10+ on the original 150 tests.) 
 
 oh well I am probably nitpicking and you get the idea.. suffice to say it's a
 great addition to your Clarion toolkit.
@@ -372,10 +375,13 @@ REQUIREMENTS
     - Clarion 8 or later - I initially was thinking to specify C6 but realised
       StringTheory is currently supported back to C8 so decided it was probably
       best to go with that. Note that VitRegex was developed and tested with
-      Clarion 11 and no testing has been done with other versions.
+      Clarion 11 and no testing has been done with other versions. *
     - Capesoft StringTheory (any recent version - I am using version 3.82)
 
-  VitRegex is distributed as three files plus this manual/documentation.
+      * Since that was written VitRegex has also been compiled with Clarion 12.
+
+  VitRegex is distributed as three files plus this manual/documentation, and a
+  list of export lines for applications that are split into DLLs (see below).
 
    two files you will use
 
@@ -387,10 +393,22 @@ REQUIREMENTS
     - VitRegex debug version with tracing.clw
 
    note the debug version adds LOTS of tracing which you can monitor using
-   DebugView++ or similar.  Important note:  the tracing MASSIVELY slows
-   things down so only use that for short periods if/when you have a problem.
+   DebugView++ or similar.  The tracing lines start with a ? and Clarion only
+   compiles those when your project is built in Debug mode: in a Release
+   build the debug version traces nothing.  Each trace line starts with
+   [st] and the thread number.  Every compile also traces the table of
+   tokens that debugInfo shows, and every search traces the whole text, as
+   text and as hex, so try it on a short text, or set traceMaxChars to show
+   only the first characters of the text:
+
+     regex.traceMaxChars = 200
+
+   Important note:  the tracing MASSIVELY slows things down (a search can
+   take 100 times as long) so only use that for short periods if/when you
+   have a problem.
    (Simply rename VitRegex.clw as a backup to return to later and then rename
-    the debug version.  Just don't forget to restore things back later!)
+    the debug version to VitRegex.clw.  Just don't forget to restore things
+    back later!)
 
 ADDING TO YOUR PROJECT
 
@@ -415,6 +433,38 @@ ADDING TO YOUR PROJECT
   That is all.
 
   The constructor runs automatically when the variable comes into scope.
+
+IF YOUR APPLICATION IS SPLIT INTO DLLS
+
+  If your program is one EXE, you can skip this part.
+
+  In an application of several DLLs, StringTheory is normally compiled into one
+  of them only, and the other parts use it from there. VitRegex has no settings
+  of its own: it follows the two project settings of StringTheory.
+
+    Part                             StringTheoryLinkMode   StringTheoryDllMode
+    ------------------------------   --------------------   -------------------
+    The DLL that holds StringTheory           1                      0
+    The other DLLs and the EXE                0                      1
+
+  1. Put the include of VitRegex.inc in every part that uses VitRegex, and also
+     in the DLL that holds StringTheory. VitRegex.clw is compiled into that DLL
+     only.
+
+  2. That DLL must export VitRegex, so that the other parts can find it. The
+     lines to add are in the file "VitRegex exports.txt". Copy all of them into
+     the export list of that DLL: the embed "Inside the Export List", or the
+     EXPORTS part of the .exp file when you write that file yourself.
+
+  3. Compile that DLL first, and then the other parts.
+
+  If the linker reports "Unresolved External" with VITREGEX in the name, the DLL
+  that holds StringTheory does not export VitRegex yet, or it was not compiled
+  again after the lines were added. When you replace VitRegex by a later
+  version, replace the export lines too, and compile every part again.
+
+  You can pass a VitRegex object from one part to another, and an object made
+  with NEW in one part can be disposed of in another.
 
 THREAD SAFETY NOTE
 
@@ -619,15 +669,15 @@ THE DOT (.)
     Pattern   Matches
     -------   -----------------------------------------
     a.c       'abc', 'a1c', 'a c', 'a-c', etc.
-    .+        One or more of any character
+    .+        One or more of any character but a line break
 
 CONSECUTIVE LITERALS ARE MERGED
 
-  VitRegex automatically merges adjacent literal characters -- including
-  escaped metacharacters such as \. \* \( into a single token at compile
-  time. This means patterns like 'abc\.txt' are stored and matched as
-  efficiently as a single literal string, not character by character. See
-  section 6.13 for details.
+  VitRegex automatically merges adjacent literal characters into a single
+  token at compile time, so they are matched as one string, not character by
+  character. An escaped character such as \. stays a token of its own, but the
+  literal prefix that the search looks for first joins them again: for
+  'abc\.txt' it is 'abc.txt'. See section 6.13 for details.
 
 -------------------------------------------------------------------------------
 3.2 Character Classes
@@ -682,6 +732,8 @@ COMBINING RANGES AND ESCAPES INSIDE CLASSES
 
     [-abc]          Matches '-', 'a', 'b', or 'c' (hyphen at the start).
     [abc-]          Matches 'a', 'b', 'c', or '-' (hyphen at the end).
+    [\d-/]          Matches a digit, '-' or '/' (a hyphen after a set such as
+                    \d or [:alpha:] is an ordinary character).
     [][]            Matches ']' or '[' (closing bracket at the start).
     [^[]            Matches anything except '[' (inside a class '[' is an
                     ordinary character, unless it opens a POSIX name).
@@ -702,10 +754,18 @@ POSIX CHARACTER CLASSES
     [[:xdigit:]]    Matches any hexadecimal digit (equivalent to [0-9A-Fa-f])
     [[:punct:]]     Matches any punctuation character
     [[:word:]]      Matches any word character (equivalent to \w)
+    [[:cntrl:]]     Matches any control character (codes 0 to 31, and 127)
+    [[:graph:]]     Matches any visible ASCII character (codes 33 to 126)
+    [[:print:]]     Matches any visible ASCII character or a space (32 to 126)
+    [[:ascii:]]     Matches any ASCII character (codes 0 to 127)
 
   A name that is not in this list is a compile error. A ^ straight after
   the first colon negates the name: [[:^digit:]] matches any character
-  that is not a digit.
+  that is not a digit. The names may be written in capitals or small letters:
+  [[:ALPHA:]] is the same as [[:alpha:]].
+
+  The POSIX forms [.a.] and [=a=] are not supported, and are a compile error.
+  To match a [ itself in a class such as [[=>=], write it as \[ .
 
   POSIX classes can be freely mixed with other characters or ranges:
 
@@ -743,6 +803,9 @@ BASIC QUANTIFIERS
     {n}         Exactly n times
     {n,}        At least n times
     {n,m}       Between n and m times, inclusive
+    {,m}        At most m times
+
+  Blanks may stand next to a brace or the comma: {2, 4} is {2,4}.
 
   Examples:
 
@@ -753,7 +816,7 @@ BASIC QUANTIFIERS
     colou?r     Either: colour  or  color
     \d{4}       Exactly four digits: 2026
     \d{2,4}     Two, three, or four digits
-    .{1,100}    One to one hundred characters of any kind
+    .{1,100}    One to one hundred characters, but no line breaks
 
 GREEDY vs LAZY vs POSSESSIVE
 
@@ -806,7 +869,8 @@ currently at a specific position in the string.  In other words Anchors are
 (so they do *not* consume any characters).
 
   ^     Matches the start of the string (or start of a line in Multiline mode).
-  $     Matches the end of the string (or end of a line in Multiline mode).
+  $     Matches the end of the string, or just before a line end that ends the
+        string (or the end of a line in Multiline mode). See also \z.
   \A    Matches the absolute start of the string ONLY (ignores Multiline mode).
   \z    Matches the absolute end of the string ONLY (ignores Multiline mode).
   \Z    Matches the absolute end of the string, or just before a final newline.
@@ -814,10 +878,11 @@ currently at a specific position in the string.  In other words Anchors are
         position if it is the first match attempt). Enforces contiguous matching.
   \b    Word boundary: the position between a word char (\w) and non-word (\W).
   \B    Non-word boundary: a position that is NOT a word boundary.
+        (\b{wb} and the other kinds of boundary with a name are a compile error.)
 
 Examples:
   ^Hello       Matches "Hello" only if it is at the very beginning.
-  World$       Matches "World" only if it is at the very end.
+  World$       Matches "World" only if it is at the end (a last line end may follow).
   \AHello      Matches "Hello" strictly at position 1.
   foo\z        Matches "foo" only if it is the very last text in the buffer.
   foo\Z        Matches "foo" even if the file ends with a trailing CRLF/LF.
@@ -865,7 +930,9 @@ WORD BOUNDARIES
     \v       Vertical whitespace: LF (10), VT (11), FF (12), CR (13)
     \H       Any character but horizontal whitespace
     \V       Any character but vertical whitespace
-    \N       Any character but a line break (CR or LF), even in (?s) mode
+    \N       Any character but a line break (CR or LF), even in (?s) mode. A count
+             may follow it, as in \N{3}, but \N{U+41} and \N{name} are a compile
+             error: write \x41 for a character by its code
     \R       Generic line break: \r\n as a pair, or lone \r or lone \n
     \K       Reset match start -- see section 5.8
     \b       Word boundary (zero-width -- see section 3.4)
@@ -878,17 +945,37 @@ WORD BOUNDARIES
     \a       Bell / alert (ASCII 7)
     \e       Escape character (ASCII 27)
     \f       Form feed (ASCII 12)
-    \0       Null character (ASCII 0)
+    \0       Null character (ASCII 0). A digit straight after it is a compile
+             error: \012 is an octal code in some other engines. Use \x0A for
+             that character, and \x001 for a null followed by a 1.
     \xNN     Character with hex code NN (e.g. \x41 = 'A', \xFF = char 255)
-    \1-\9    Backreference to capturing group N
+    \1-\9    Backreference to capturing group N. The pattern must have that group
     \10+     Multi-digit backreferences (e.g. \12 = group 12). A second digit is
              only taken while a group of that number exists: with one group,
              (a)\10 is group 1 followed by a literal 0.
     \k<n>    Named backreference -- \k<groupname>
+    \g       Another way to write a backreference (see section 3.10) or a call
+             of a group (see section 3.11)
+    \p{..}   A character with a property, such as \p{Lu}, a capital letter.
+             \P{..} is any other character (see section 3.13)
+    \cX      A control character: \cA is character 1, \cZ is character 26
+    \Q...\E  Everything between \Q and \E is plain text (see below)
 
   Any other letter after a \ is a compile error, so that a pattern written for
-  another engine (\p{L}, \Q...\E) does not quietly mean something else. Any
+  another engine does not quietly mean something else. Any
   other character after a \ is that character: \. \- \# \\ and so on.
+
+PLAIN TEXT: \Q...\E
+
+  Between \Q and \E no character has a special meaning:
+
+    \Q(a+b)*2\E      finds the text (a+b)*2
+    \Q$1.50\E\d*     finds $1.50, with any digits that follow
+
+  A quantifier after \E belongs to the last character only: \Qab\E+ is ab+.
+  Without \E the plain text goes on to the end of the pattern. \Q...\E can be
+  used inside [...] too. When such a pattern has a mistake in it, the message in
+  lastError shows it without the \Q and \E, and after that as you wrote it.
 
 NOTE ON \R (GENERIC LINE BREAK)
 
@@ -968,6 +1055,14 @@ GROUP NESTING
     Group 2: the integer part           (first inner group)
     Group 3: the fractional part        (second inner group)
 
+OTHER WAYS TO WRITE A NAMED GROUP
+
+    (?<year>\d{4})      the usual way
+    (?P<year>\d{4})     the same, as in Python
+    (?'year'\d{4})      the same, as in .NET
+
+  All three make the same group.
+
 NOTE ON CLARION SYNTAX
 
   The < character must be doubled in Clarion string literals. Named groups
@@ -1003,6 +1098,10 @@ ALTERNATION PERFORMANCE
 
   VitRegex pre-computes jump indexes for alternation at compile time, so
   failed branches skip directly to the next alternative without scanning.
+  When a list has three or more alternatives and each begins with a plain
+  character, as in 'error|warning|fatal|info', only the alternatives that
+  begin with the character found in the text are tried, so a long list of
+  words costs little more than a short one. This holds under (?i) as well.
   The first-character-set optimisation merges the valid starting characters
   from all branches, so positions that cannot start any branch are skipped
   without even attempting a match.
@@ -1060,7 +1159,7 @@ affect all tokens that follow them in the same group scope.
     (?i)       Case-insensitive matching
     (?m)       Multiline -- ^ and $ match at line boundaries
     (?s)       Dot-all -- . matches newlines
-    (?x)       Extended -- whitespace ignored, # comments
+    (?x)       Extended -- whitespace ignored, # comments. (?xx) is an error
     (?-i)      Disable case-insensitive mode
     (?-m)      Disable multiline mode
     (?-s)      Disable dot-all mode
@@ -1072,7 +1171,18 @@ affect all tokens that follow them in the same group scope.
   dot-all mode off. Only one - is allowed in a group.
 
   A mode change matches no characters, so a quantifier straight after it, as in
-  a(?i)+, is a compile error.
+  a(?i)+, is a compile error. (Braces there, as in a(?i){2}, are plain text.)
+
+  To set a mode for a part of a pattern only, put a : after the letters and the
+  part before the closing bracket:
+
+    (?i:abc)      abc in capitals or small letters
+    (?i:abc)DEF   the same, and then DEF in capitals only
+    (?-i:abc)     abc in small letters only, also after (?i)
+    (?i-s:a.c)    case-insensitive mode on and dot-all mode off, inside only
+
+  Such a group captures nothing, and it may have a quantifier: (?i:ab)+. It is a
+  short form of (?:(?i)abc): a mode that is set inside a group ends with it.
 
   See section 5.5, 5.6, and 5.7 for detailed explanations with examples.
 
@@ -1088,6 +1198,14 @@ capturing group in the same match attempt.
     \1 .. \9      Capturing group N by number (multi-digit also supported)
     \10, \12...   Groups 10 and above
     \k<name>      Named capturing group
+    \k{name}  \k'name'  \g{name}  (?P=name)
+                  The same, written in other ways
+    \g1  \g{1}    Capturing group 1. \g{1}0 is group 1 and then the digit 0
+    \g{-1}        The last group that was opened before this place, \g{-2} the
+                  one before that. It stays right when groups are added in front
+
+  The number of a group that the pattern does not have is a compile error, as in
+  (a)\2. The group may open later in the pattern.
 
 EXAMPLES
 
@@ -1110,7 +1228,171 @@ NUMBERED vs NAMED
 
 IMPORTANT: Backreferences match the actual captured text at that point in the
 match, not a re-evaluation of the group pattern. If the group captured 'hello',
-the backreference matches the literal text 'hello'.
+the backreference matches the literal text 'hello'. To use the PATTERN of a
+group again, call the group (section 3.11).
+
+-------------------------------------------------------------------------------
+3.11 Recursion and Calling a Group
+-------------------------------------------------------------------------------
+
+A pattern can use one of its groups again without writing it twice. This is a
+CALL of the group. \1 matches the same TEXT again; (?1) uses the same PATTERN
+again, and the text may differ:
+
+    Pattern           Text       Matches
+    -------           ----       -------
+    (\d\d):\1         '10:45'    no match -- \1 wants 10 again
+    (\d\d):(?1)       '10:45'    '10:45'  -- (?1) wants any two digits
+
+    Syntax                          Calls
+    ------                          -----
+    (?1)  (?2) ...                  Group 1, group 2 ...
+    (?-1)                           The last group opened before this place
+    (?+1)                           The next group opened after this place
+    (?&name)  (?P>name)  \g<name>  \g'name'
+                                    The group with that name
+    \g<1>  \g'1'                    Group 1
+    (?R)  (?0)                      The whole pattern
+
+NESTED BRACKETS
+
+  When a group calls itself, or the pattern calls itself with (?R), it can match
+  things that are nested to any depth. This finds a pair of brackets with all
+  that is between them:
+
+    \((?:[^()]++|(?R))*+\)
+
+    \(          an opening bracket
+    [^()]++     text without brackets, or
+    (?R)        another pair of brackets, found by the same pattern
+    \)          the closing bracket
+
+    count = regex.matchAllRegex(st, '\((?:[^()]++|(?R))*+\)')
+    ! 'f(a,(b)) + g(c)' gives '(a,(b))' and '(c)'
+
+  Note the ++ and *+ in it. They keep the search quick, and they let it work on
+  a long text. Without them a very long text can reach maxRecursionDepth.
+  Many web pages give the form without the second +, \((?:[^()]+|(?R))*\). It is
+  very slow where a bracket is not closed, even in a short text, and can reach
+  maxFlowSteps. Write \((?:[^()]++|(?R))*+\) instead.
+
+  To match a whole text this way, call a group and not the whole pattern,
+  because (?R) would repeat the ^ and $ as well:
+
+    ^(\((?:[^()]++|(?1))*+\))$
+
+BUILDING A PATTERN FROM PARTS
+
+  (?(DEFINE)...) holds groups that match nothing where they stand. They are only
+  there to be called. This finds an IP address:
+
+    (?(DEFINE)(?<byte>25[0-5]|2[0-4]\d|1?\d?\d))\b(?&byte)(?:\.(?&byte)){3}\b
+
+    regex.findPos(st, '(?(DEFINE)(?<<byte>25[0-5]|2[0-4]\d|1?\d?\d))' & |
+                      '\b(?&byte)(?:\.(?&byte)){{3}\b', 1)
+
+  A group with {0} after it can be called in the same way.
+
+GOOD TO KNOW
+
+  - What a group captures during a call is forgotten when the call ends. After
+    (\d\d):(?1) on '10:45', group 1 is still '10'.
+  - A call uses the modes, such as (?i), of the place where the group stands,
+    not those of the place that calls it.
+  - The quick ways to skip through a text (section 6) are not used for a
+    pattern with a call or with a condition. On a long text such a
+    pattern is slower than an ordinary one.
+  - Nesting uses maxRecursionDepth. With the default, several hundred brackets
+    inside each other are no problem. When there are too many the search stops
+    with no match, recursionExceeded is set and lastError says why.
+  - A group may call itself before it has matched anything, as in
+    (?<sum>(?&sum)\+\d|\d), but only on a short text: when more than about
+    700 characters follow, the search can stop with a message. \d(?:\+\d)*
+    finds the same and has no such limit.
+    In a lookaround, or in an atomic or possessive part, such a call has no end:
+    ((?!(?1))|x) stops with a message as well.
+  - A pattern that calls itself in many ways can take very long on a text that
+    does not match. Set maxSearchTime when patterns or texts come from others.
+
+-------------------------------------------------------------------------------
+3.12 Conditions
+-------------------------------------------------------------------------------
+
+A condition chooses between two ways to go on:
+
+    (?(condition)yes|no)    'yes' when the condition holds, or else 'no'
+    (?(condition)yes)       'yes' when the condition holds, or else nothing
+
+    Condition                       Holds when
+    ---------                       ----------
+    (?(1)...)                       Group 1 took part in the match
+    (?(-1)...)                      The last group opened before this place did
+    (?(<name>)...)  (?('name')...)  The group with that name did
+    (?(?=...)...)   (?(?!...)...)   The lookahead matches here
+    (?(?<=...)...)  (?(?<!...)...)  The lookbehind matches here
+    (?(R)...)                       The pattern is inside a call
+    (?(R1)...)  (?(R&name)...)      It is inside a call of that group
+    (?(DEFINE)...)                  Never (see section 3.11)
+
+EXAMPLES
+
+    Pattern                     Text         Matches
+    -------                     ----         -------
+    ^(\()?\d+(?(1)\))$          '(123)'      yes
+                                '123'        yes
+                                '(123'       no  -- the ) is missing
+    ^(?(?=\d)\d{3}|[a-z]+)$     '123'        yes -- starts with a digit
+                                'abcde'      yes
+                                '12'         no  -- three digits are needed
+
+  In the first one, (\()? is an opening bracket that may be there, and (?(1)\))
+  asks for the closing bracket only when it was.
+
+  When one of the two ways has a | of its own, put it in a group:
+  (?(1)(?:a|b)|c).
+
+-------------------------------------------------------------------------------
+3.13 Character Properties
+-------------------------------------------------------------------------------
+
+\d, \w and [a-z] know only the plain letters and digits. \p{...} also knows the
+letters above character 127, such as an e with an accent.
+
+    Syntax         Matches one character that
+    ------         --------------------------
+    \p{L}          is a letter of any kind
+    \p{Lu}         is a capital letter
+    \p{Ll}         is a small letter
+    \p{N}  \p{Nd}  is a number / is a digit
+    \p{P}          is punctuation
+    \p{S}  \p{Sc}  is a symbol / is a currency sign
+    \p{Z}  \p{Zs}  is a separator / is a space
+    \p{C}  \p{Cc}  is a control or other special character / is a control one
+    \p{Greek}      belongs to the Greek script. Others: Latin, Cyrillic, Hebrew,
+                   Arabic, Thai, Common
+    \p{Any}        is any character at all
+    \P{L}          is NOT a letter. \p{^L} is the same
+    \pL            is a letter: one letter needs no { }
+
+  Long names work as well: \p{Letter}, \p{Uppercase_Letter}, \p{Punctuation}.
+  Capitals, spaces, _ and - in a name make no difference. All of this can stand
+  inside [...]: [\p{L}\d_] is a letter, a digit or an underscore.
+
+  In a Clarion string literal the { is doubled:
+
+    regex.findPos(st, '\p{{Lu}\p{{Ll}+', 1)      ! a word with a capital
+
+  THE CODE PAGE
+
+  Which letter a character above 127 is depends on the code page. VitRegex uses
+  the one of Windows. For a text in another code page, set codePage first:
+
+    regex.codePage = 1253                       ! Greek
+    regex.codePage = 0                          ! that of Windows (the default)
+
+  VitRegex knows the code pages 874 and 1250 to 1258. In any other one, \p{...}
+  finds only characters below 128. This includes UTF-8 (65001), where a letter
+  such as an accented e is two characters.
 
 ===============================================================================
 4. API REFERENCE
@@ -1148,24 +1430,37 @@ start()
 PUBLIC PROPERTIES
 
     compiledPattern   StringTheory  The most recently compiled pattern string
-    lastError         StringTheory  Error message from last failed operation
+    lastError         StringTheory  Error message from last failed operation. To see
+                                    whether a search found something, test what it
+                                    returned, not lastError.
     maxRecursionDepth long          Maximum recursion depth in TryMatch (default 3500)
     maxFlowSteps      long          How many times at one place of the text a repeated
                                     group may be matched again in another way (default
                                     100000). Past it, for the rest of that search,
                                     repeated groups are matched one repetition after
                                     another without looking back into a repetition.
-                                    It keeps patterns such as (a+)+$ from taking for ever.
+                                    It keeps patterns such as (a+)+\1[bc] from taking for ever.
     maxMatchSteps     long          How many steps a search may take at one place of
                                     the text (default 10,000,000, as PCRE's match_limit).
                                     Past it the search stops with no match,
                                     recursionExceeded is set and lastError says why.
-                                    It keeps patterns such as (?:a|a){30}b, which
+                                    It keeps patterns such as (?:a|ab?){30}c, which
                                     backtrack outside any repeated group, from taking
                                     for ever.
+    maxSearchTime     long          The longest time one call may take, in hundredths of a
+                                    second (default 0 = no limit). Past it the search stops
+                                    with no match, searchTimedOut and recursionExceeded are
+                                    set and lastError says why. The searches of one
+                                    matchAll, split or replace count together.
+    searchTimedOut    bool          TRUE after a search that was stopped by maxSearchTime
+    codePage          long          The Windows code page that \p{...} uses for the characters
+                                    above 127 (default 0 = the one of Windows). It takes
+                                    effect at the next compile or search with a pattern.
+    traceMaxChars     long          Debug version only: how many characters of the text the
+                                    trace lines show (default 0 = all of them)
     recursionExceeded bool          TRUE after a search that reached maxRecursionDepth where
-                                    it could not go round, or passed maxMatchSteps: that
-                                    search gave no match.
+                                    it could not go round, or passed maxMatchSteps or
+                                    maxSearchTime: that search gave no match.
     flowStepsExceeded bool          TRUE after a search that passed maxFlowSteps at one
                                     place: from there repeated groups were matched the
                                     simpler way, so a match may have been missed
@@ -1182,13 +1477,40 @@ PUBLIC PROPERTIES
 
 CONFIGURING maxRecursionDepth
 
-  The default depth of 3500 handles virtually all real-world patterns. You
-  may wish to lower it when processing patterns from untrusted sources (to
-  limit CPU exposure to pathological inputs), or raise it for known-safe
-  patterns that match very deeply nested structures:
+  The default depth of 3500 handles virtually all real-world patterns, and it
+  uses most of the stack that a Clarion program normally has. You may lower it
+  when your program has little stack left:
 
     regex.maxRecursionDepth = 2048    ! more conservative limit
-    regex.maxRecursionDepth = 4096    ! higher limit for complex patterns
+
+  A higher value needs a larger stack: set one in your project first. With the
+  normal stack a program compiled in debug mode can crash at about 4000.
+
+  A repeated group that reaches the limit is matched one repetition at a time.
+  The match found then is a real one, but it may start later than the first one,
+  or a match may be missed. No flag is set for this, but lastError says so.
+
+  To limit the time a search may take, for patterns or texts that come from
+  outside, set maxSearchTime, in hundredths of a second:
+
+    regex.maxSearchTime = 200         ! stop after 2 seconds
+
+  There is no such limit unless you set one. On a very long text the stop can
+  come a little later than the time you set. After matchAll, split or replace
+  was stopped in this way, what was found or replaced up to then is there, but
+  the rest of the text was not searched: check searchTimedOut.
+
+  maxMatchSteps and maxFlowSteps limit the work at ONE place of the text. You
+  can lower them as well (but do not lower maxRecursionDepth for this):
+
+    regex.maxMatchSteps = 100000      ! give up much sooner
+
+  0 or a negative number does not mean "no limit" for maxRecursionDepth,
+  maxMatchSteps and maxFlowSteps. With
+  maxRecursionDepth or maxMatchSteps at 0 almost every search stops at once and
+  finds nothing, with recursionExceeded set. With maxFlowSteps at 0 a repeated
+  group that can match in more than one way, as in (a|ab)+c, can miss its match,
+  with flowStepsExceeded set. lastError says which limit was reached.
 
   ** warning : if you set the depth too high your program may exhaust the
                stack and either freeze or crash or "do something else bad"!
@@ -1205,6 +1527,9 @@ compileRegex(pattern) -> bool
 
   Compiles a regex pattern into internal token format. Returns TRUE on success,
   FALSE on failure. On failure, check lastError.getValue() for the reason.
+  After a failed compile no pattern is compiled: every search gives nothing
+  until a pattern compiles, and getGroupIndex() may still answer for a name
+  that the failed pattern held.
 
   OVERLOADS
 
@@ -1219,6 +1544,10 @@ compileRegex(pattern) -> bool
       literal prefix/suffix extraction, first character bitmap, minimum length
       calculation, and required token identification etc.
     - Stores the pattern string in compiledPattern for reference.
+    - A pattern in a fixed STRING is compiled with the spaces that fill it:
+      with pat STRING(20) and pat = 'abc', compileRegex(pat) looks for abc
+      followed by 17 spaces. Use clip(): regex.compileRegex(clip(pat)). The
+      same holds for every method that takes a pattern.
 
   EXAMPLE
 
@@ -1264,6 +1593,18 @@ findPos() -> long
     pStart        1-based position to begin searching from. Must be >= 1.
                   Passing 0 is treated as an error and logged.
 
+  ALWAYS GIVE pStart WITH A PATTERN IN A STRING
+
+    regex.findPos(st, '34') does not look for 34. Clarion takes the second value
+    as the start position, so this looks for the pattern compiled last, from
+    position 34 on, and gives no message. Write regex.findPos(st, '34', 1).
+    The same holds for match() and split(). With a pattern that is not a number
+    the start becomes 0, and lastError says so.
+
+  READ THE GROUPS BEFORE YOU CHANGE THE TEXT
+
+    The groups are places in your text, not copies of it. See getGroup() in 4.6.
+
   AFTER A SUCCESSFUL MATCH
 
     matchGroups[1].startPos  -- 1-based start of the reported match
@@ -1291,13 +1632,20 @@ match() -> string
     regex.match(StringTheory pSt,   string       pRegex, long pStart), string
     regex.match(StringTheory pSt,   *string      pRegex, long pStart), string
     regex.match(StringTheory pSt,   StringTheory pRegex, long pStart), string
-    regex.match(string       pText, string       pRegex, long pStart=1), string
+    regex.match(string       pText, string       pRegex, long pStart), string
 
   OVERLOADS (using pre-compiled pattern)
 
     regex.match(StringTheory pSt,  long pStart=1), string
     regex.match(string       pText, long pStart=1), string
     regex.match(*string      pText, long pStart=1), string    ! core implementation
+
+  ALWAYS GIVE pStart WITH A PATTERN IN A STRING
+
+    regex.match('Version: 3.14', '\d+') does not look for \d+. Clarion takes
+    the second value as the start position of regex.match(pText, pStart): the start becomes
+    0, nothing is searched and lastError says so. Write
+    regex.match('Version: 3.14', '\d+', 1).
 
   EXAMPLE
 
@@ -1425,6 +1773,8 @@ matchAllRegex() -> long
                    '1' to 'N'  = that capturing group number
                    name string = named group. When several groups share the
                                  name, each match gives the one that took part
+                 If the pattern has no such group, the result is 0 and lastError
+                 says so.
 
   POSITIONS MODE
 
@@ -1443,13 +1793,17 @@ matchAllRegex() -> long
   ZERO-WIDTH MATCHES
 
     Zero-width assertions (e.g. \b, ^) produce an empty string entry and the
-    engine advances one character to prevent an infinite loop.
+    engine advances one character to prevent an infinite loop (over a CR LF as
+    one: there is no other empty match between the CR and the LF).
     An empty match is taken only once at any one place, also after a \K:
     o?\K on 'xo' gives two matches, at 1 and at 3.
 
     Important note: in "Positions Mode" a zero width match is indicated by having
                     the end position one LESS than the start position.  So
                     be careful if slicing the positions!
+
+    When you ask for the positions of a group and that group took no part in a
+    match, both numbers are 0.
 
   EXAMPLE -- extract all quoted strings
 
@@ -1477,6 +1831,9 @@ split() -> long
 
   BEHAVIOUR DETAILS
 
+    - pStart is where splitting begins (you usually set it to 1). With a higher
+      number the text before it is left out of the result: 'a,b,c' split at a
+      comma from position 3 gives 'b' and 'c'.
     - pText's existing lines are cleared before results are stored.
     - If the pattern has no matches, the original text is returned as a single
       entry (split count = 1).
@@ -1518,6 +1875,12 @@ replace() -> long
                    The text before pStart is kept as it is.
 
   NOTES
+    - Always give pStart when the pattern is in a string. With only three values,
+      as in regex.replace(st, '\d+', '1'), Clarion takes '\d+' for the replacement
+      and '1' for the start position, and uses the pattern compiled last.
+    - A STRING variable is filled with spaces up to its full length, and they are
+      put into the text too. Use clip() when the replacement is in a STRING:
+      regex.replace(st, '\d+', clip(newText), 1)
     - The replacement template is pre-compiled into a binary token list before
       the search loop begins, so substitution tokens ($1, ${name}, etc.) are
       parsed only once, not once per match.
@@ -1526,6 +1889,7 @@ replace() -> long
       is replaced more than once.
     - After a match of no length the search goes on one character further (the
       same in matchAll and split): a* replaced by - in 'baaac' gives '-b--c-'.
+      A CR LF counts as one character here.
     - The pattern is compiled on the first call; subsequent calls with the same
       pattern string reuse the cached compilation.
     - If the pattern does not match anywhere in the text, replace() returns 0
@@ -1564,6 +1928,12 @@ getGroup(pIndex) -> string
   - pIndex is 0-based: getGroup(0) = full match, getGroup(1) = first group.
   - Returns '' if the group did not participate in the match.
   - Returns '' if pIndex is out of range.
+  - Read the groups before you change the text. VitRegex keeps only the places
+    where the groups were found, not a copy of them. If you change the
+    StringTheory you searched in and then call getGroup(), getNamedGroup() or
+    debugInfo(), you get whatever stands at those places now - or
+    nothing, when the memory of a long text has gone back to Windows. lastError
+    then says so.
 
   EXAMPLE
 
@@ -1598,7 +1968,8 @@ getNamedGroup(pName) -> string
     regex.getNamedGroup(StringTheory pName), string
 
   Where multiple groups share the same name (e.g. across alternation branches),
-  the first non-empty captured value is returned.
+  the first of them that took part in the match is returned (its text may be
+  empty). \k<name> in the pattern means the same group.
 
   EXAMPLE
 
@@ -1627,11 +1998,18 @@ debugInfo(pSt, pTrace, pLog, pFileName)
     pLog        TRUE: save to a text file (default TRUE)
     pFileName   Optional prefix for the output filename.
                 Default: 'RegexDebug <timestamp>.txt'
+                The date, the time and .txt are added to it. The file is made in
+                the current folder. For another folder give the whole path, as
+                in 'C:\logs\myregex'. The folder must exist.
 
   OUTPUT INCLUDES
-    - The compiled pattern string
+    - The compiled pattern string, or a line that says no pattern is compiled
+    - The message in lastError, and whether the last search reached a limit
     - A table of all tokens: index, type code, group ID, value, group name,
-      quantMin/Max, isLazy, isAtomic
+      quantMin/Max, isLazy, isAtomic, and the modes in force for the token
+      (i, s and m, as in (?i), (?s) and (?m)). Brackets that only group are not
+      in the table: (?:abc) is shown as the literal abc, and (?:\w)+ as \w with
+      the quantifier 1,inf.
     - All match group queue entries with startPos, endPos, and captured text
     - Named group assignments
 
@@ -1639,6 +2017,16 @@ debugInfo(pSt, pTrace, pLog, pFileName)
     - When a pattern produces unexpected matches or non-matches
     - When investigating performance on a specific input
     - When sharing a bug report -- include the debugInfo output
+
+THE OTHER METHODS IN VitRegex.inc
+
+  VitRegex.inc declares many more methods than this section describes, among
+  them tryMatch(), freePatterns(), simplifyGroups(), linkPatterns(), the
+  analyse...() and lookbehind...() methods, checkChar(), isWordChar(), pad(),
+  timeStamp(), getStFromPool() and returnStToPool(), and the class VitDynaLong.
+  They are the engine's own. Do not call them from your program: they rely on
+  what compileRegex() and findPos() have set up, and they can change in any
+  version.
 
 ===============================================================================
 5. ADVANCED FEATURES
@@ -1684,12 +2072,16 @@ USING NAMED GROUPS IN REPLACEMENTS
   string literals, { must be doubled:
 
     regex.replace(st, '(?<<y>\d{{4})-(?<<m>\d{{2})-(?<<d>\d{{2})',
-                  '${{d}/${{m}/${{y}')
+                  '${{d}/${{m}/${{y}', 1)
+
+  Do not leave out the 1 at the end, the start position. Without it Clarion takes
+  the pattern for the replacement text, and nothing is replaced.
 
 NAMED GROUPS IN ALTERNATION
 
   When the same name is used in multiple branches of an alternation, only one
-  branch will match. getNamedGroup() returns the first non-empty capture:
+  branch will match. getNamedGroup() returns the group that took part, and
+  \k<name> later in the pattern means that same group:
 
     regex.compileRegex('(?<<val>\d+)|(?<<val>[A-Z]+)')
     ! After matching, getNamedGroup('val') returns whichever branch matched
@@ -1799,7 +2191,8 @@ NEGATIVE LOOKAHEAD (?!...)
   Use when you want to match text that is NOT followed by something:
 
     '\bcat(?!fish)'     match 'cat' but not when followed by 'fish'
-    '\d+(?!\.\d)'       match an integer not followed by a decimal point
+    '(?<<![\d.])\d+\b(?!\.\d)'
+                        match a whole number that is not a part of a decimal
 
 POSITIVE LOOKBEHIND (?<=...)
 
@@ -1821,7 +2214,7 @@ COMBINING ASSERTIONS
   Assertions can be combined -- a position can be tested from multiple
   directions simultaneously:
 
-    '(?<<=USD)(?<<!\$)\d+'   digits preceded by 'USD' but not by '$'
+    '(?<<=USD)(?<<!\$USD)\d+'   digits preceded by 'USD' but not by '$USD'
 
   Each assertion is tested independently at the current position, and all must
   pass for the engine to proceed.
@@ -1833,14 +2226,26 @@ VARIABLE-LENGTH LOOKBEHIND
     '(?<<=\d+\.)\d+'     digits preceded by any number of digits and a dot
 
   The engine computes minimum and maximum lengths of the lookbehind at compile
-  time and tests each possible length at match time.
+  time and tests each possible length at match time, the shortest first.
+
+  A lookbehind without an upper limit, such as (?<=name:\s*), is quick on most
+  texts: VitRegex looks back only when the character before the current place can
+  end the lookbehind, only as far as the characters can belong to it, and it tries
+  only the places where the lookbehind can start. When it begins with something
+  that repeats, as in (?<=\w+=) or (?<=.*=), only the least number of repetitions
+  is looked for. One that begins with ^ or \A is tried only from the start of the
+  text, and with a multi-line ^ only from the start of a line. It still reads
+  everything from there to the current place each time, so one that can hold
+  every character of a very long line, such as (?<=^[^=]*), can be slow when the
+  pattern is tried at many places of that line. There, give the repeat an upper
+  limit, as in (?<=^[^=]{0,100}), or use \K.
 
 COMPARISON WITH \K
 
   For the common case of "match something preceded by a fixed prefix, and
   exclude the prefix from the result", \K is often simpler than a lookbehind:
 
-    Lookbehind: '(?<<=Price:\s)\d+'     -- variable-length, more complex
+    Lookbehind: '(?<<=Price:\s*)\d+'    -- variable-length, more complex
     \K form:    'Price:\s*\K\d+'        -- often easier to read
 
   The practical difference: lookbehind asserts a condition without consuming,
@@ -1857,7 +2262,8 @@ to improve readability.
 HOW IT WORKS
 
   - Whitespace characters (space, tab, CR, LF, VT, FF) are ignored everywhere in the
-    pattern except inside character classes or when escaped.
+    pattern except inside character classes or when escaped. They may also stand
+    between a quantifier and its + or ? : \d + + is \d++ .
   - A # character starts a comment that continues to the end of the line.
   - Literal spaces or hashes must be escaped: '\ ' or '\#', or put inside [ ].
 
@@ -1892,12 +2298,12 @@ equivalent during matching.
 HOW IT WORKS
 
   When (?i) is active at compile time, VitRegex lowercases the text of literal
-  tokens before storing them. At match time, the text being searched is also
-  lowercased before comparison. Character class bitmaps incorporate both cases
-  at compile time.
+  tokens before storing them, and character class bitmaps hold both cases. At
+  match time the text is compared through a table that gives the lower case of
+  each character.
 
-  This design means there is no per-character case conversion during matching --
-  the normalisation is done once per match attempt, not once per character.
+  matchAll, split and replace make one lowered copy of the text for the search
+  of literal prefixes and required text, so that is done once for a call.
 
 EXAMPLE
 
@@ -2025,7 +2431,7 @@ MULTIPLE \K IN A PATTERN
     Syntax               inline in pattern   separate assertion group
     Variable length      yes                 yes (VitRegex supports this)
     Prefix in output     excluded            excluded
-    Groups before it     captured normally   assertion is non-capturing
+    Groups before it     captured normally   groups inside it are captured
     Use in replace()     prefix preserved    prefix preserved
     Readability          often simpler       more explicit about intent
 
@@ -2087,20 +2493,23 @@ IMPACT
   iteration:
 
     ! This is efficient -- pattern compiles once, matches N times
-    loop x = 1 to filesQ.records()
+    loop x = 1 to records(filesQ)
       get(filesQ, x)
-      if regex.findPos(filesQ.name, '\.log$', 1)
+      if regex.findPos(clip(filesQ.name), '\.log$', 1)
         ! process log file
       end
     end
+
+  (clip: a fixed STRING is searched with the spaces that fill it, and with them
+  '.log' is not at the end.)
 
   of course it is even more efficient to do the compile outside the loop as
   it then does not need to check if it is the same pattern:
 
     regex.compileRegex('\.log$')
-    loop x = 1 to filesQ.records()
+    loop x = 1 to records(filesQ)
       get(filesQ, x)
-      if regex.findPos(filesQ.name)
+      if regex.findPos(clip(filesQ.name))
         ! process log file
       end
     end
@@ -2125,10 +2534,9 @@ engine entirely and delegates to StringTheory's findChars() for the search.
   Pattern 'hello world'     -- pure literal, uses fast path
   Pattern 'hello\s+world'   -- not pure literal, uses regex engine
 
-Importantly, escaped metacharacters within a sequence of literal characters
-do not prevent pure literal detection. A pattern like 'abc\.txt' is recognised
-as a pure literal ('abc.txt' with a literal dot) and uses the fast path. See
-section 6.13 for details of how this coalescing works.
+A pattern with an escaped character in it, such as 'abc\.txt', is not a pure
+literal, but the search still jumps with findChars() to each place where its
+literal prefix 'abc.txt' stands. See section 6.13 for details.
 
 The fast path is the most efficient possible path for fixed-string searching.
 
@@ -2145,6 +2553,10 @@ attempting a full regex match.
   Pattern 'ERROR:\s*\d+'         -- prefix is 'ERROR:'  -- skips to those positions
   Pattern 'http://[^\s]+'        -- prefix is 'http://' -- jumps to those positions
   Pattern 'abc\.txt\s'           -- prefix is 'abc.txt' (escaped dot coalesced)
+  Pattern '\bERROR\b'            -- prefix is 'ERROR'   (\b, \B, \K, a lookaround
+                                    and ^ in multiline mode take no character)
+  Pattern '(?<=user=)\w+'        -- the text 'user=' is searched for, and only the
+                                    place after it is tried
 
 For a 1 MB log file containing 'ERROR:' only 50 times but tested against
 10,000 line starts, this optimisation can reduce work by a factor of 200.
@@ -2192,6 +2604,12 @@ merged, so only positions that could start any branch are tested.
 
   Pattern '[0-9][A-F]+'     -- only positions starting with a digit are tested
   Pattern 'cat|dog|bird'    -- only positions with c, d, or b are tested
+  Pattern '\b[0-9]+'        -- \b takes no character: only positions with a
+                               digit are tested
+  Pattern '(?<=\$)[0-9]+'   -- the same for a lookbehind or a lookahead at the
+                               start
+  Pattern '((cat|dog)s)'    -- groups inside groups are followed: only positions
+                               with c or d are tested
 
 -------------------------------------------------------------------------------
 6.7 Minimum Match Length
@@ -2228,6 +2646,11 @@ inputs:
 
   - A repeated group (* + {n} {n,} {n,m}) that reaches the limit is matched one
     repetition at a time instead, so a long run of repetitions still matches.
+    The match may then start later than the first one, or one may be missed;
+    lastError says so. A group of which each repetition can match in one way
+    only, as in (?:[a-z]|\d)* or (?:\w+,)+, is matched one repetition at a time
+    from the start: the answer is the same, its repetitions use no depth, and
+    there is no message.
   - Anywhere else the search stops and gives no match, also when another way
     through the pattern could have matched: a match found while the limit
     stood is not reported, because the part that reached it was not finished.
@@ -2242,7 +2665,8 @@ You can adjust this limit (see section 4.1).
 Each compiled token includes a StringTheory object to hold its value (e.g. the
 literal text, the assertion type string). Rather than allocating and freeing
 these objects on every compilation, VitRegex maintains a pool of pre-allocated
-objects that are reused across compileRegex() calls.
+objects that are reused across compileRegex() calls. An object that held a large
+text (more than 64 KB) gives that memory back first.
 
 This reduces heap activity and is particularly beneficial when the same object
 is used to compile many different patterns over its lifetime.
@@ -2274,8 +2698,9 @@ prefix optimisation.
 -------------------------------------------------------------------------------
 
 During pattern compilation, VitRegex merges consecutive literal characters
-into a single token. This coalescing correctly handles all escape sequences
-that resolve to a single literal character, including:
+into a single token. An escape sequence that means a single literal character
+makes a token of its own, but it is joined with its neighbours in the literal
+prefix that the search looks for first. These escapes are:
 
   Escaped metacharacters:   \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$ \\
   Single-char escapes:      \n \r \t \a \e \f \0
@@ -2283,16 +2708,13 @@ that resolve to a single literal character, including:
 
 WHAT THIS MEANS IN PRACTICE
 
-  A pattern like 'report\.csv' is compiled as a single literal token
-  ('report.csv') rather than a literal 'report' followed by a separate
-  escaped-dot token. This enables:
+  A pattern like 'report\.csv' is compiled as three literal tokens: 'report',
+  '.' and 'csv'. The joined prefix gives:
 
-    - isPureLiteral detection: 'report\.csv' triggers the fast-path
-      StringTheory findChars() search.
     - Prefix extraction: 'report\.csv\s+\d+' yields prefix 'report.csv'
       for fast-forward optimisation.
-    - Memory comparison: the entire merged literal is compared in one
-      operation rather than character by character.
+    - Memory comparison: each merged literal is compared in one operation
+      rather than character by character.
 
   Escape sequences that are NOT single characters (\d \w \s \b \K \R etc.)
   correctly terminate the coalescing sequence and are compiled as their own
@@ -2354,7 +2776,10 @@ Complex Version:
   Gemini tells me that this pattern is the official W3C recommendation for
   validating email addresses (based on the RFC 5322 specification). It is
   highly robust and correctly handles edge cases like special characters in
-  the local part and complex domain structures.
+  the local part and complex domain structures. *
+
+  * It is a common practical form of RFC 5322, not the W3C's own pattern. It
+    knows lower case only: put (?i) in front to accept capitals.
 
   See "8.1 Email Address Validation" in Section 8 PRACTICAL USAGE EXAMPLES for
   implementation discussion on this.
@@ -2388,7 +2813,7 @@ With Capture Groups:
     line   = regex.getNamedGroup('line')
 
 International Format:
-  pattern = '\+\d{{1,3}\s?\(?\d{{1,4}\)?[\s.-]?\d{{1,4}[\s.-]?\d{{1,9}'
+  pattern = '\+\d{{1,3}(?:[\s.-]?\(?\d{{1,4}\)?){{2,6}'
 
   Handles various international formats
 
@@ -2398,9 +2823,10 @@ International Phone - Rough:
   Matches most international phone numbers loosely
 
 NZ/AU Format:
-  pattern = '0800[\s\-]?\d{{3}[\s\-]?\d{{3,4}|0\d{{1,2}[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}'
+  pattern = '0800[\s\-]?\d{{3}[\s\-]?\d{{3,4}|04\d{{2}[\s\-]?\d{{3}[\s\-]?\d{{3}|' & |
+            '0\d{{1,2}[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}'
 
-  Matches: '09 123 4567', '021-555-1234', '0800 123 456'
+  Matches: '09 123 4567', '021-555-1234', '0412 345 678', '0800 123 456'
   (the 0800 alternative comes first: the general one alone would match only
   '00 123 456' of an 0800 number)
 
@@ -2497,7 +2923,7 @@ Date with Named Groups:
     year  = regex.getNamedGroup('year')
 
 Time - 24 Hour:
-  pattern = '[0-2]\d:[0-5]\d'
+  pattern = '(?:[01]\d|2[0-3]):[0-5]\d'
   Matches: '14:30', '09:15'
 
 Time - 24 Hour (optional seconds):
@@ -2508,7 +2934,7 @@ Time - 24 Hour with Named Groups:
   pattern = '(?<<hour>\d{{2}):(?<<minute>\d{{2})(?::(?<<second>\d{{2}))?'
 
 Time - 12 Hour with AM/PM:
-  pattern = '(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)'
+  pattern = '\b(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)'
   Matches: '2:30 PM', '11:45 AM'
 
 DateTime - ISO 8601:
@@ -2583,7 +3009,7 @@ American Express:
   pattern = '3[47]\d{{13}'
   or:      '3[47]\d{{2}-?\d{{6}-?\d{{5}'
 
-Any Card with Luhn Check:
+Any 16-digit Card (format only):
   pattern = '\d{{4}[\s-]?\d{{4}[\s-]?\d{{4}[\s-]?\d{{4}'
 
   Matches format, but doesn't validate Luhn algorithm
@@ -2622,9 +3048,14 @@ IPv4 - With Validation:
   pattern = '(25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)(\.' & |
             '(25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)){{3}'
 
-  Validates: Each octet 0-255
+  Checks that each octet is 0-255. In a longer text it can still match a part
+  of a wrong address: 256.1.1.1 gives 56.1.1.1. To prevent that, put (?<![\d.])
+  in front of the pattern and (?![\d.]) behind it. In Clarion:
 
-IPv4 - Strict (accurate 0-255 per octet):
+    pattern = '(?<<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)\.){{3}' & |
+              '(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)(?![\d.])'
+
+IPv4 - Non-capturing (0-255 per octet, leading zeros allowed):
   pattern = '(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.)'  & |
             '{{3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)'
 
@@ -2643,6 +3074,7 @@ Private IP Ranges:
             '(192\.168\.\d{{1,3}\.\d{{1,3})'
 
   Matches: 10.x.x.x, 172.16-31.x.x, 192.168.x.x
+  (put (?<<![\d.])(?: in front and )(?![\d.]) behind, or 110.1.2.3 gives 10.1.2.3)
 
 IPv6 - Basic:
   pattern = '([0-9a-fA-F]{{1,4}:){{7}[0-9a-fA-F]{{1,4}'
@@ -2727,8 +3159,8 @@ Windows Path:
   Matches: 'C:\Program Files\App\file.txt'
 
 Windows Path - Strict:
-  pattern = '[A-Z]:\\(?:[\w\s-]+\\)*[\w\s.-]+'
-  Validates: Proper directory structure
+  pattern = '[A-Z]:\\(?:[\w\s.-]+\\)*[\w\s.-]+'
+  Checks that each folder name is followed by one \
 
 Windows Path - Full (forbids illegal characters):
   pattern = '[A-Za-z]:\\(?:[^\\\/:*?"<<>|\r\n]+\\)*[^\\\/:*?"<<>|\r\n]*'
@@ -2799,10 +3231,12 @@ Decimal with optional fraction:
   pattern = '\d+(?:\.\d+)?'
 
 Number with thousand separators (e.g. 1,234,567):
-  pattern = '\d{{1,3}(?:,\d{{3})*'
+  pattern = '\d{{1,3}(?:,\d{{3})+|\d+'
+  Matches: '1,234,567' and '1234567'
 
 Currency amount (e.g. $1,234.56):
-  pattern = '[$]?\d{{1,3}(?:,\d{{3})*(?:\.\d{{2})?'
+  pattern = '[$]?(?:\d{{1,3}(?:,\d{{3})+|\d+)(?:\.\d{{2})?'
+  Matches: '$1,234.56' and '$1234.56'
 
 Hex number with 0x prefix:
   pattern = '0[xX][0-9A-Fa-f]+'
@@ -2839,11 +3273,11 @@ Identifier (letter/underscore then letters/digits/underscores):
 Clarion variable name (allows : for qualified names):
   pattern = '[A-Za-z_][A-Za-z0-9_:]*'
 
-Whitespace-only line:
-  pattern = '^\s*$'
+Whitespace-only line, in a text of many lines:
+  pattern = '(?m)^[ \t]*$'
 
-Non-empty line:
-  pattern = '^.+$'
+Non-empty line, in a text of many lines:
+  pattern = '(?m)^.+$'
 
 Trailing whitespace on a line:
   pattern = '[ \t]+(?=\r?\n|$)'
@@ -2863,8 +3297,8 @@ C-style block comment:
   pattern = '/\*[\s\S]*?\*/'
   Matches: '/* multi-line comment */'
 
-  Note: Requires dotAll mode (?s) if the comment spans actual newlines
-  in the source text being searched, otherwise use [\s\S] as shown.
+  Note: [\s\S] also matches line ends, so a comment over many lines is found
+  whole, without the dot-all mode (?s).
 
 HTML comment:
   pattern = '<<!--[\s\S]*?-->'
@@ -2881,7 +3315,8 @@ Trailing whitespace (for cleanup):
 Strip blank lines:
   regex.replace(text, '(\r?\n){{2,}', '<13,10>', 1)
 
-  ! Removes the blank lines: two or more line ends in a row become one.
+  ! Removes the empty lines: two or more line ends in a row become one.
+  ! (A line that holds only spaces, or an empty first line, stays.)
   ! To keep a single blank line instead:
   !   regex.replace(text, '(\r?\n){{3,}', '<13,10,13,10>', 1)
 
@@ -2932,6 +3367,14 @@ Extract text after last separator:
 These patterns are designed to match the ENTIRE input string. Use with
 findPos() or match() checking that the match covers the whole input, or
 anchor with ^ and $ as shown.
+
+$ also matches just before a line end that ends the input. Write \z in place of
+$ when the input must not end with a line end.
+
+A fixed STRING is filled with spaces, and they are part of the text that is
+searched. Use clip() when the pattern ends in $ or \z:
+
+  if regex.findPos(clip(myString), '^\d+$', 1)
 
 Integer in range 1-9999:
   pattern = '^[1-9]\d{{0,3}$'
@@ -2988,6 +3431,9 @@ just a matching substring.
   ! \.      = Literal dot
   ! [\w]{{2,4}$ = 2 to 4 word characters at the end of the string
 
+  ! This is a simple form: it refuses subdomains (user@mail.example.com), a + in
+  ! the name, and endings of more than 4 characters.
+
   if regex.findPos(st, '^[\w\.\-]+@[\w\-]+\.[\w]{{2,4}$', 1) > 0
     LogIt('Valid Email Address')
   else
@@ -2997,7 +3443,7 @@ just a matching substring.
 Earlier in Section 7 (Common Patterns Library) in 7.1 on email validation
 we had a more complex pattern that is the official W3C recommendation for
 validating email addresses (based on the RFC 5322 specification). It looked
-something like this:
+something like this: (* see the note about it in 7.1)
 
   pattern = |
    '^[a-z0-9!#$%&''*+/=?^_`{{|}~-]+(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*@' & |
@@ -3081,14 +3527,26 @@ something like this:
 -------------------------------------------------------------------------------
   Split a CSV line, respecting quoted fields:
 
+    line      cstring(1000)      ! CSTRING: no spaces behind the last field
+    field     cstring(1000)
+    startPos  long
+    endPos    long
+    regex     VitRegex
+
+      code
     line  = '"Smith, John",42,"New Zealand"'
-    regex.compileRegex('"[^"]*"|[^,]*')
+    regex.compileRegex('"(?:[^"]|"")*"|[^,]*')
     startPos = 1
     loop
       field = regex.matchPositions(line, startPos, endPos)
       if ~startPos then break.
       ! strip surrounding quotes if present
-      if field[1:1] = '"' then field = field[2 : len(field)-1].
+      if field = '""'
+        field = ''
+      elsif len(field) > 2 and field[1:1] = '"'
+        field = field[2 : len(field)-1]
+      end
+      ! (a quote inside a quoted field is written twice, and is still so here)
       ! process field...
       startPos = endPos + 1
       if startPos > len(line) then break.
@@ -3112,7 +3570,7 @@ something like this:
     ! Note: { and } in the PATTERN are literal metacharacters and theoretically must be
     !       escaped with \. Remembering doubling of { to '{{' in a Clarion string literal
     !       makes things tricky enough so VitRegex has the smarts to realise that if
-    !       there is not a numeric after the { then it can't be a quantifier so you don't
+    !       there is no number after the { then it can't be a quantifier so you don't
     !       have to do those backslash escapes.  So instead you could more simply say:
 
       regex.replace(result, '{{FirstName}', 'John', 1)
@@ -3129,7 +3587,8 @@ something like this:
 
       code
       input = '021 555 1234'
-      if regex.findPos(input, '^(?:0\d{{1,2})[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}$', 1)
+      ! clip: input is a fixed STRING, and the spaces that fill it would come before the $
+      if regex.findPos(clip(input), '^(?:0\d{{1,2})[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}$', 1)
         message('Valid phone number')
       else
         message('Invalid format')
@@ -3149,7 +3608,8 @@ something like this:
         <error handling: maybe exit or return etc.>
       end
 
-      regex.replace(st, '(\d{{1,2})\/(\d{{1,2})\/(\d{{4})', '$3-$1-$2', 1)
+      regex.replace(st, '\b(\d)/', '0$1/', 1)       ! first 1/5/2024 becomes 01/05/2024
+      regex.replace(st, '(\d{{2})\/(\d{{2})\/(\d{{4})', '$3-$1-$2', 1)
       st.saveFile('document_iso.txt')
 
 -------------------------------------------------------------------------------
@@ -3157,8 +3617,8 @@ something like this:
 -------------------------------------------------------------------------------
   To efficiently search for multiple different patterns across many records we
   should use separate VitRegex object for each pattern.  This means we only
-  need to compile each regex just once. Otherwise, the engine needs to be
-  recompile the regex each time it's pattern changes.  VitRegex spends a lot of
+  need to compile each regex just once. Otherwise, the engine needs to
+  recompile the regex each time its pattern changes.  VitRegex spends a lot of
   time (relatively speaking) in the compilation phase checking for numerous
   possible optimisations that really speed things up when it does the actual
   searching - so it is important to not recompile unnecessarily.
@@ -3314,12 +3774,16 @@ PROBLEM: Pattern does not match text I expect it to match
     1. Verify the pattern on https://regex101.com using the PCRE2 flavour.
     2. Check for metacharacters in your literal text that need escaping
        (e.g. a dot in '3.14' should be '\.' not '.').
+       A fixed STRING is searched with the spaces that fill it: use clip()
+       when the pattern ends in $ or \z.
     3. Check pStart -- if you pass 0, the call is logged as an error.
        (often this is caused by the "wrong" overload firing as you forgot
         to add ,1 as the final parameter - watch for error messages
         using debugView++
     4. Are you expecting case-insensitive matching? Add (?i) to your pattern.
     5. Does the text contain CR/LF? Does your pattern need (?m) or (?s)?
+       Without (?s) a dot never matches a CR, so '.*\n' finds nothing where
+       lines end with CR LF. Write '.*\R' instead: it works for every kind of line end.
     6. Call debugInfo() on the object after a failed match to see the compiled
        token list and confirm the pattern compiled as expected.
 
@@ -3386,6 +3850,8 @@ PROBLEM: Match group returns empty string unexpectedly
     5. If \K is in the pattern, remember that getGroup(0) returns the text
        from the \K position to the end of the match, not from the original
        start of the match.
+    6. Did you change the text after the search? Read the groups first: they are
+       places in the text, not copies.
 
 PROBLEM: Named group not found
 
@@ -3411,7 +3877,7 @@ PROBLEM: Stack overflow or recursion limit exceeded
     1. The pattern may be encountering catastrophic backtracking. Simplify
        the pattern or add possessive quantifiers.
     2. Consider lowering maxRecursionDepth to get a clean error earlier
-       rather than a crash.
+       rather than a crash, and set maxSearchTime when a search takes too long.
     3. Validate input length before passing very large strings to the engine.
 
 BUG REPORTING
@@ -3437,8 +3903,8 @@ BUG REPORTING
 CURRENT LIMITATIONS
 
   Unicode:
-    VitRegex operates on byte values (0-255). It does not have built-in
-    Unicode property support (\p{Letter}, etc.). UTF-8 text can be processed
+    VitRegex operates on byte values (0-255). \p{...} knows
+    the characters of the Windows code pages, not UTF-8. UTF-8 text can be processed
     but multi-byte characters will be seen as multiple individual bytes. For
     purely ASCII patterns on UTF-8 text this is generally fine; for patterns
     involving non-ASCII character ranges it may not work as expected.
@@ -3448,24 +3914,20 @@ CURRENT LIMITATIONS
     The compile-time min/max length analysis of lookbehind sub-patterns does
     not handle all constructs. A backreference inside a lookbehind is taken to
     be of any length, so the lookbehind is tried from every earlier start.
-    Many major regex engines (like PCRE) avoid this "problem" by strictly
-    forbidding backreferences (or any variable-length constructs) inside
-    lookbehinds altogether. VitRegex allows them and gets the correct result,
+    Many other regex engines avoid this "problem" by forbidding
+    backreferences, or anything of variable length, inside lookbehinds. VitRegex
+    allows them and gets the correct result,
     but such a lookbehind is not bounded at compile time, so it may have more
     work to do at search time, most of all on a long text.
 
-  No conditional patterns:
-    (?(condition)yes|no) conditional expressions are not currently supported.
+  Speed of recursion and conditions:
+    A pattern with a call of a group or with a condition is searched without
+    the quick ways of section 6. See the notes in section 3.11.
 
-  No recursive patterns:
-    (?R) or (?1) recursive sub-pattern calls are not currently supported.
-
-  A pattern that uses one of these forms, or (?P<name>...), (?'name'...) or
-  (?|...), does not compile: compileRegex() returns false and lastError says
-  which form was met.
-
-  No Unicode property escapes:
-    \p{} and \P{} Unicode property classes are not currently supported.
+  Forms that are not supported:
+    (?|...), \X, \N{U+41} and control verbs such as (*SKIP). A pattern that uses
+    one of them does not compile: compileRegex() returns false and lastError
+    says why.
 
 
 BEST PRACTICES
@@ -3501,8 +3963,9 @@ BEST PRACTICES
 
    8. Guard against catastrophic backtracking from user input. ***
       If your application allows users to enter regex patterns, consider
-      lowering maxRecursionDepth and validating pattern syntax before
-      using it on large texts.
+      setting maxSearchTime, which limits the time of a search, lowering
+      maxMatchSteps and maxFlowSteps, and validating pattern syntax before using it on
+      large texts.
 
       *** consider this dangerous - analogous to SQL injection!!
           Be careful...
@@ -3523,7 +3986,7 @@ BEST PRACTICES
   10. Use named groups in complex patterns.
       Named groups make patterns self-documenting and protect against breakage
       when you add or remove groups, since named access does not rely on
-      position numbering.  This is somewhat analogous to ommited() function
+      position numbering.  This is somewhat analogous to omitted() function
       in Clarion that is used within procedures to check if an optional
       parameter (defined in the prototype with angle brackets <>) was passed
       or left blank by the caller.  Early versions of Clarion for Windows
@@ -3552,15 +4015,30 @@ BEST PRACTICES
 The following errors may be reported in lastError.getValue() after an
 operation. A non-empty lastError does not always mean failure: after a search, a
 message about maxFlowSteps or about maxRecursionDepth in a repeated group says
-only that a match may have been missed. Such a message is cleared when the next
-search starts.
+only that a match may have been missed. A message about a search, such as this
+one or the one about a start position of zero, is cleared when the next search
+starts. A message about the pattern stays until another pattern is compiled.
+matchAll, split and replace make many searches: a message from any of them stays
+to the end.
+
+In the list, N and M stand for a number, X for a part of your pattern, and
+<pattern> for the pattern itself.
 
   COMPILATION ERRORS
   These are set by compileRegex() which also returns false. After a failed
-  compile the regex object must not be used for matching.
+  compile the regex object must not be used for matching. If you do search with
+  it, nothing is found and the message of the failed compile stays in lastError.
+
+  A pattern with \Q...\E or \cX is first written in another way. A position in the
+  message then counts in that new form, and the message ends with
+  ' - which was written as: ' and the pattern as you gave it.
 
     '[VitRegex.compileRegex] Empty Regex sent to compile'
       compileRegex() was called with an empty or zero-length string.
+
+    '[VitRegex.compileRegex] the StringTheory given as the pattern is NULL: the reference has no object (was NEW forgotten?)'
+      The pattern was given as a reference to a StringTheory that has no object:
+      NEW was forgotten, for example. No pattern is compiled after it.
 
     '[VitRegex.compileRegex] Named backreference not found: <name>'
       A \k<name> backreference names no group of the pattern. (It may name a
@@ -3569,7 +4047,11 @@ search starts.
     '[VitRegex.compileRegex] Invalid modifier syntax at position N in: <pattern>'
       An unrecognised character was found inside a modifier group.
       Examples: (?iz) or (?-iz) where z is not a valid modifier.
-      Valid modifier characters are i m s x and ).
+      Valid modifier characters are i m s x, one - , and then ) or : .
+
+    '[VitRegex.compileRegex] (?xx) at position N is not supported (write one x, and no blanks inside [...]) in: <pattern>'
+      In Perl and PCRE2 a second x also skips blanks inside [...]. VitRegex
+      never skips those: write (?x), and leave out the blanks in the class.
 
     '[VitRegex.compileRegex] Unterminated modifier group in: <pattern>'
       A (?i) or (?-i) modifier group was opened but the pattern ended
@@ -3588,12 +4070,18 @@ search starts.
       another character in it, such as a space or a dot. N is the place
       of the ( or the \.
 
+    '[VitRegex.compileRegex] Incomplete (? construct at end of pattern in: <pattern>'
+      The pattern ended immediately after (? .
+
     '[VitRegex.compileRegex] Incomplete (?< construct at end of pattern in: <pattern>'
       The pattern ended immediately after (?< with insufficient characters
       for either a name or a lookbehind operator (?<= or (?<!).
 
     '[VitRegex.compileRegex] Unmatched closing parenthesis at position N in: <pattern>'
       A ) was found with no corresponding opening (.
+
+    '[VitRegex.compileRegex] More than 1000 brackets inside each other, at position N in: <pattern>'
+      The pattern opens more than 1000 brackets before it closes them.
 
     '[VitRegex.compileRegex] N unmatched opening parenthesis "(" in: <pattern>'
       The pattern ended with one or more ( groups that were never closed.
@@ -3604,7 +4092,7 @@ search starts.
 
     '[VitRegex.compileRegex] Quantifier "X" at position N has nothing to repeat in: <pattern>'
       A quantifier follows something that cannot repeat: another quantifier
-      (a**), an opening bracket or a | , a position (^ $ \b \B \A \z \Z \G \K),
+      (a** or a{0}{2}), an opening bracket or a | , a position (^ $ \b \B \A \z \Z \G \K),
       a lookahead or lookbehind, or a mode change such as (?i).
       Note: a literal { at the start of a pattern is intentionally treated
       as a literal character rather than triggering this error.
@@ -3625,9 +4113,8 @@ search starts.
       A \x escape was followed by characters that are not valid hex digits
       (0-9, a-f, A-F). Example of valid use: \x41 \xFF \x0d.
 
-    '[VitRegex.compileRegex] Incomplete hex escape at end of pattern in: <pattern>'
-      A \x escape appeared at or near the end of the pattern with fewer
-      than two hex digits following it.
+    '[VitRegex.compileRegex] Incomplete hex escape \x at position N (it needs two hex digits) in: <pattern>'
+      A \x stands in the pattern without two hex digits after it.
 
     '[VitRegex.compileRegex] Invalid hex escape inside character class in: <pattern>'
       A \xNN inside [...] was followed by non-hex characters.
@@ -3639,15 +4126,70 @@ search starts.
       An escape is not closed - there is a \ at the end of the pattern
 
     '[VitRegex.compileRegex] Unknown escape sequence \X at position N in: <pattern>'
-      A \ is followed by a letter VitRegex does not know, such as \p or \Q.
+      A \ is followed by a letter VitRegex does not know, such as \X or \y.
       For the letter itself, leave out the \. For a backslash, write \\.
+
+    '[VitRegex.compileRegex] \b{X} at position N is not supported (for the text itself write \{) in: <pattern>'
+    '[VitRegex.compileRegex] \B{X} at position N is not supported (for the text itself write \{) in: <pattern>'
+      \b{wb}, \b{sb}, \b{gcb} and \b{lb} are special boundaries of Perl and PCRE2.
+      Use \b, or \b\{wb} when you look for the text {wb}.
+
+    '[VitRegex.compileRegex] \N{ at position N is not followed by a count: \N{U+41} and \N{name} are not supported (write \x41) in: <pattern>'
+      Only a count such as {3} may follow \N.
 
     '[VitRegex.compileRegex] Unknown escape sequence \X inside a character class in: <pattern>'
       The same inside [...]: a \ is followed by a letter or digit that has no
-      meaning in a class, such as [\p].
+      meaning in a class, such as [\R].
 
-    '[VitRegex.compileRegex] \k at position N is not followed by <name> in: <pattern>'
+    '[VitRegex.compileRegex] \0 before a digit, at position N: octal codes are not supported, write \x and two hex digits in: <pattern>'
+    '[VitRegex.compileRegex] \0 before a digit inside a character class: octal codes are not supported, write \x and two hex digits in: <pattern>'
+      For the character with octal code 012 write \x0A. For a null followed by
+      the digit 1 write \x001.
+
+    '[VitRegex.compileRegex] \k at position N is not followed by <name>, {name} or 'name' in: <pattern>'
       \k is only a named backreference, written \k<name>.
+
+    '[VitRegex.compileRegex] A group number or name is expected at position N in: <pattern>'
+      After \g or (?+ for example, no number and no name was found.
+
+    '[VitRegex.compileRegex] There are not so many groups before position N in: <pattern>'
+      \g{-2}, (?-2) or (?(-2)...) counts back past the first group.
+
+    '[VitRegex.compileRegex] A backreference to group N, which does not exist, in: <pattern>'
+      \N, \g{N} or \gN with a number the pattern does not have, as in (a)\2.
+      Octal codes such as \101 give this message too: write \x41.
+
+    '[VitRegex.compileRegex] A call of group N, which does not exist, in: <pattern>'
+    '[VitRegex.compileRegex] A condition on group N, which does not exist, in: <pattern>'
+      (?N) or (?(N)...) with a number or a name the pattern does not have.
+
+    '[VitRegex.compileRegex] The condition at position N is not a group number, <name>, 'name', R, R1, R&name, DEFINE or a lookaround, in: <pattern>'
+      A name in a condition needs < > around it: (?(<name>)...).
+
+    '[VitRegex.compileRegex] More than two alternatives after a condition, at position N in: <pattern>'
+      Put the alternatives in a group: (?(1)(?:a|b)|c).
+
+    '[VitRegex.compileRegex] Too many conditions inside conditions, at position N in: <pattern>'
+      The condition of a condition holds another condition, and so on, more than
+      about ten deep. Conditions inside the yes or no part do not count.
+
+    '[VitRegex.compileRegex] A | in (?(DEFINE)...), at position N in: <pattern>'
+      A (?(DEFINE)...) has no second part. A | inside one of its groups is fine.
+
+    '[VitRegex.compileRegex] A name is missing at position N in: <pattern>'
+    '[VitRegex.compileRegex] No > after the name at position N in: <pattern>'
+      A group, backreference, call or condition has no name, or its name is not
+      closed. \g{ and \g{} give the first of these.
+
+    '[VitRegex.compileRegex] \p at position N is not followed by {name} or a letter in: <pattern>'
+      Write \p{Lu} or \pL.
+
+    '[VitRegex.compileRegex] Unknown property \p{X} at position N in: <pattern>'
+      VitRegex has no property or script with this name (see section 3.13).
+
+    '[VitRegex.compileRegex] \c at position N is not followed by a letter or one of @ [ ] ^ _ ? in: <pattern>'
+      \cA to \cZ are the control characters 1 to 26. (Digits and other signs are
+      accepted, as in Perl, but are of little use.)
 
     '[VitRegex.compileRegex] Named backreference at position N has no name or no closing > in: <pattern>'
       A \k<name> has nothing between < and >, or no closing >.
@@ -3659,13 +4201,21 @@ search starts.
       A .NET balancing group, (?<name-other>...) or (?<-other>...).
 
     '[VitRegex.compileRegex] Unsupported group syntax (?X at position N in: <pattern>'
-      A group kind VitRegex does not have, such as (?P< or (?| .
+      A group kind VitRegex does not have, such as (?| .
 
     '[VitRegex.compileRegex] Duplicate named group 'name' at position N in: <pattern>'
       One name is given to two groups that are not in different alternatives.
 
+    '[VitRegex.compileRegex] Duplicate named group 'name' outside of alternation in: <pattern>'
+      The same, found when the whole pattern was read: (?:(?<n>a)|b)(?<n>c)
+      When the pattern has a call, a group with {0} counts as well.
+
     '[VitRegex.compileRegex] Unknown POSIX class [:name:] in: <pattern>'
-      A POSIX class name VitRegex does not know, such as [[:al1:]].
+      A POSIX class name VitRegex does not know, such as [[:al1:]] or
+      [[:digit :]].
+
+    '[VitRegex.compileRegex] POSIX [.a.] at position N is not supported (for the character [ itself write \[) in: <pattern>'
+      The POSIX forms [.a.] and [=a=] inside [...] are not supported.
 
     '[VitRegex.compileRegex] \X cannot be used inside a character class in: <pattern>'
       \R \N \B \A \Z \z \K or \G inside [...], where they have no meaning.
@@ -3673,20 +4223,57 @@ search starts.
     '[VitRegex.compileRegex] Invalid character class range: start (N) > end (M) in: <pattern>'
       A range in [...] whose start is after its end, as in [z-a].
 
-  COMPILATION WARNING
-  This one sets lastError but compileRegex() still returns true.
+  COMPILATION WARNINGS
+  These two set lastError but compileRegex() still returns true.
 
     '[VitRegex.compileRegex] Warning: {0} quantifier finishing at position N makes preceding group impossible - group removed in: <pattern> Note: group numbers after this are unaffected.'
       A group with {0} can never match, so it is left out of the pattern.
 
-  RUNTIME ERRORS (findPos / match / matchAll / split)
+    '[VitRegex.compileRegex] Warning: {0} quantifier finishing at position N makes preceding token impossible - token removed in: <pattern>'
+      The same for a single character or class, as in xa{0}b.
 
-    '[VitRegex.findPos] called with zero start position...'
-    '[VitRegex.match] called with zero start position...'
-    '[VitRegex.matchAll] called with zero start position...'
-    '[VitRegex.split] called with zero start position...'
+  INTERNAL MESSAGES ABOUT A PATTERN
+  These should never appear. Please report them as a bug.
+
+    '[VitRegex.compileRegex] A call of a group that {0} has removed, in: <pattern>'
+      A call such as (?1) has lost its group.
+
+    '[VitRegex.scanForAlternation] requested pEndPos of N is higher than max M'
+      A place past the end of the compiled pattern was asked for.
+
+  RUNTIME ERRORS (findPos / match / matchAll / split / replace)
+
+    '[VitRegex.findPos] no pattern is compiled: compileRegex was not called, or it failed'
+    '[VitRegex.match] no pattern is compiled: compileRegex was not called, or it failed'
+    '[VitRegex.matchAll] no pattern is compiled: compileRegex was not called, or it failed'
+    '[VitRegex.split] no pattern is compiled: compileRegex was not called, or it failed'
+      You asked for a search but gave no pattern, and none was compiled before.
+      Call compileRegex() first and test what it returns, or give the pattern in
+      the call itself. replace() and matchPositions() use findPos(), so they
+      give the first of these.
+      When a compile was tried and failed you see the message of that compile
+      instead, because it says what is wrong with the pattern.
+
+    '[VitRegex.findPos] called with a start position below 1. You need to explicitly set start position (usually to 1) to avoid calling wrong overload.'
+    '[VitRegex.match] called with a start position below 1. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.'
+    '[VitRegex.matchAll] called with a start position below 1. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.'
+    '[VitRegex.split] called with a start position below 1. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.'
       The pStart parameter was less than 1. This usually means the wrong
       overload was called. Always pass an explicit start position (usually 1).
+      replace() gives the first of these.
+
+    '[VitRegex.findPos] the StringTheory given as the text is NULL: the reference has no object (was NEW forgotten?)'
+    '[VitRegex.match] the StringTheory given as the text is NULL: the reference has no object (was NEW forgotten?)'
+    '[VitRegex.matchAll] the StringTheory given as the text is NULL: the reference has no object (was NEW forgotten?)'
+    '[VitRegex.split] the StringTheory given as the text is NULL: the reference has no object (was NEW forgotten?)'
+      The text was given as a reference to a StringTheory that has no object:
+      NEW was forgotten, for example. Nothing is searched, and the result is 0
+      or ''. (matchPositions() and replace() give the findPos message.) A
+      reference to an object that was disposed is not NULL and is not noticed.
+
+    '[VitRegex.matchAll] the pattern has no group with the name or number X'
+      matchAll() or matchAllRegex() was asked for a group that is not in the
+      pattern. Check the spelling of the name.
 
     '[VitRegex.matchAll] no match groups found. Error: N'
     '[VitRegex.split] no match groups found. Error: N'
@@ -3713,8 +4300,21 @@ search starts.
     '[VitRegex.tryMatch] maxMatchSteps passed at one place: the search was stopped, and a match may have been missed'
       Set together with recursionExceeded. The search gives no match.
 
+    '[VitRegex.tryMatch] Endless recursion: a group calls itself at the same place inside a lookaround or an atomic part: the search was stopped'
+      The pattern would go on for ever at this place: change the pattern.
+      Set together with recursionExceeded. The search gives no match.
+
+    '[VitRegex.findPos] maxSearchTime passed: the search was stopped, and a match may have been missed'
+      Set together with searchTimedOut and recursionExceeded. The search took
+      longer than the time you allowed in maxSearchTime. It gives no match.
+
+    '[VitRegex.getGroup] the text that was searched is no longer there: it was freed or changed after the search. Read the groups before that'
+      From getGroup(), getNamedGroup() or debugInfo(). They give nothing.
+
     '[VitRegex.tryMatch] The contents of a negative lookahead or lookbehind reached maxRecursionDepth or maxFlowSteps, so their "no match" cannot be trusted: the search gives no match'
-      Set together with recursionExceeded. See the version 1.21 notes.
+      Set together with recursionExceeded. A repeated group inside (?!...) or
+      (?<!...) reached a limit and was matched one repetition at a time. That
+      can miss a match, and here a missed match would give a wrong answer.
 
     '[VitRegex.tryMatch] Unexpected empty pattern value'
       Internal error - a literal token has no value. This should never occur
@@ -3825,7 +4425,9 @@ by how they handle their stack during greedy/lazy quantifier evaluations.
 Local State Isolation: Declaring matchesQueue locally inside the tryMatch
 procedure ensures that every recursive step gets a completely fresh, isolated
 queue allocated on the thread stack. This cleanly avoids any state bleeding
-between nested recursive calls.
+between nested recursive calls. *
+
+* From version 1.10 one list in the object is used in place of this queue.
 
 Recursion Guard: Implementing depth > self.maxRecursionDepth is a crucial
 safety valve. Maliciously crafted regexes (like (a+)+$) against non-matching
@@ -3866,6 +4468,370 @@ bitmap caching, and recursive execution phases map perfectly to one another.
 ===============================================================================
 14. VERSION HISTORY
 ===============================================================================
+
+ Version 1.22 -- 28th December 2026
+    This release has new functionality, optimisations and bug fixes.
+
+    VitRegex.clw                            12818 lines
+    VitRegex debug version with tracing.clw 13103 lines
+
+   3572 new tests were added - V1.22 runs 5,334 tests
+
+ New in patterns
+
+ Many patterns written for Perl, PCRE, .NET or Python now work as they are. The
+ manual has examples of each form (sections 3.5, 3.6 and 3.10 to 3.13).
+ - Recursion: a pattern can use itself, or one of its groups, again.
+   '\((?:[^()]++|(?R))*+\)' finds a pair of brackets with everything between
+   them, however deep other brackets are nested inside. '(?1)', '(?-1)' and
+   '(?+1)' call a group by number, '(?&name)', '(?P>name)' and '\g<name>' by
+   name.
+ - Conditions: '(?(1)yes|no)' goes on with 'yes' when group 1 took part in the
+   match, and with 'no' when it did not. A condition can also be a group name,
+   '(?(<name>)...)', a lookahead or lookbehind, '(?(?=\d)...)', or a test for
+   recursion, '(?(R)...)'.
+ - '(?(DEFINE)...)' holds groups that are only there to be called, so a long
+   pattern can be built from named parts.
+ - '\p{L}', '\p{Lu}', '\p{Greek}' and the like: letters, capitals, digits,
+   punctuation, currency signs or one script, also above character 127.
+   '\P{...}' is the opposite, and both work inside '[...]'. The code page is
+   that of Windows. Set the new property 'codePage' for a text in another one.
+ - '\Q...\E': everything between the two is plain text, so '\Q(a+b)*2\E' needs
+   no other backslashes.
+ - '(?P<name>...)' and '(?'name'...)' are other ways to write a named group.
+   '(?P=name)', '\k{name}' and '\k'name'' refer to one.
+ - '\g1', '\g{1}', '\g{name}' and '\g{-1}' are backreferences. '\g{-1}' is the
+   last group that was opened before it.
+ - '\cA' to '\cZ' are the control characters 1 to 26.
+
+ Things that went wrong in 1.21
+ - A possessive group with a minimum of 2 or more now works inside a
+   lookbehind. '(?<=(?:a|ab){2}+)c' could match, or fail to match, in the wrong
+   place.
+ - A possessive group with a minimum of 2 or more, as in '^(?:a|ab|c){2,}+$',
+   works on a long text again. In 1.21 it could miss the match when the group
+   repeated more than about a thousand times. A simpler one such as
+   '^(?:a|b){2,}+$' found its match, but with a message that a limit was
+   reached; the message is gone.
+ - A negative lookahead or lookbehind that repeats a group with a '|' in it, as
+   in '^(?!"(?:[^"\\]|\\.)*"$)', works on a long text again when no two of the
+   alternatives can start with the same character. In 1.21 the search was given
+   up, with a message.
+ - 'matchAll()', 'split()' and 'replace()' keep the message in 'lastError' when
+   one of their searches reached a limit. In 1.21 a later search in the same
+   call could remove it, so nothing said that a match may have been missed.
+ - A group that '{0}' removed no longer counts as a second group with the same
+   name: '(?<n>a){0}(?<n>b)' and '(?<n>a)(?<n>b){0}' compile.
+ - '${0000000001}' in a replacement is group 1. A number with many leading
+   zeros inserted nothing.
+
+ Searching
+ - When a search reaches 'maxRecursionDepth' it now stops at once and falls
+   back in the right place. Before, a group later in the pattern, or a counted
+   group inside a repeated one, could hide the limit. The result was a wrong
+   match or a missed one, with no message: '^(?:[a-z]|(?:\d\d){2})+$' did not
+   match 1,175 letters.
+ - '(?<=\R)' and '(?<!\R)' treat a CR LF as one line end. Before, '(?<=\R)'
+   matched between the two, so a replace could put text inside a line end.
+ - 'matchAll()' looks for a group name first, and then for a group number, as
+   'getNamedGroup()' does. A name that starts with a digit, such as '2a', was
+   taken as the number 2.
+ - A list with thousands of alternatives, as in '^(?:word1|word2|...)$', finds
+   all its words. Before, each alternative used one level of
+   'maxRecursionDepth', so words after about the 3,490th were missed, with a
+   message.
+ - Very large counts, as in '(?:[ab]{65536}){65535}', no longer go wrong when
+   the longest or shortest possible match is worked out.
+ - A counted group inside a group with an exact count, as in
+   '^(?:(?:\d\d,){4}\n){250}$', no longer becomes very slow and then misses the
+   match when a long text makes it reach 'maxRecursionDepth'.
+ - A repeated group no longer uses 'maxRecursionDepth' for its repetitions when
+   each of them can match in one way only. This covers '(?:\w+,)+',
+   '(?:[^\n]*\n)+' and '(?:(\d)|([a-z]))+', for example. A list of thousands of
+   fields or lines is matched without a message about the limit, also inside a
+   negative lookahead or lookbehind. The same holds when each repetition ends
+   with something that repeats and neither the next repetition nor what follows
+   can begin with one of its characters, as in '^(?:\w+\s+)+end' or
+   '^(?:"[^"]*" *)+$'.
+ - A search with no pattern compiled says so in 'lastError'. Before, it found
+   nothing and 'lastError' was empty. After a compile that failed, the message
+   of that compile stays, because it says what is wrong with the pattern.
+ - 'matchAll()' reads a group number as 'replace()' does: leading zeros do not
+   count, so '0000000001' is group 1 and '00' is the whole match. When the
+   pattern has no group with the name or number asked for, 'lastError' says so.
+   Before, a wrong name looked the same as "nothing found".
+ - '${2}' where a group has the NAME '2' and took no part in the match inserts
+   nothing, and 'matchAll()' agrees. Before, 'replace()' then inserted group
+   number 2.
+ - 'split()' of a plain text such as a comma, and any search that is refused,
+   no longer keep the groups of the search before.
+ - 'replace()' keeps the encoding settings of the StringTheory it changes.
+   Before, they went back to the defaults.
+ - 'recursionExceeded', 'flowStepsExceeded' and the groups always speak of the
+   last search, also when that search was refused because its start was 0. The
+   message about a start of 0, or about a limit, goes away with the next
+   search, whichever method makes it. Compiling another pattern clears the two
+   flags as well.
+ - 'getGroupIndex('')' returns 0. Before, it returned the first group without a
+   name.
+ - A lookahead or lookbehind that holds a repeated group and no capturing
+   group, as in 'a(?=(?:\w+,)+)x', no longer takes more memory at every place
+   of the text where it is tried. Before, the memory grew with the square of
+   the length of the text, so one search of a long text could use up the memory
+   of the program; the answers were right.
+ - A reference to a StringTheory that has no object (it is NULL, because 'NEW'
+   was forgotten, for example) no longer ends the program when it is given as
+   the text or as the pattern. Nothing is found, and 'lastError' says that the
+   StringTheory is NULL.
+ - A repeated group round something that repeats itself, such as '(.*)+\d',
+   '(\w+)+\d' or '(a+)+[bc]', no longer runs into 'maxFlowSteps' on a short
+   text. Before, '(.*)+\d' found nothing in the 20 characters 'aa---1
+   AAAAAAaaaaaa', and 'lastError' said that a match may have been missed; now
+   it finds 'aa---1'. A way of matching that has failed at a place is not tried
+   there again. This does not hold for a pattern with a backreference, a call
+   or a condition, nor inside a lookahead, a lookbehind, or an atomic or
+   possessive group.
+ - 'matchAll()', 'split()' and 'replace()' take a CR LF as one line end when
+   they step over an empty match. Before, a pattern that can match nothing,
+   such as '.*' or 'x*', was matched once more between the CR and the LF, so
+   'replace()' of '.*' by '<$0>' wrote '<>' inside the line end. A match that
+   takes text is still found there.
+ - New property 'maxSearchTime': the longest time one call may take, in
+   hundredths of a second. It is 0, no limit, unless you set it. When the time
+   is up the search stops, 'searchTimedOut' and 'recursionExceeded' are set,
+   and 'lastError' says so. It is meant for patterns or texts that come from
+   outside. The searches of one 'matchAll()', 'split()' or 'replace()' count
+   together.
+ - A repeated group inside a repeated group, as in '(?:(a|b)+,)+;', no longer
+   leaves the warning "a match may have been missed" on a long text when
+   nothing can have been missed. The warning still comes when it could.
+ - The message for a start position below 1 says so. Before, it spoke of a
+   "zero start position" for a negative one too.
+ - 'getGroup()', 'getNamedGroup()' and 'debugInfo()' no longer end the program
+   when the memory of the text that was searched, a long one, has been released
+   since. They give nothing, and 'lastError' says why. After a plain 'free()'
+   the StringTheory object keeps its memory, so the old characters may still be
+   given. Read the groups before you free or change the text.
+ - 'match()' with a text and a pattern in strings has no default for the start
+   position any more. It could never be used: Clarion took a call without a
+   start for another form of 'match()'. No call needs to be changed.
+
+ Reading the pattern
+ - New: '(?i:...)' sets a mode for one group only, as in Perl, PCRE and .NET.
+   '(?i:error) \d+' finds 'Error 12', and the rest of the pattern keeps its own
+   modes. 'm', 's' and 'x' work in the same way, several letters may stand
+   together, and a '-' turns modes off: '(?i-s:...)', '(?-i:...)'. The group
+   captures nothing. Before, this was an error.
+ - More than 1000 brackets inside each other are an error. Before, many
+   thousands of them could end the program.
+ - '\k<name>' works when several groups share the name: it means the one that
+   took part in the match. Before, it always meant the first of them, so
+   '(?:(?<q>")|(?<q>'))\w+\k<q>' left the closing quote out of ''abc''.
+ - A comment between a character and its quantifier no longer changes what is
+   repeated. In 'ab(?#note)*' the '*' repeats the 'b'. Before, it repeated
+   'ab'.
+ - A blank or a comment may stand between a quantifier and its '+' or '?':
+   '(?x) a + +' is 'a++', and 'a+(?#note)?' is 'a+?'. Before, this was an
+   error.
+ - 'a{0}{2}' is an error, as 'a{2}{3}' is. Before, the '{2}' was read as plain
+   text.
+ - '\0' followed by a digit is an error. Before, '\012' quietly meant a null
+   and then '12', where other engines read an octal code. Write '\x0A' for the
+   character, or '\x001' for a null and a '1'.
+ - '\N{' is an error when no count follows, as in '\N{U+41}' or '\N{name}',
+   which mean a character by its number or name in Perl. Before, they were read
+   as '\N' and then plain text. '\N{3}' is three characters, as before.
+ - The message for '\x' without two hex digits after it says where it stands.
+   Before, it said "at end of pattern" also when it was not at the end.
+ - '[:cntrl:]', '[:graph:]', '[:print:]' and '[:ascii:]' are added to the POSIX
+   names.
+ - '\b{wb}', '\B{sb}' and the like are an error. In Perl and PCRE2 they are
+   other kinds of word boundary. Before, they were read as '\b' and then the
+   plain text '{wb}'. For that text write '\b\{wb}'.
+ - '(?xx)' is an error. In Perl and PCRE2 it also skips blanks inside '[...]'.
+   Before, it was read as '(?x)'.
+ - A backreference to a group the pattern does not have, as in '(a)\2', is an
+   error. Before, it never matched, without a message. A group that opens later
+   in the pattern is still allowed, as in '(?:\2|(a))(b)'.
+ - '[[.a.]]' and '[[=a=]]' are an error, and so are the empty '[[..]]' and
+   '[[==]]'. Before, they were quietly read as something else. In a class that
+   holds a '[', such as '[[=>=]', write it as '\['.
+ - A hyphen straight after a set is an ordinary character, as in Perl:
+   '[\d--/]' is a digit, a hyphen or a slash. Before, '--/' was read as a
+   range, so it matched a dot too.
+ - A hyphen just before a POSIX name is an ordinary character, as in Perl: '[
+   -[:alpha:]]' is a blank, a hyphen or a letter. Before, it was read as a
+   range.
+ - '[[:^upper:]]' and '[[:^lower:]]' without regard to case mean "not a
+   letter". Before, they matched every character.
+ - A blank after a POSIX name, as in '[[:digit :]]', is an error, as any other
+   unknown name is. It is an error after a hyphen too: '[+-[:digit :]]' was
+   read as a set of single characters.
+ - A pattern that ends with '(?' gives the message "Incomplete (? construct at
+   end of pattern". Before, the message spoke of a '?' with nothing to repeat.
+ - The message about a group name used twice gives the place where the second
+   group starts. Before, it gave the place where the name ends.
+
+ Replacements
+ - '${' starts a group name only when a name and a closing brace follow. A name
+   cannot hold a blank, '$', '{', '}' or '\'. Anything else stays as text:
+   before, '${ $1 ${n}!' lost everything up to the closing brace.
+
+ Speed
+ - A pattern that starts with something repeated without limit, such as
+   '\w+\d', '.*X', '\s+$' or 'a+\d', is much faster on a long run of characters
+   that does not match. Before, twice the text took four times as long. This
+   also holds when the repeated part is captured or stands in a group, as in
+   '(\w+)\d' or '(?<name>[a-z]+)\s*=', when an optional part comes first, as in
+   '\s*\w+\d', and when the pattern has alternatives, as in '"[^"]*"|\w+='.
+ - A pattern that starts with a repeated group, such as '(?:ab)+\d', '(?:[a-z]+
+   )+\d' or '(?:\w+\.)+\d', is much faster on a text that does not match.
+ - A pattern that starts with fixed text and has more fixed text further on,
+   such as 'a\d+b\d+c', is much faster on a long text that holds the start many
+   times and no whole match.
+ - A pattern that starts with '\b', '\B', '\K', a lookbehind, a lookahead or a
+   multi-line '^', such as '\b[A-Z]\w+', '(?<=\$)\d+' or '(?m)^#\w+', is about
+   two to three times faster on a long text. It is now tried only where the
+   text has a character the match can begin with.
+ - A pattern that starts with a group inside a group, such as '((a|b)c)',
+   '((Mr|Mrs|Ms)\.?) (\w+)' or '(?:(?:Mon|Tues)day|Sunday)', is tried only
+   where the text has a character the match can begin with. It is much faster
+   on a long text with few matches.
+ - A lookbehind without an upper limit, such as '(?<=\w+=)' or '(?<=name:\s*)',
+   is much faster on a long text. It looks back only where the characters
+   before can end it, only as far as the characters can belong to it, and it
+   tries only the places where it can start. When it begins with something that
+   repeats, as '\w+' in '(?<=\w+==)' or '(?:ab)+' in '(?<=(?:ab)+=)', only the
+   least number of repetitions is looked for, because that is enough. On a word
+   of 8,000 letters '(?<=\w+==)\d' stopped with a message about
+   'maxMatchSteps'; it now takes no time that can be measured.
+ - A lookbehind that begins with '^' or '\A', such as '(?<=^[^=]*)' or
+   '(?m)(?<=^[^,]*,)', is tried only from the start of the text, or with a
+   multi-line '^' only from the start of a line. It is much faster on a long
+   line.
+ - Patterns such as '(?:(?:\d{1,3}\.){3}\d{1,3};)+!' no longer become very slow
+   when a long text makes them reach 'maxRecursionDepth'.
+ - A group that is matched once, or an optional one, costs much less, with or
+   without a capture. Everyday patterns such as '(\w+)=(\S+)', '(\w+) (\w+)' or
+   '(\d+)-(\d+)-(\d+)' take about half the time, or less.
+ - A class, '\d', '\w', '\s' and the like, or a dot, without a quantifier is
+   matched about twice as fast, and so are several of them in a row, as in
+   '\d\d\d\d-\d\d-\d\d'.
+ - A repeated character that is followed by a single character, such as
+   '"[^"]*"', '\w+@' or '.*?;', is faster where it does not match, because the
+   next character of the text is looked at first. This also holds when the
+   repeated character is captured, when the next character is, or when optional
+   characters stand between the two, as in '(\w+)=(\d+)', '"([^"]*)":',
+   '\w+\s*=' or '([a-z]+)(\d+)'.
+ - A search that fails on a repeated group is about twice as fast when each
+   repetition can match in one way only: '"(?:[^"\\]|\\.)*"' on a text with a
+   quote that is never closed did the work twice.
+ - A repeated group that can match in more than one way, or that is lazy or has
+   a count, is faster: '(\w+ )*?fox', '(?:\w+\s+){5}fox', '(?:(\w+)\s+){3}' and
+   '((\w+),)*x\d' take a quarter to a half less time.
+ - A group that captures nothing round a single character, with the quantifier
+   on the group, as in '(?:\w)+', '(?:\d){4}' or '(?:.)+?', is matched as
+   '\w+', '\d{4}' and '.+?' are: three to seven times faster on a long text.
+   The same holds for '(?>\d+)', which is matched as '\d++'.
+ - Brackets that only group, with no quantifier, no '|' and no capture, as in
+   '(?:\w+)=\S+', cost nothing: the pattern is matched as it would be without
+   them. They use no recursion depth any more, so a very long pattern made of
+   them no longer runs into 'maxRecursionDepth'.
+ - A list of alternatives inside a group, as in '\w+(?:=x|\.y|:z)' or
+   '\d(?:us|ms|ns)', is tried about a third faster where none of them matches.
+ - A list of three or more words, such as 'error|warning|fatal|info' or
+   '\b(?:if|else|end|loop|while)\b', is much faster when the list is long. At
+   each place only the words that begin with the character found there are
+   tried, so a long list takes little longer than a short one. Before, the time
+   grew with the number of words. This holds when every alternative begins with
+   a plain character, also under '(?i)'.
+ - '\b' and '\B' are tested faster. A pattern that asks for a word boundary at
+   many places of a long text, such as '\b[a-z]\b' or '\b\w+\b\d', takes about
+   a third less time.
+ - A backreference that is tried very often, as in '(["']).*?\1',
+   '<(\w+)>.*?</\1>' or '(\w)\1' on a long text, is a little faster.
+ - A group that is repeated by a backreference up to the end of the text, as in
+   '(\w+)\1$', is much faster on a long text. Before, 6,000 characters could
+   take 40 seconds.
+ - A repeated group that is followed by something the text does not have, such
+   as '(?:\w+,)+;', '(?:(?:a|b)+,)+;' or '(?:\w+,)*;', is much faster on a long
+   text. When everything after the end of one repetition has been tried and has
+   failed, a later start that comes to the same end does not try it again. No
+   place is left out as a start.
+ - A group that only chooses between single characters, as in '(?:a|b)+' or
+   '(a|b|\d)', is matched as the class '[ab]' or '[ab\d]' is.
+ - Brackets round the whole pattern, as in '(?:.+foo|\z)', no longer make it
+   slower than the same pattern without them.
+ - A pattern with the end of the text as one of its alternatives, as in
+   '.{2,}foo$|\z', is much faster on a very long line.
+ - A pattern that can only end at the end of the text, such as '(\w+)\s*$',
+   '\d{4}$', '\s+\z' or 'yes$|no$', is not tried from the start of a long text
+   any more, only as far back as a match can reach. On 256 KB such a search
+   took up to a second and now takes no time that can be measured. This does
+   not apply to '$' in multi-line mode, or to a pattern that can take every
+   character, such as '\S+\s*$'.
+ - A pattern that starts with a lookbehind that ends with fixed text, such as
+   '(?<=user=)\w+' or '(?<=\d\d cm)\w+', searches for that text and tries only
+   the place after it. With alternatives, as in '(?<=user=|name=)\w+', it
+   searches for what all of them end with.
+ - Fixed text is also searched for when it follows '\b', '\B', a multi-line
+   '^', '\K' or a lookaround, as in '\bERROR\b', '(?m)^Subject: ' or
+   '(?i)\bthe\b': two to five times faster on ordinary text.
+ - A pattern that starts with fixed text and then something repeated without
+   limit that could take that text too, such as 'a\w+\d' or 'ab\w*!', is much
+   faster on a long run of characters that does not match.
+ - When one place of a search reaches 'maxRecursionDepth' in a repeated group
+   and the search goes on, the places after it stay fast.
+ - A place where no match can start is not tried, so a limit that only such a
+   place would have reached is not reached, and its message does not come.
+ - 'matchAll()', 'split()' and 'replace()' stay fast after one of their
+   searches reached a limit, and a search that reaches one ends sooner.
+ - Long patterns compile much faster: a list of 5,000 alternatives takes about
+   0.1 second instead of 5.
+ - A pattern that holds very many '{' that open no quantifier and have no '}'
+   near them compiles in a time that grows with its length, not with the square
+   of it.
+ - An object that searches many large texts with different patterns uses less
+   memory: a buffer of more than 64 KB is given back after use.
+
+ Debugging
+ - 'debugInfo()' also shows 'lastError', the three limit flags and the modes
+   ('i', 's', 'm') of each token, and says when no pattern is compiled. Its
+   file name may hold a whole path, such as 'C:\logs\myregex'.
+ - 'debugInfo()' says 'group 1 has no name' for a group without a name. Before,
+   it showed 'group 1 name = ' with nothing after it.
+ - Debug version: in 'replace()', a trace line that was meant to show where the
+   text is in memory wrote the whole text instead, once for every '$1' of every
+   match. It now shows the address.
+ - Debug version: four trace lines of 'tryMatch' were tagged
+   '[Vitregex.tryMatch]', with a small r. They are now tagged
+   '[VitRegex.tryMatch]' like the others, so a filter on that tag shows them
+   all.
+ - Debug version: new property 'traceMaxChars'. Set it to show only that many
+   characters of the text in the trace lines that show the whole text. It is 0,
+   no limit, unless you set it.
+ - Debug version: it no longer opens a message box when it finds a token
+   without characters, which should never happen. 'lastError' and the trace say
+   so.
+
+ Documentation
+ - The advice on 'maxRecursionDepth' is corrected: the default of 3500 is close
+   to what the normal stack can hold, so a higher value such as 4096 needs a
+   larger stack. To limit the time of a search, lower 'maxMatchSteps' and
+   'maxFlowSteps'.
+ - Several examples did less than they said, and are corrected: the phone
+   number check on a fixed STRING (it needs 'clip'), the dates with one-digit
+   days and months, the CSV loop, the numbers with thousand separators, the
+   times, and the IP addresses.
+ - The replace example with named groups had no start position, so it replaced
+   nothing. It is corrected.
+ - New: always give the start position with a pattern in a string, use 'clip'
+   on a replacement in a STRING, where 'split()' begins, and when to read the
+   groups (before the text is changed).
+ - New: how to use VitRegex in an application of several DLLs. The lines for
+   the export list are in the new file 'VitRegex exports.txt'.
+ - The error message list is complete.
+
 
  Version 1.21 -- 21st December 2026
     This is a bugfix release.
@@ -3940,9 +4906,6 @@ bitmap caching, and recursive execution phases map perfectly to one another.
  - A backreference inside a lookbehind to a group that a lookahead before it
    captured, as in 'a(?=(b))(?<=\1)b', compares the captured text. Before, it
    was taken as a group that took no part, and matched empty.
- - A backreference with '?' or '*' to a group the pattern does not have, as in
-   'a\5?b', never matches, as 'a\5b' already did. Before, it matched as if it
-   were not there.
  - A pattern that holds nothing to match, such as '(?i)' or 'a{0}' alone,
    matches the empty text, as in PCRE. Before, it never matched.
  - A loop of 'findPos()' or 'matchPositions()' calls over one text with a
@@ -4769,7 +5732,8 @@ bitmap caching, and recursive execution phases map perfectly to one another.
       - Anchors: ^ $ \b \B
       - Alternation |
       - Lookahead and lookbehind assertions (variable-length)
-      - Inline modifiers: (?i) (?m) (?s) (?x) and their negations
+      - Inline modifiers: (?i) (?m) (?s) (?x) and their negations, also for one
+        group only: (?i:...)
       - \K escape sequence: resets the reported match start position
       - All performance optimisations described in section 6
       - matchAll / matchAllRegex with position and group filter modes
@@ -4830,6 +5794,10 @@ A. CHARACTER CLASS REFERENCE
   [:xdigit:]      Any hexadecimal digit (0-9, A-F, a-f)
   [:punct:]       Any punctuation character (!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~)
   [:word:]        Any word character (a-z, A-Z, 0-9, _)
+  [:cntrl:]       Any control character (0 to 31, and 127)
+  [:graph:]       Any visible ASCII character (33 to 126)
+  [:print:]       Any visible ASCII character or a space (32 to 126)
+  [:ascii:]       Any ASCII character (0 to 127)
 
   Note: POSIX classes can be combined or negated inside the outer brackets:
   [[:alpha:]0-9_] Matches any letter, digit, or underscore
@@ -4878,8 +5846,8 @@ B. QUANTIFIER REFERENCE
 
   QUANTIFIER PLACEMENT
     Quantifiers apply to the immediately preceding element:
-    - A single character or escape:  \d+   [a-z]*   .?
-    - A character class:             [abc]{3}
+    - A single character or escape:  \d+   a*   .?
+    - A character class:             [abc]{3}   [a-z]*
     - A group:                       (\w+)+   (?:foo|bar)?
 
     A quantifier cannot follow another quantifier: a** a+* a{2}* and a{2}{3}
@@ -4901,7 +5869,7 @@ C. ESCAPE SEQUENCE REFERENCE
   \a       BEL      7       Bell / alert
   \e       ESC      27      Escape
   \f       FF       12      Form feed
-  \0       NUL      0       Null character
+  \0       NUL      0       Null character (not before a digit: see section 3.5)
   \xNN     --       --      Hex code; NN = two hex digits (00-FF)
 
   CLASS ESCAPES (match a category of character)
@@ -4940,11 +5908,26 @@ C. ESCAPE SEQUENCE REFERENCE
   \10, \11    Groups 10 and above, when the pattern has that many groups so far;
               otherwise \1 followed by a literal digit
   \k<name>    Text captured by named group (< doubled in Clarion literals)
+  \g{N}       Group N; \gN is the same, \g{-1} the last group opened before it
+  \k{name}  \k'name'  \g{name}  (?P=name)
+              The same as \k<name>
+
+  CALLS OF A GROUP AND CONDITIONS (see sections 3.11 and 3.12)
+
+  (?R) (?1) (?-1) (?+1) (?&name) (?P>name) \g<name>
+              The pattern of a group, or of the whole, used again
+  (?(1)a|b)   a when group 1 took part in the match, otherwise b
+
+  PROPERTIES, PLAIN TEXT, CONTROL CHARACTERS (see sections 3.13 and 3.5)
+
+  \p{Lu}      A character with this property; \P{Lu} one without it
+  \Q...\E     Plain text
+  \cX         Control character
 
   A backreference to a group that took no part in the match (an optional group
   that was skipped, or a group in another alternative) matches the empty string:
   (a)?b\1 matches 'b'. A reference to a group number the pattern does not have
-  compiles and never matches.
+  is a compile error.
 
   NOTE ON BACKSLASH IN CLARION
 
@@ -4964,7 +5947,7 @@ D. ANCHOR REFERENCE
   $        End of string (or end of line if (?m) is active)
   \A       Absolute start of string (ignores (?m) Multiline mode)
   \z       Absolute end of string (ignores (?m) Multiline mode)
-  \Z       Absolute end of string, or just before a final newline (\n or \r\n)
+  \Z       Absolute end of string, or just before a final newline (\n, \r or \r\n)
   \G       Position where the previous match ended (enforces contiguous matches)
   \b       Word boundary (between \w and \W characters)
   \B       Non-word boundary (position between two \w or two \W chars)
@@ -4974,6 +5957,8 @@ D. ANCHOR REFERENCE
   If findPos() is called with a pStart > 1, \A will *always* fail because
   the engine is not at the absolute start of the buffer. However, \G will
   successfully anchor to the exact pStart position passed to findPos().
+  (One exception: a lookbehind may look back past pStart, so an \A inside a
+  lookbehind can match. (?<=\Ab)a finds the a of 'ba' with a pStart of 2.)
 
   CARET ^ BEHAVIOUR
 
@@ -5024,13 +6009,13 @@ E. ASSERTION REFERENCE
     (?=.*(?<=\d))    lookahead that itself contains a lookbehind
 
   Multiple assertions at the same position are all evaluated independently:
-    (?<=USD)(?<!\$)\d+    two conditions that both must pass
+    (?<=USD)(?<!\$USD)\d+    two conditions that both must pass
 
   VARIABLE-LENGTH LOOKBEHIND
 
   The lookbehind sub-pattern may have variable length (e.g. quantified
   elements). The engine computes min/max lengths at compile time and tests
-  each possible length at match time, working from longest to shortest.
+  each possible length at match time, working from shortest to longest.
 
 -------------------------------------------------------------------------------
 F. MODIFIER REFERENCE
@@ -5048,6 +6033,8 @@ F. MODIFIER REFERENCE
   Multiple flags can be set in one token:
     (?im)     enable both case-insensitive and multiline
     (?-im)    disable both
+    (?i-m)    enable the first, disable the second
+    (?i:...)  for the part inside these brackets only
 
   SCOPE
 
@@ -5056,9 +6043,9 @@ F. MODIFIER REFERENCE
 
   CASE-INSENSITIVE DETAIL
 
-  When (?i) is active, literal tokens are stored in lowercase and matching is
-  performed against a lowercased copy of the subject. Character class bitmaps
-  include both cases. This design means zero per-character overhead at runtime.
+  When (?i) is active, literal tokens are stored in lowercase and character class
+  bitmaps include both cases. The text is not changed: each character is compared
+  through a table that gives its lower case (see section 5.6).
 
   From version 1.19 the letters above 127 are matched without regard to case too
   (an e-acute matches an E-acute). One case mapping is used for literals,
@@ -5067,7 +6054,8 @@ F. MODIFIER REFERENCE
 
   EXTENDED MODE DETAIL
 
-  In (?x) mode: spaces and tabs are silently dropped from the pattern.
+  In (?x) mode: spaces, tabs, line ends, vertical tabs and form feeds are silently
+  dropped from the pattern.
   A # character causes everything to its right up to the next newline to be
   discarded. To include a literal space, use '\ ' (backslash-space) or [ ].
   Character classes ([...]) are NOT affected by extended mode -- spaces inside
@@ -5083,10 +6071,14 @@ G. REPLACEMENT SYNTAX REFERENCE
   $&           Full match text (alternative to $0)
   $1 -- $9     Text of capturing group N
   $10+         Multi-digit group numbers (greedy -- $12 means group 12)
-  ${name}      Text of named capturing group
+  ${name}      Text of named capturing group. An unknown name inserts nothing. ${
+               followed by anything that is not a name and a } stays as text.
   ${1}         Text of group 1, the same as $1 - use it when a digit follows: ${1}2
   ${0}         The full match, the same as $0
   $$           A literal dollar sign
+
+  Spaces at the end of the replacement are put into the text too. Use clip() when
+  the replacement is in a STRING variable.
 
   A backslash has no special meaning in a replacement: '\$1' is a backslash
   followed by group 1. Write $$ for a dollar sign.
@@ -5212,9 +6204,8 @@ I. ASCII CHARACTER CODE REFERENCE
 J. UNICODE CONSIDERATIONS
 -------------------------------------------------------------------------------
 
-VitRegex operates on byte values (ASCII and extended ASCII, codes 0-255). It
-does not implement Unicode property escapes (\p{...}, \P{...}) or Unicode-aware
-case folding.
+VitRegex operates on byte values (ASCII and extended ASCII, codes 0-255). \p{...}
+and \P{...} work for the characters of the Windows code pages (section 3.13).
 
 UTF-8 TEXT
 
@@ -5243,7 +6234,8 @@ UTF-8 TEXT
     - For data that is reliably ASCII or contains non-ASCII only in fields you
       do not need to inspect with the regex, VitRegex is fully usable.
     - For full Unicode support, a dedicated Unicode-aware library would likely
-      be required. VitRegex is currently ASCII/Latin-1 only.  Having said that,
+      be required. VitRegex handles one-byte characters only (see section 3.13).
+      Having said that,
       VitRegex uses Capesoft's StringTheory and StringTheory has various methods
       to convert text including st.toAnsi() so you could try pre-processing the
       Unicode text prior to searching with VitRegex (note: this is just an idea
@@ -5326,30 +6318,58 @@ MIGRATING FROM OTHER REGEX LIBRARIES
   VitRegex is broadly PCRE-compatible. Claude lists some differences from other flavours:
 
   PCRE / PCRE2:
-    - VitRegex does not support: (?R) recursion, (?1) sub-routine calls,
-      (?(condition)yes|no) conditionals, \p{} Unicode properties,
-      (*VERB) control verbs, possessive character class shortcuts.
+    - Recursion, calls of a group, conditions, \p{...} and \Q...\E are supported
+      from version 1.22. \p{...} knows the Windows code pages, not UTF-8.
+    - A condition on a named group is written (?(<name>)...) or (?('name')...),
+      not (?(name)...).
+    - VitRegex does not support: (?|...), \X, \N{U+41} and (*VERB) control verbs.
+    - A backreference to a group that took no part in the match matches the
+      empty text in VitRegex. In PCRE and Perl it does not match.
+    - Without (?s) a dot does not match a CR in VitRegex, so that lines ending
+      with CR LF are handled well. In most other engines it does. Where a pattern from
+      elsewhere has .*\n write .*\R
     - Variable-length lookbehind is supported by VitRegex (PCRE2 only; PCRE1 requires
       fixed length).
     - \K and \R and \G are supported by VitRegex.
 
+    - A counted group whose contents can match nothing: the engines do not agree
+      what the count means there. (b||a){2,3} on 'ab' matches 'ab' in VitRegex
+      and Perl, and 'a' in PCRE2. Write the group so that it always takes a
+      character, here (b|a){0,3}, and all of them agree.
+
+    - Possessive quantifiers on \d, \w and the like are supported: \d++ works.
+
   JavaScript (ECMAScript):
+    - $ also matches before a line end that ends the text: ^\d+$ accepts '123'
+      followed by an LF. Write \z for the very end.
+    - [] and [^] are errors, and []abc] is a set that holds a ].
+    - \v is any vertical space here, and only the vertical tab there. \s does not
+      hold the vertical tab and the form feed.
     - VitRegex uses \d{n,m} braces; in JavaScript these are the same.
     - Named groups use (?<name>...) syntax (same as modern JavaScript but remember to double < to '<<').
     - Lookbehind is supported in VitRegex (not available in older JS engines).
     - No need to use the /g flag -- matchAllRegex() handles global matching.
 
+  Python:
+    - \Z is \z here. VitRegex reads \Z as PCRE does: also before a last line end.
+    - \v and \s differ as they do for JavaScript.
+
   .NET:
+    - Groups with a name are counted together with the others, from left to
+      right. In .NET they get the last numbers.
+    - [a-z-[aeiou]], a set without some characters, is not supported. It is read
+      as a set and then plain text. Write (?![aeiou])[a-z].
     - Named groups use (?<name>...) (same as .NET).
     - Balancing groups (?<name-other>...) are not supported.
     - A group name holds only letters, digits and _.
-    - No (?i:...) option groups. Put the modifier inside a group instead:
-      (?:(?i)abc) - a modifier ends with the group it is in.
+    - Option groups work: (?i:abc) and (?i-s:abc). The letter n of .NET is not
+      supported.
 
   POSIX (grep, awk):
     - VitRegex implements both Perl/PCRE syntax *and* POSIX syntax for
       character classes, so [:digit:], [:alpha:], [:alnum:], [:space:],
-      [:blank:], [:lower:], [:upper:], [:xdigit:], [:punct:] are all supported
+      [:blank:], [:lower:], [:upper:], [:xdigit:], [:punct:], [:word:],
+      [:cntrl:], [:graph:], [:print:], [:ascii:] are all supported
     - In POSIX ERE, + and ? are standard; in VitRegex they are too.
     - POSIX BRE \( \) escaping is not used; VitRegex uses unescaped ( ).
 
@@ -5392,5 +6412,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ===============================================================================
-End of VitRegex Documentation -- Version 1.21 -- 21st December 2026
+End of VitRegex Documentation -- Version 1.22 -- 28th December 2026
 ===============================================================================

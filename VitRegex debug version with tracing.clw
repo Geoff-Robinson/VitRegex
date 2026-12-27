@@ -29,6 +29,374 @@
 ! requires Capesoft's StringTheory
 !===============================================================================
 !
+! 2026-12-28 version 1.22 - new functionality, optimisations and bug fixes.
+!  Everything has tests: the suite now has 5,334 tests (3572 new).
+!
+!  New in patterns
+!
+!  Many patterns written for Perl, PCRE, .NET or Python now work as they are.
+!  The manual has examples of each form (sections 3.5, 3.6 and 3.10 to 3.13).
+!  - Recursion: a pattern can use itself, or one of its groups, again.
+!    '\((?:[^()]++|(?R))*+\)' finds a pair of brackets with everything between
+!    them, however deep other brackets are nested inside. '(?1)', '(?-1)' and
+!    '(?+1)' call a group by number, '(?&name)', '(?P>name)' and '\g<name>' by
+!    name.
+!  - Conditions: '(?(1)yes|no)' goes on with 'yes' when group 1 took part in
+!    the match, and with 'no' when it did not. A condition can also be a group
+!    name, '(?(<name>)...)', a lookahead or lookbehind, '(?(?=\d)...)', or a
+!    test for recursion, '(?(R)...)'.
+!  - '(?(DEFINE)...)' holds groups that are only there to be called, so a long
+!    pattern can be built from named parts.
+!  - '\p{L}', '\p{Lu}', '\p{Greek}' and the like: letters, capitals, digits,
+!    punctuation, currency signs or one script, also above character 127.
+!    '\P{...}' is the opposite, and both work inside '[...]'. The code page is
+!    that of Windows. Set the new property 'codePage' for a text in another
+!    one.
+!  - '\Q...\E': everything between the two is plain text, so '\Q(a+b)*2\E'
+!    needs no other backslashes.
+!  - '(?P<name>...)' and '(?'name'...)' are other ways to write a named group.
+!    '(?P=name)', '\k{name}' and '\k'name'' refer to one.
+!  - '\g1', '\g{1}', '\g{name}' and '\g{-1}' are backreferences. '\g{-1}' is
+!    the last group that was opened before it.
+!  - '\cA' to '\cZ' are the control characters 1 to 26.
+!
+!  Things that went wrong in 1.21
+!  - A possessive group with a minimum of 2 or more now works inside a
+!    lookbehind. '(?<=(?:a|ab){2}+)c' could match, or fail to match, in the
+!    wrong place.
+!  - A possessive group with a minimum of 2 or more, as in '^(?:a|ab|c){2,}+$',
+!    works on a long text again. In 1.21 it could miss the match when the group
+!    repeated more than about a thousand times. A simpler one such as
+!    '^(?:a|b){2,}+$' found its match, but with a message that a limit was
+!    reached; the message is gone.
+!  - A negative lookahead or lookbehind that repeats a group with a '|' in it,
+!    as in '^(?!"(?:[^"\\]|\\.)*"$)', works on a long text again when no two of
+!    the alternatives can start with the same character. In 1.21 the search was
+!    given up, with a message.
+!  - 'matchAll()', 'split()' and 'replace()' keep the message in 'lastError'
+!    when one of their searches reached a limit. In 1.21 a later search in the
+!    same call could remove it, so nothing said that a match may have been
+!    missed.
+!  - A group that '{0}' removed no longer counts as a second group with the
+!    same name: '(?<n>a){0}(?<n>b)' and '(?<n>a)(?<n>b){0}' compile.
+!  - '${0000000001}' in a replacement is group 1. A number with many leading
+!    zeros inserted nothing.
+!
+!  Searching
+!  - When a search reaches 'maxRecursionDepth' it now stops at once and falls
+!    back in the right place. Before, a group later in the pattern, or a
+!    counted group inside a repeated one, could hide the limit. The result was
+!    a wrong match or a missed one, with no message: '^(?:[a-z]|(?:\d\d){2})+$'
+!    did not match 1,175 letters.
+!  - '(?<=\R)' and '(?<!\R)' treat a CR LF as one line end. Before, '(?<=\R)'
+!    matched between the two, so a replace could put text inside a line end.
+!  - 'matchAll()' looks for a group name first, and then for a group number, as
+!    'getNamedGroup()' does. A name that starts with a digit, such as '2a', was
+!    taken as the number 2.
+!  - A list with thousands of alternatives, as in '^(?:word1|word2|...)$',
+!    finds all its words. Before, each alternative used one level of
+!    'maxRecursionDepth', so words after about the 3,490th were missed, with a
+!    message.
+!  - Very large counts, as in '(?:[ab]{65536}){65535}', no longer go wrong when
+!    the longest or shortest possible match is worked out.
+!  - A counted group inside a group with an exact count, as in
+!    '^(?:(?:\d\d,){4}\n){250}$', no longer becomes very slow and then misses
+!    the match when a long text makes it reach 'maxRecursionDepth'.
+!  - A repeated group no longer uses 'maxRecursionDepth' for its repetitions
+!    when each of them can match in one way only. This covers '(?:\w+,)+',
+!    '(?:[^\n]*\n)+' and '(?:(\d)|([a-z]))+', for example. A list of thousands
+!    of fields or lines is matched without a message about the limit, also
+!    inside a negative lookahead or lookbehind. The same holds when each
+!    repetition ends with something that repeats and neither the next
+!    repetition nor what follows can begin with one of its characters, as in
+!    '^(?:\w+\s+)+end' or '^(?:"[^"]*" *)+$'.
+!  - A search with no pattern compiled says so in 'lastError'. Before, it found
+!    nothing and 'lastError' was empty. After a compile that failed, the
+!    message of that compile stays, because it says what is wrong with the
+!    pattern.
+!  - 'matchAll()' reads a group number as 'replace()' does: leading zeros do
+!    not count, so '0000000001' is group 1 and '00' is the whole match. When
+!    the pattern has no group with the name or number asked for, 'lastError'
+!    says so. Before, a wrong name looked the same as "nothing found".
+!  - '${2}' where a group has the NAME '2' and took no part in the match
+!    inserts nothing, and 'matchAll()' agrees. Before, 'replace()' then
+!    inserted group number 2.
+!  - 'split()' of a plain text such as a comma, and any search that is refused,
+!    no longer keep the groups of the search before.
+!  - 'replace()' keeps the encoding settings of the StringTheory it changes.
+!    Before, they went back to the defaults.
+!  - 'recursionExceeded', 'flowStepsExceeded' and the groups always speak of
+!    the last search, also when that search was refused because its start was
+!    0. The message about a start of 0, or about a limit, goes away with the
+!    next search, whichever method makes it. Compiling another pattern clears
+!    the two flags as well.
+!  - 'getGroupIndex('')' returns 0. Before, it returned the first group without
+!    a name.
+!  - A lookahead or lookbehind that holds a repeated group and no capturing
+!    group, as in 'a(?=(?:\w+,)+)x', no longer takes more memory at every place
+!    of the text where it is tried. Before, the memory grew with the square of
+!    the length of the text, so one search of a long text could use up the
+!    memory of the program; the answers were right.
+!  - A reference to a StringTheory that has no object (it is NULL, because
+!    'NEW' was forgotten, for example) no longer ends the program when it is
+!    given as the text or as the pattern. Nothing is found, and 'lastError'
+!    says that the StringTheory is NULL.
+!  - A repeated group round something that repeats itself, such as '(.*)+\d',
+!    '(\w+)+\d' or '(a+)+[bc]', no longer runs into 'maxFlowSteps' on a short
+!    text. Before, '(.*)+\d' found nothing in the 20 characters 'aa---1
+!    AAAAAAaaaaaa', and 'lastError' said that a match may have been missed; now
+!    it finds 'aa---1'. A way of matching that has failed at a place is not
+!    tried there again. This does not hold for a pattern with a backreference,
+!    a call or a condition, nor inside a lookahead, a lookbehind, or an atomic
+!    or possessive group.
+!  - 'matchAll()', 'split()' and 'replace()' take a CR LF as one line end when
+!    they step over an empty match. Before, a pattern that can match nothing,
+!    such as '.*' or 'x*', was matched once more between the CR and the LF, so
+!    'replace()' of '.*' by '<$0>' wrote '<>' inside the line end. A match that
+!    takes text is still found there.
+!  - New property 'maxSearchTime': the longest time one call may take, in
+!    hundredths of a second. It is 0, no limit, unless you set it. When the
+!    time is up the search stops, 'searchTimedOut' and 'recursionExceeded' are
+!    set, and 'lastError' says so. It is meant for patterns or texts that come
+!    from outside. The searches of one 'matchAll()', 'split()' or 'replace()'
+!    count together.
+!  - A repeated group inside a repeated group, as in '(?:(a|b)+,)+;', no longer
+!    leaves the warning "a match may have been missed" on a long text when
+!    nothing can have been missed. The warning still comes when it could.
+!  - The message for a start position below 1 says so. Before, it spoke of a
+!    "zero start position" for a negative one too.
+!  - 'getGroup()', 'getNamedGroup()' and 'debugInfo()' no longer end the
+!    program when the memory of the text that was searched, a long one, has
+!    been released since. They give nothing, and 'lastError' says why. After a
+!    plain 'free()' the StringTheory object keeps its memory, so the old
+!    characters may still be given. Read the groups before you free or change
+!    the text.
+!  - 'match()' with a text and a pattern in strings has no default for the
+!    start position any more. It could never be used: Clarion took a call
+!    without a start for another form of 'match()'. No call needs to be
+!    changed.
+!
+!  Reading the pattern
+!  - New: '(?i:...)' sets a mode for one group only, as in Perl, PCRE and .NET.
+!    '(?i:error) \d+' finds 'Error 12', and the rest of the pattern keeps its
+!    own modes. 'm', 's' and 'x' work in the same way, several letters may
+!    stand together, and a '-' turns modes off: '(?i-s:...)', '(?-i:...)'. The
+!    group captures nothing. Before, this was an error.
+!  - More than 1000 brackets inside each other are an error. Before, many
+!    thousands of them could end the program.
+!  - '\k<name>' works when several groups share the name: it means the one that
+!    took part in the match. Before, it always meant the first of them, so
+!    '(?:(?<q>")|(?<q>'))\w+\k<q>' left the closing quote out of ''abc''.
+!  - A comment between a character and its quantifier no longer changes what is
+!    repeated. In 'ab(?#note)*' the '*' repeats the 'b'. Before, it repeated
+!    'ab'.
+!  - A blank or a comment may stand between a quantifier and its '+' or '?':
+!    '(?x) a + +' is 'a++', and 'a+(?#note)?' is 'a+?'. Before, this was an
+!    error.
+!  - 'a{0}{2}' is an error, as 'a{2}{3}' is. Before, the '{2}' was read as
+!    plain text.
+!  - '\0' followed by a digit is an error. Before, '\012' quietly meant a null
+!    and then '12', where other engines read an octal code. Write '\x0A' for
+!    the character, or '\x001' for a null and a '1'.
+!  - '\N{' is an error when no count follows, as in '\N{U+41}' or '\N{name}',
+!    which mean a character by its number or name in Perl. Before, they were
+!    read as '\N' and then plain text. '\N{3}' is three characters, as before.
+!  - The message for '\x' without two hex digits after it says where it stands.
+!    Before, it said "at end of pattern" also when it was not at the end.
+!  - '[:cntrl:]', '[:graph:]', '[:print:]' and '[:ascii:]' are added to the
+!    POSIX names.
+!  - '\b{wb}', '\B{sb}' and the like are an error. In Perl and PCRE2 they are
+!    other kinds of word boundary. Before, they were read as '\b' and then the
+!    plain text '{wb}'. For that text write '\b\{wb}'.
+!  - '(?xx)' is an error. In Perl and PCRE2 it also skips blanks inside
+!    '[...]'. Before, it was read as '(?x)'.
+!  - A backreference to a group the pattern does not have, as in '(a)\2', is an
+!    error. Before, it never matched, without a message. A group that opens
+!    later in the pattern is still allowed, as in '(?:\2|(a))(b)'.
+!  - '[[.a.]]' and '[[=a=]]' are an error, and so are the empty '[[..]]' and
+!    '[[==]]'. Before, they were quietly read as something else. In a class
+!    that holds a '[', such as '[[=>=]', write it as '\['.
+!  - A hyphen straight after a set is an ordinary character, as in Perl:
+!    '[\d--/]' is a digit, a hyphen or a slash. Before, '--/' was read as a
+!    range, so it matched a dot too.
+!  - A hyphen just before a POSIX name is an ordinary character, as in Perl: '[
+!    -[:alpha:]]' is a blank, a hyphen or a letter. Before, it was read as a
+!    range.
+!  - '[[:^upper:]]' and '[[:^lower:]]' without regard to case mean "not a
+!    letter". Before, they matched every character.
+!  - A blank after a POSIX name, as in '[[:digit :]]', is an error, as any
+!    other unknown name is. It is an error after a hyphen too: '[+-[:digit :]]'
+!    was read as a set of single characters.
+!  - A pattern that ends with '(?' gives the message "Incomplete (? construct
+!    at end of pattern". Before, the message spoke of a '?' with nothing to
+!    repeat.
+!  - The message about a group name used twice gives the place where the second
+!    group starts. Before, it gave the place where the name ends.
+!
+!  Replacements
+!  - '${' starts a group name only when a name and a closing brace follow. A
+!    name cannot hold a blank, '$', '{', '}' or '\'. Anything else stays as
+!    text: before, '${ $1 ${n}!' lost everything up to the closing brace.
+!
+!  Speed
+!  - A pattern that starts with something repeated without limit, such as
+!    '\w+\d', '.*X', '\s+$' or 'a+\d', is much faster on a long run of
+!    characters that does not match. Before, twice the text took four times as
+!    long. This also holds when the repeated part is captured or stands in a
+!    group, as in '(\w+)\d' or '(?<name>[a-z]+)\s*=', when an optional part
+!    comes first, as in '\s*\w+\d', and when the pattern has alternatives, as
+!    in '"[^"]*"|\w+='.
+!  - A pattern that starts with a repeated group, such as '(?:ab)+\d',
+!    '(?:[a-z]+ )+\d' or '(?:\w+\.)+\d', is much faster on a text that does not
+!    match.
+!  - A pattern that starts with fixed text and has more fixed text further on,
+!    such as 'a\d+b\d+c', is much faster on a long text that holds the start
+!    many times and no whole match.
+!  - A pattern that starts with '\b', '\B', '\K', a lookbehind, a lookahead or
+!    a multi-line '^', such as '\b[A-Z]\w+', '(?<=\$)\d+' or '(?m)^#\w+', is
+!    about two to three times faster on a long text. It is now tried only where
+!    the text has a character the match can begin with.
+!  - A pattern that starts with a group inside a group, such as '((a|b)c)',
+!    '((Mr|Mrs|Ms)\.?) (\w+)' or '(?:(?:Mon|Tues)day|Sunday)', is tried only
+!    where the text has a character the match can begin with. It is much faster
+!    on a long text with few matches.
+!  - A lookbehind without an upper limit, such as '(?<=\w+=)' or
+!    '(?<=name:\s*)', is much faster on a long text. It looks back only where
+!    the characters before can end it, only as far as the characters can belong
+!    to it, and it tries only the places where it can start. When it begins
+!    with something that repeats, as '\w+' in '(?<=\w+==)' or '(?:ab)+' in
+!    '(?<=(?:ab)+=)', only the least number of repetitions is looked for,
+!    because that is enough. On a word of 8,000 letters '(?<=\w+==)\d' stopped
+!    with a message about 'maxMatchSteps'; it now takes no time that can be
+!    measured.
+!  - A lookbehind that begins with '^' or '\A', such as '(?<=^[^=]*)' or
+!    '(?m)(?<=^[^,]*,)', is tried only from the start of the text, or with a
+!    multi-line '^' only from the start of a line. It is much faster on a long
+!    line.
+!  - Patterns such as '(?:(?:\d{1,3}\.){3}\d{1,3};)+!' no longer become very
+!    slow when a long text makes them reach 'maxRecursionDepth'.
+!  - A group that is matched once, or an optional one, costs much less, with or
+!    without a capture. Everyday patterns such as '(\w+)=(\S+)', '(\w+) (\w+)'
+!    or '(\d+)-(\d+)-(\d+)' take about half the time, or less.
+!  - A class, '\d', '\w', '\s' and the like, or a dot, without a quantifier is
+!    matched about twice as fast, and so are several of them in a row, as in
+!    '\d\d\d\d-\d\d-\d\d'.
+!  - A repeated character that is followed by a single character, such as
+!    '"[^"]*"', '\w+@' or '.*?;', is faster where it does not match, because
+!    the next character of the text is looked at first. This also holds when
+!    the repeated character is captured, when the next character is, or when
+!    optional characters stand between the two, as in '(\w+)=(\d+)',
+!    '"([^"]*)":', '\w+\s*=' or '([a-z]+)(\d+)'.
+!  - A search that fails on a repeated group is about twice as fast when each
+!    repetition can match in one way only: '"(?:[^"\\]|\\.)*"' on a text with a
+!    quote that is never closed did the work twice.
+!  - A repeated group that can match in more than one way, or that is lazy or
+!    has a count, is faster: '(\w+ )*?fox', '(?:\w+\s+){5}fox',
+!    '(?:(\w+)\s+){3}' and '((\w+),)*x\d' take a quarter to a half less time.
+!  - A group that captures nothing round a single character, with the
+!    quantifier on the group, as in '(?:\w)+', '(?:\d){4}' or '(?:.)+?', is
+!    matched as '\w+', '\d{4}' and '.+?' are: three to seven times faster on a
+!    long text. The same holds for '(?>\d+)', which is matched as '\d++'.
+!  - Brackets that only group, with no quantifier, no '|' and no capture, as in
+!    '(?:\w+)=\S+', cost nothing: the pattern is matched as it would be without
+!    them. They use no recursion depth any more, so a very long pattern made of
+!    them no longer runs into 'maxRecursionDepth'.
+!  - A list of alternatives inside a group, as in '\w+(?:=x|\.y|:z)' or
+!    '\d(?:us|ms|ns)', is tried about a third faster where none of them
+!    matches.
+!  - A list of three or more words, such as 'error|warning|fatal|info' or
+!    '\b(?:if|else|end|loop|while)\b', is much faster when the list is long. At
+!    each place only the words that begin with the character found there are
+!    tried, so a long list takes little longer than a short one. Before, the
+!    time grew with the number of words. This holds when every alternative
+!    begins with a plain character, also under '(?i)'.
+!  - '\b' and '\B' are tested faster. A pattern that asks for a word boundary
+!    at many places of a long text, such as '\b[a-z]\b' or '\b\w+\b\d', takes
+!    about a third less time.
+!  - A backreference that is tried very often, as in '(["']).*?\1',
+!    '<(\w+)>.*?</\1>' or '(\w)\1' on a long text, is a little faster.
+!  - A group that is repeated by a backreference up to the end of the text, as
+!    in '(\w+)\1$', is much faster on a long text. Before, 6,000 characters
+!    could take 40 seconds.
+!  - A repeated group that is followed by something the text does not have,
+!    such as '(?:\w+,)+;', '(?:(?:a|b)+,)+;' or '(?:\w+,)*;', is much faster on
+!    a long text. When everything after the end of one repetition has been
+!    tried and has failed, a later start that comes to the same end does not
+!    try it again. No place is left out as a start.
+!  - A group that only chooses between single characters, as in '(?:a|b)+' or
+!    '(a|b|\d)', is matched as the class '[ab]' or '[ab\d]' is.
+!  - Brackets round the whole pattern, as in '(?:.+foo|\z)', no longer make it
+!    slower than the same pattern without them.
+!  - A pattern with the end of the text as one of its alternatives, as in
+!    '.{2,}foo$|\z', is much faster on a very long line.
+!  - A pattern that can only end at the end of the text, such as '(\w+)\s*$',
+!    '\d{4}$', '\s+\z' or 'yes$|no$', is not tried from the start of a long
+!    text any more, only as far back as a match can reach. On 256 KB such a
+!    search took up to a second and now takes no time that can be measured.
+!    This does not apply to '$' in multi-line mode, or to a pattern that can
+!    take every character, such as '\S+\s*$'.
+!  - A pattern that starts with a lookbehind that ends with fixed text, such as
+!    '(?<=user=)\w+' or '(?<=\d\d cm)\w+', searches for that text and tries
+!    only the place after it. With alternatives, as in '(?<=user=|name=)\w+',
+!    it searches for what all of them end with.
+!  - Fixed text is also searched for when it follows '\b', '\B', a multi-line
+!    '^', '\K' or a lookaround, as in '\bERROR\b', '(?m)^Subject: ' or
+!    '(?i)\bthe\b': two to five times faster on ordinary text.
+!  - A pattern that starts with fixed text and then something repeated without
+!    limit that could take that text too, such as 'a\w+\d' or 'ab\w*!', is much
+!    faster on a long run of characters that does not match.
+!  - When one place of a search reaches 'maxRecursionDepth' in a repeated group
+!    and the search goes on, the places after it stay fast.
+!  - A place where no match can start is not tried, so a limit that only such a
+!    place would have reached is not reached, and its message does not come.
+!  - 'matchAll()', 'split()' and 'replace()' stay fast after one of their
+!    searches reached a limit, and a search that reaches one ends sooner.
+!  - Long patterns compile much faster: a list of 5,000 alternatives takes
+!    about 0.1 second instead of 5.
+!  - A pattern that holds very many '{' that open no quantifier and have no '}'
+!    near them compiles in a time that grows with its length, not with the
+!    square of it.
+!  - An object that searches many large texts with different patterns uses less
+!    memory: a buffer of more than 64 KB is given back after use.
+!
+!  Debugging
+!  - 'debugInfo()' also shows 'lastError', the three limit flags and the modes
+!    ('i', 's', 'm') of each token, and says when no pattern is compiled. Its
+!    file name may hold a whole path, such as 'C:\logs\myregex'.
+!  - 'debugInfo()' says 'group 1 has no name' for a group without a name.
+!    Before, it showed 'group 1 name = ' with nothing after it.
+!  - Debug version: in 'replace()', a trace line that was meant to show where
+!    the text is in memory wrote the whole text instead, once for every '$1' of
+!    every match. It now shows the address.
+!  - Debug version: four trace lines of 'tryMatch' were tagged
+!    '[Vitregex.tryMatch]', with a small r. They are now tagged
+!    '[VitRegex.tryMatch]' like the others, so a filter on that tag shows them
+!    all.
+!  - Debug version: new property 'traceMaxChars'. Set it to show only that many
+!    characters of the text in the trace lines that show the whole text. It is
+!    0, no limit, unless you set it.
+!  - Debug version: it no longer opens a message box when it finds a token
+!    without characters, which should never happen. 'lastError' and the trace
+!    say so.
+!
+!  Documentation
+!  - The advice on 'maxRecursionDepth' is corrected: the default of 3500 is
+!    close to what the normal stack can hold, so a higher value such as 4096
+!    needs a larger stack. To limit the time of a search, lower 'maxMatchSteps'
+!    and 'maxFlowSteps'.
+!  - Several examples did less than they said, and are corrected: the phone
+!    number check on a fixed STRING (it needs 'clip'), the dates with one-digit
+!    days and months, the CSV loop, the numbers with thousand separators, the
+!    times, and the IP addresses.
+!  - The replace example with named groups had no start position, so it
+!    replaced nothing. It is corrected.
+!  - New: always give the start position with a pattern in a string, use 'clip'
+!    on a replacement in a STRING, where 'split()' begins, and when to read the
+!    groups (before the text is changed).
+!  - New: how to use VitRegex in an application of several DLLs. The lines for
+!    the export list are in the new file 'VitRegex exports.txt'.
+!  - The error message list is complete.
+!
 ! 2026-12-21 version 1.21 - bugfix release.
 !  Every fix has tests: the suite now has 1,761 tests (124 new).
 !
@@ -837,21 +1205,32 @@ MEMBER
 
   map
     module ('')
-      vrToLower (byte char), byte, name('Cla$isftoLower'),dll(DLL_Mode)
-      vrToUpper (byte char), byte, name('Cla$isftoUpper'),dll(DLL_Mode)
       vrMemCmp  (long buf1,  long buf2, unsigned count), long, name('_memcmp'),dll(DLL_Mode)
       vrMemiCmp (long buf1,  long buf2, unsigned count), long, name('_memicmp'),dll(DLL_Mode) ! case insensitive
       vrMemSet  (long dest,  long char, unsigned count), long, proc, name('_memset'),dll(DLL_Mode)
-     !vrMemCpy  (long dest,  long src,  unsigned count),pascal,name('RtlMoveMemory')
+      vrMemCpy  (long dest,  long src,  unsigned count), long, proc, name('_memcpy'),dll(DLL_Mode)
     end
     module ('user32')
       vrCharLowerBuff (long lpsz, ulong cch), ulong, pascal, raw, proc, name('CharLowerBuffA')
       vrCharUpperBuff (long lpsz, ulong cch), ulong, pascal, raw, proc, name('CharUpperBuffA')
     end
-    vrFoldInit ()                                       ! fills foldLower and foldUpper (once)
-    vrFoldCmp  (long buf1, long buf2, long count), long ! case insensitive compare: 0 = the same
+    module ('kernel32')
+      vrGetACP (), ulong, pascal, raw, proc, name('GetACP')
+      vrReadMemory (long hProcess, ulong lpAddress, long lpBuffer, ulong nSize, long lpRead), long, pascal, raw, proc, name('ReadProcessMemory')
+      vrTickCount  (), long, pascal, name('GetTickCount')
+    end
+    vrFoldInit ()                                                    ! fills foldLower and foldUpper (once)
+    vrFoldCmp  (long buf1, long buf2, long count), long              ! case insensitive compare: 0 = the same
     vrFindNoCase (*string pText, long pStart, *string pNeedle), long
-    vrLowerSt  (StringTheory pSt)                       ! lower case in place
+    vrLowerSt  (StringTheory pSt)                                    ! lower case in place
+    vrAddChar  (*string pSet, long pChar, bool pNoCase)              ! adds a character to a set of 256 bits
+    vrPosixAt  (StringTheory pSt, long pPos), long                   ! does a [:name:] stand at pPos?
+    vrAddLen   (long pSum, long pLen, long pTimes), long             ! pSum + pLen * pTimes, but never more than vrMaxLen
+    vrDropSearchMsg (StringTheory pError)                            ! empties lastError when its message is about an earlier search
+    vrSearchOk (vitRegex pRx, long pStart, string pMethod), bool     ! the start of match, matchAll and split: can they search?
+    vrCrLfAt   (StringTheory pText, long pPos), bool                 ! does a CR LF stand at this place?
+    vrNullText (vitRegex pRx, string pMethod)                        ! the text given to a search is a reference without an object
+    vrPropertySet (vitRegex pRx, string pName, *string pSet), bool   ! the characters of a property, for \p{..}
   end
 
 ! Case mapping. ONE mapping is used everywhere a pattern is matched without regard to case: the one Windows gives
@@ -860,7 +1239,8 @@ MEMBER
 ! where Windows lowers two letters of one case set to different letters), foldUpper[c+1] its upper case.
 foldLower            string(256),static
 foldUpper            string(256),static
-foldMixed            byte(0),static                     ! a case set whose letters Windows lowers to different letters: vrLowerSt maps each byte by foldLower too
+foldAgrees           byte,static                                     ! 1: characters that _memicmp takes as equal have the same case key (see analyseAltLists)
+vrMaxLen             equate(1000000000)                              ! the longest length counted: more than any text
 
 ! The case tables are filled when the program (or the DLL that holds VitRegex) starts: Clarion constructs this
 ! module-level object then, on the main thread, before any thread can make a VitRegex object. After that the tables
@@ -896,6 +1276,10 @@ upperBitmap          string('<0,0,0,0,0,0,0,0,254,255,255,7,0,0,0,0,0,0,0,0,0,0,
 xdigitBitmap         string('<0,0,0,0,0,0,255,3,126,0,0,0,126,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 blankBitmap          string('<0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 punctBitmap          string('<0,0,0,0,254,255,0,252,1,0,0,248,1,0,0,120,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+cntrlBitmap          string('<255,255,255,255,0,0,0,0,0,0,0,0,0,0,0,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+graphBitmap          string('<0,0,0,0,254,255,255,255,255,255,255,255,255,255,255,127,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+printBitmap          string('<0,0,0,0,255,255,255,255,255,255,255,255,255,255,255,127,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
+asciiBitmap          string('<255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0>'),static
 
 !===============================================================================
 ! vrFoldInit - fill the two case tables from Windows (system ANSI code page)
@@ -904,6 +1288,7 @@ vrFoldInit  Procedure()
 lowTab  string(256),auto
 upTab   string(256),auto
 keyTab  string(256),auto
+codes   string(256),auto   ! every character at its own place
 setOf   byte,dim(256),auto ! the smallest code of each character's case set
 mixed   byte,dim(256)      ! 1 at the smallest code of a set whose members Windows lowers to different letters
 x       long,auto
@@ -914,8 +1299,11 @@ moved   long,auto
     lowTab[x] = chr(x - 1)
   end
   upTab = lowTab
-  vrCharLowerBuff(address(lowTab), 256)
-  vrCharUpperBuff(address(upTab), 256)
+  codes = lowTab
+  loop x = 0 to 255  ! one at a time: in a longer text a double-byte Windows (Chinese, Japanese, Korean) reads some codes as pairs
+    vrCharLowerBuff(address(lowTab) + x, 1)
+    vrCharUpperBuff(address(upTab) + x, 1)
+  end
   lowTab[1] = chr(0) ! character 0 stays character 0
   upTab[1] = chr(0)
   ! the case sets: a character, its lower case and its upper case belong together
@@ -938,18 +1326,24 @@ moved   long,auto
     if lowTab[x] <> lowTab[setOf[x] + 1] then mixed[setOf[x] + 1] = 1.
   end
   ! the key: the Windows lower case, or in a mixed set the set's smallest code
-  k = false
   loop x = 1 to 256
     if mixed[setOf[x] + 1]
       keyTab[x] = chr(setOf[x])
-      k = true
     else
       keyTab[x] = lowTab[x]
     end
   end
-  foldMixed = k
   foldLower = keyTab
   foldUpper = upTab
+  moved = true       ! do the two ways of vrFoldCmp agree on every pair of characters?
+  loop x = 0 to 254
+    loop k = x + 1 to 255
+      if keyTab[x + 1] = keyTab[k + 1] then cycle.
+      if vrMemiCmp(address(codes) + x, address(codes) + k, 1) = 0 then moved = false ; break.
+    end
+    if ~moved then break.
+  end
+  foldAgrees = moved
 
 !===============================================================================
 ! vrFoldStart.Construct - fill the case tables when the program starts
@@ -1007,13 +1401,284 @@ first string(1),auto
 vrLowerSt  Procedure(StringTheory pSt)
 x  long,auto
   code
-  if pSt._dataEnd < 1 then return.
-  vrCharLowerBuff(address(pSt.valuePtr), pSt._dataEnd)
-  if foldMixed ! a set Windows lowers to different letters: to its key
-    loop x = 1 to pSt._dataEnd
-      pSt.valuePtr[x] = foldLower[val(pSt.valuePtr[x]) + 1]
+  loop x = 1 to pSt._dataEnd
+    pSt.valuePtr[x] = foldLower[val(pSt.valuePtr[x]) + 1]
+  end
+
+!===============================================================================
+! vrAddLen - pSum + pLen * pTimes for the lengths worked out from a pattern, held at vrMaxLen
+!===============================================================================
+! (a pattern such as (?:[ab]{65536}){65535} asks for more characters than a LONG can count)
+!===============================================================================
+vrAddLen   Procedure(long pSum, long pLen, long pTimes)
+total  real,auto
+  code
+  total = pLen
+  total = total * pTimes + pSum
+  if total > vrMaxLen then return vrMaxLen.
+  return total
+
+!===============================================================================
+! vrAddChar - put a character in a set of 256 bits; without regard to case: every character of its case set
+!===============================================================================
+vrAddChar  Procedure(*string pSet, long pChar, bool pNoCase)
+setBytes  byte,dim(32),over(pSet)
+fold      long,auto
+y         long,auto
+  code
+  setBytes[bshift(pChar, -3) + 1] = bor(setBytes[bshift(pChar, -3) + 1], bshift(1, band(pChar, 7)))
+  if pNoCase
+    fold = val(foldLower[pChar + 1])
+    loop y = 0 to 255
+      if val(foldLower[y + 1]) = fold
+        setBytes[bshift(y, -3) + 1] = bor(setBytes[bshift(y, -3) + 1], bshift(1, band(y, 7)))
+      end
     end
   end
+
+!===============================================================================
+! vrPosixAt - 1 when a POSIX name, as [:digit:] or [:^digit:], stands at pPos of the class text, else 0
+!             (a name that is not known, as [:digit :], counts too: the class reader refuses it)
+!===============================================================================
+vrPosixAt  Procedure(StringTheory pSt, long pPos)
+x  long,auto
+  code
+  if pPos + 4 > pSt._dataEnd then return 0.
+  if pSt.valuePtr[pPos] <> '[' or pSt.valuePtr[pPos+1] <> ':' then return 0.
+  x = pPos + 2
+  if pSt.valuePtr[x] = '^' then x += 1.
+  pPos = x                     ! where the name itself starts
+  loop while x < pSt._dataEnd
+    case val(pSt.valuePtr[x])
+    of 58                      ! ':'
+      return choose(pSt.valuePtr[x+1] = ']' and x > pPos)
+    of 91 orof 92 orof 93      ! [ \ ]: not a name
+      return 0
+    end
+    x += 1                     ! any other character belongs to the name, as in the class reader
+  end
+  return 0
+
+!===============================================================================
+! vrDropSearchMsg - empty lastError when its message is about an earlier search
+!===============================================================================
+! A message of compileRegex stays: it speaks of the pattern, which is still the same.
+!===============================================================================
+vrDropSearchMsg  Procedure(StringTheory pError)
+x  long,auto
+  code
+  if pError._dataEnd < 12 or pError.valuePtr[1 : 10] <> '[VitRegex.' then return.
+  x = pError.findByte(93) ! ']'
+  if x < 12 then return.
+  case pError.valuePtr[11 : x - 1]
+  of 'findPos' orof 'tryMatch' orof 'match' orof 'matchAll' orof 'split' orof 'getGroup'
+    pError._dataEnd = 0
+  end
+
+!===============================================================================
+! vrSearchOk - the start of match, matchAll and split
+!===============================================================================
+! What an earlier search left behind goes: its groups, its limit flags and its message. Returns false, with the
+! reason in lastError, when there is no pattern to search with or pStart is below 1. (findPos does the same itself.)
+!===============================================================================
+vrSearchOk  Procedure(vitRegex pRx, long pStart, string pMethod)
+  code
+  pRx.initialiseMatchGroups()
+  pRx.recursionExceeded = false
+  pRx.flowStepsExceeded = false
+  pRx.searchTimedOut    = false
+  vrDropSearchMsg(pRx.lastError)
+  if pRx.compilerRetCode and pStart > 0 then return true.
+
+  pRx.matchedText &= null                      ! the caller may just have replaced the text this pointed into
+  if pRx.compilerRetCode
+    pRx.lastError.setValue('[VitRegex.' & pMethod & '] called with a start position below 1. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
+    pRx.lastError.trace()
+  elsif ~pRx.lastError._dataEnd                ! (after a failed compile its own message stays: it says what is wrong)
+    pRx.lastError.setValue('[VitRegex.' & pMethod & '] no pattern is compiled: compileRegex was not called, or it failed')
+    pRx.lastError.trace()
+  end
+  return false
+
+!===============================================================================
+! vrNullText - the text given to a search is a StringTheory reference that has no object
+!===============================================================================
+! Reading such a text would end the program. The search finds nothing instead, and lastError says why. What an earlier search
+! left behind goes, as in every search. A message that no pattern is compiled comes first and stays.
+!===============================================================================
+vrNullText  Procedure(vitRegex pRx, string pMethod)
+  code
+  if ~vrSearchOk(pRx, 1, pMethod) then return.
+  pRx.matchedText &= null
+  pRx.lastError.setValue('[VitRegex.' & pMethod & '] the StringTheory given as the text is NULL: the reference has no object (was NEW forgotten?)')
+  pRx.lastError.trace()
+
+!===============================================================================
+! vrCrLfAt - does a CR LF stand at this place of the text?
+!===============================================================================
+! matchAll, split and replace ask it after an empty match. The place between the CR and the LF is then no place for
+! another empty match: a CR LF is one line end. A match that takes text is still found there, as the LF by x*|\n.
+!===============================================================================
+vrCrLfAt  Procedure(StringTheory pText, long pPos)
+  code
+  if pPos < 1 or pPos >= pText._dataEnd then return false.
+  if pText.valuePtr[pPos] = '<13>' and pText.valuePtr[pPos + 1] = '<10>' then return true.
+  return false
+
+!===============================================================================
+! vrPropertySet - the characters that have a property, for \p{..}
+!===============================================================================
+! A character is one byte here. What it is depends on the Windows code page: the byte 233 is a small letter in 1252 and a
+! Cyrillic one in 1251. The two tables hold, for the 256 bytes of a code page, the general category and the script
+! that Unicode gives to the character the byte stands for, one letter each:
+!   A Lu  B Ll  C Lt  D Lm  E Lo   F Mn  G Mc  H Me   I Nd  J Nl  K No   L Pc  M Pd  N Ps  O Pe  P Pi  Q Pf  R Po
+!   S Sm  T Sc  U Sk  V So   W Zs  X Zl  Y Zp   Z Cc  a Cf  b Cn
+!   C Common  L Latin  G Greek  Y Cyrillic  H Hebrew  A Arabic  T Thai  I Inherited  U Unknown
+! In any other code page (UTF-8, or one of two bytes a character) only the first 128 characters are known.
+! Gives false when there is no property of that name.
+!===============================================================================
+vrPropertySet  Procedure(vitRegex pRx, string pName, *string pSet) !, bool
+!===============================================================================
+propName      string(40)
+cats          string(256),auto
+scripts       string(256),auto
+wanted        string(30)                                           ! the categories asked for
+script        string(1)                                            ! or the script
+extra         string(8)                                            ! and characters of their own
+prefix        string(1)                                            ! the word before = or :, G = a category, S = a script
+page          long,auto
+x             long,auto
+y             long,auto
+  code
+  y = 0
+  loop x = 1 to size(pName)
+    case val(pName[x])
+    of 32 orof 95 orof 45 ! blanks, _ and - in a name do not count
+      cycle
+    end
+    y += 1
+    if y > size(propName) then return false.
+    propName[y] = lower(pName[x])
+  end
+  if ~y then return false.
+  x = instring('=', propName, 1, 1)
+  if ~x then x = instring(':', propName, 1, 1).
+  if x > 1 and x < size(propName)
+    case propName[1 : x - 1]
+    of 'gc' orof 'generalcategory' orof 'category' ; prefix = 'G'
+    of 'sc' orof 'script'                          ; prefix = 'S'
+    else
+      return false
+    end
+    propName = propName[x + 1 : size(propName)]
+  end
+
+  cats[1 : 128]    = 'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZWRRRTRRRNORSRMRRIIIIIIIIIIRRSSSRRAAAAAAAAAAAAAAAAAAAAAAAAAANROULUBBBBBBBBBBBBBBBBBBBBBBBBBBNSOSZ'
+  scripts[1 : 128] = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLLLLLCCCCCCLLLLLLLLLLLLLLLLLLLLLLLLLLCCCCC'
+  page = pRx.codePage
+  if ~page then page = vrGetACP().
+  case page
+  of 874
+    cats[129 : 256]    = 'TZZZZRZZZZZZZZZZZPQPQRMMZZZZZZZZWEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFEEFFFFFFFbbbbTEEEEEEDFFFFFFFFRIIIIIIIIIIRRbbbb'
+    scripts[129 : 256] = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTUUUUCTTTTTTTTTTTTTTTTTTTTTTTTTTTTUUUU'
+  of 1250
+    cats[129 : 256]    = 'TZNZNRRRZRAPAAAAZPQPQRMMZVBQBBBBWDUATAVRUVAPSaVAVSUBUBRRUBBQAUBBAAAAAAAAAAAAAAAAAAAAAAASAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBSBBBBBBBU'
+    scripts[129 : 256] = 'CCCCCCCCCCLCLLLLCCCCCCCCCCLCLLLLCCCLCLCCCCLCCCCLCCCLCCCCCLLCLCLLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLC'
+  of 1251
+    cats[129 : 256]    = 'AANBNRRRTRAPAAAABPQPQRMMZVBQBBBBWABATAVRAVAPSaVAVSABBBRRBVBQBABBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
+    scripts[129 : 256] = 'YYCYCCCCCCYCYYYYYCCCCCCCCCYCYYYYCYYYCYCCYCYCCCCYCCYYYCCCYCYCYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY'
+  of 1252
+    cats[129 : 256]    = 'TZNBNRRRDRAPAZAZZPQPQRMMUVBQBZBAWRTTTTVRUVEPSaVUVSKKUBRRUKEQKKKRAAAAAAAAAAAAAAAAAAAAAAASAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBSBBBBBBBB'
+    scripts[129 : 256] = 'CCCLCCCCCCLCLCLCCCCCCCCCCCLCLCLLCCCCCCCCCCLCCCCCCCCCCCCCCCLCCCCCLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLL'
+  of 1253
+    cats[129 : 256]    = 'TZNBNRRRZRZPZZZZZPQPQRMMZVZQZZZZWUATTTVRUVbPSaVMVSKKUBRRAAAQAKAABAAAAAAAAAAAAAAAAAbAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBb'
+    scripts[129 : 256] = 'CCCLCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCGCCCCCCCUCCCCCCCCCGCCCGGGCGCGGGGGGGGGGGGGGGGGGGGUGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGU'
+  of 1254
+    cats[129 : 256]    = 'TZNBNRRRDRAPAZZZZPQPQRMMUVBQBZZAWRTTTTVRUVEPSaVUVSKKUBRRUKEQKKKRAAAAAAAAAAAAAAAAAAAAAAASAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBSBBBBBBBB'
+    scripts[129 : 256] = 'CCCLCCCCCCLCLCCCCCCCCCCCCCLCLCCLCCCCCCCCCCLCCCCCCCCCCCCCCCLCCCCCLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLL'
+  of 1255
+    cats[129 : 256]    = 'TZNBNRRRDRZPZZZZZPQPQRMMUVZQZZZZWRTTTTVRUVSPSaVUVSKKUBRRUKSQKKKRFFFFFFFFFFbFFFMFRFFREEERRbbbbbbbEEEEEEEEEEEEEEEEEEEEEEEEEEEbbaab'
+    scripts[129 : 256] = 'CCCLCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCHHHHHHHHHHUHHHHHHHHHHHHHHUUUUUUUHHHHHHHHHHHHHHHHHHHHHHHHHHHUUCCU'
+  of 1256
+    cats[129 : 256]    = 'TENBNRRRDREPAEEEEPQPQRMMEVEQBaaEWRTTTTVRUVEPSaVUVSKKUBRRUKRQKKKREEEEEEEEEEEEEEEEEEEEEEESEEEEDEEEBEBEEEEBBBBBEEBBFFFFBFFSFBFBBaaE'
+    scripts[129 : 256] = 'CACLCCCCCCACLAAAACCCCCCCACACLIIACCCCCCCCCCACCCCCCCCCCCCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAACAAAACAAALALAAAALLLLLAALLIIIILIICILILLCCA'
+  of 1257
+    cats[129 : 256]    = 'TZNZNRRRZRZPZUDUZPQPQRMMZVZQZUUZWbTTTbVRAVAPSaVAVSKKUBRRBKBQKKKBAAAAAAAAAAAAAAAAAAAAAAASAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBSBBBBBBBU'
+    scripts[129 : 256] = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCUCCCUCCLCLCCCCLCCCCCCCCLCLCCCCLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLCLLLLLLLC'
+  of 1258
+    cats[129 : 256]    = 'TZNBNRRRDRZPAZZZZPQPQRMMUVZQBZZAWRTTTTVRUVEPSaVUVSKKUBRRUKEQKKKRAAAAAAAAAAAAFAAAAAFAAAASAAAAAAFBBBBBBBBBBBBBFBBBBBFBBBBSBBBBBBTB'
+    scripts[129 : 256] = 'CCCLCCCCCCCCLCCCCCCCCCCCCCCCLCCLCCCCCCCCCCLCCCCCCCCCCCCCCCLCCCCCLLLLLLLLLLLLILLLLLILLLLCLLLLLLILLLLLLLLLLLLLILLLLLILLLLCLLLLLLCL'
+  else
+    cats[129 : 256]    = all('b', 128)
+    scripts[129 : 256] = all('U', 128)
+  end
+
+  case propName
+  of 'any'                                          ;  wanted = 'ABCDEFGHIJKLMNOPQRSTUVWXYZab'
+  of 'assigned'                                     ;  wanted = 'ABCDEFGHIJKLMNOPQRSTUVWXYZa'
+  of 'l'  orof 'letter'                             ;  wanted = 'ABCDE'
+  of 'l&' orof 'lc' orof 'casedletter'              ;  wanted = 'ABC'
+  of 'lu' orof 'uppercaseletter'                    ;  wanted = choose(~pRx.noCase, 'A', 'ABC') ! without regard to case any letter that has a case
+  of 'll' orof 'lowercaseletter'                    ;  wanted = choose(~pRx.noCase, 'B', 'ABC')
+  of 'lt' orof 'titlecaseletter'                    ;  wanted = choose(~pRx.noCase, 'C', 'ABC')
+  of 'lm' orof 'modifierletter'                     ;  wanted = 'D'
+  of 'lo' orof 'otherletter'                        ;  wanted = 'E'
+  of 'm'  orof 'mark' orof 'combiningmark'          ;  wanted = 'FGH'
+  of 'mn' orof 'nonspacingmark'                     ;  wanted = 'F'
+  of 'mc' orof 'spacingmark'                        ;  wanted = 'G'
+  of 'me' orof 'enclosingmark'                      ;  wanted = 'H'
+  of 'n'  orof 'number'                             ;  wanted = 'IJK'
+  of 'nd' orof 'decimalnumber' orof 'digit'         ;  wanted = 'I'
+  of 'nl' orof 'letternumber'                       ;  wanted = 'J'
+  of 'no' orof 'othernumber'                        ;  wanted = 'K'
+  of 'p'  orof 'punctuation' orof 'punct'           ;  wanted = 'LMNOPQR'
+  of 'pc' orof 'connectorpunctuation'               ;  wanted = 'L'
+  of 'pd' orof 'dashpunctuation'                    ;  wanted = 'M'
+  of 'ps' orof 'openpunctuation'                    ;  wanted = 'N'
+  of 'pe' orof 'closepunctuation'                   ;  wanted = 'O'
+  of 'pi' orof 'initialpunctuation'                 ;  wanted = 'P'
+  of 'pf' orof 'finalpunctuation'                   ;  wanted = 'Q'
+  of 'po' orof 'otherpunctuation'                   ;  wanted = 'R'
+  of 's'  orof 'symbol'                             ;  wanted = 'STUV'
+  of 'sm' orof 'mathsymbol'                         ;  wanted = 'S'
+  of 'sc' orof 'currencysymbol'                     ;  wanted = 'T'
+  of 'sk' orof 'modifiersymbol'                     ;  wanted = 'U'
+  of 'so' orof 'othersymbol'                        ;  wanted = 'V'
+  of 'z'  orof 'separator'                          ;  wanted = 'WXY'
+  of 'zs' orof 'spaceseparator'                     ;  wanted = 'W'
+  of 'zl' orof 'lineseparator'                      ;  wanted = 'X'
+  of 'zp' orof 'paragraphseparator'                 ;  wanted = 'Y'
+  of 'c'  orof 'other'                              ;  wanted = 'Zab'
+  of 'cc' orof 'control' orof 'cntrl'               ;  wanted = 'Z'
+  of 'cf' orof 'format'                             ;  wanted = 'a'
+  of 'cn' orof 'unassigned'                         ;  wanted = 'b'
+  of 'xan'                                          ;  wanted = 'ABCDEIJK'
+  of 'xwd'                                          ;  wanted = 'ABCDEIJK' ;                    extra = '_'
+  of 'xsp' orof 'xps' orof 'space' orof 'whitespace' ; wanted = 'WXY'     ;                     extra = '<9,10,11,12,13>'
+  of 'common'                                       ;  script = 'C'
+  of 'latin' orof 'latn'                            ;  script = 'L'
+  of 'greek' orof 'grek'                            ;  script = 'G'
+  of 'cyrillic' orof 'cyrl'                         ;  script = 'Y'
+  of 'hebrew' orof 'hebr'                           ;  script = 'H'
+  of 'arabic' orof 'arab'                           ;  script = 'A'
+  of 'thai'                                         ;  script = 'T'
+  of 'inherited' orof 'zinh'                        ;  script = 'I'
+  else
+    return false
+  end
+  if prefix = 'S' and ~script then return false.
+  if prefix = 'G' and script then return false.
+
+  clear(pSet, -1)
+  loop x = 0 to 255
+    if script
+      if scripts[x + 1] <> script then cycle.
+    elsif ~instring(cats[x + 1], clip(wanted), 1, 1)
+      if ~extra or x = 32 or ~instring(chr(x), clip(extra), 1, 1) then cycle.
+    end
+    pSet[bshift(x, -3) + 1] = chr(bor(val(pSet[bshift(x, -3) + 1]), bshift(1, band(x, 7))))
+  end
+  return true
 
 !===============================================================================
 ! VitRegex.construct - Constructor
@@ -1026,12 +1691,20 @@ vitRegex.construct Procedure()
   self.maxRecursionDepth = 3500                ! an object made with NEW does not get the initial values of the CLASS data,
   self.maxFlowSteps      = 100000              ! so the limits are set here as well (with 0 almost no pattern could match)
   self.maxMatchSteps     = 10000000
+  self.textHeld      = false
+  self.maxSearchTime     = 0                   ! no limit
+  self.traceMaxChars     = 0                   ! no limit
   self.stPool           &= new stPoolQType     ! Object pool for StringTheory reuse
   self.patterns         &= new patternQType    ! Compiled pattern tokens
   self.matchGroups      &= new matchGroupQType ! Match results (remember: [1]=Group 0, [2]=Group 1, etc.)
-  self.groupStack       &= new groupStackQType ! Backtracking stack
   self.posArray         &= new VitDynaLong     ! dynamic array of position longs
   self.capArray         &= new VitDynaLong     ! the captures saved by the match of a group one repetition at a time
+  self.capNow           &= new VitDynaLong     ! the captures while a search runs, and where each group matched once began
+  self.stackMem         &= new VitDynaLong     ! the stack of the repeated groups that are open
+  self.flowMemo         &= new VitDynaLong     ! the failures noted for a repeated group (see knownFail)
+  self.stackTop          = 0
+  self.stackMax          = 0
+  self.initialiseMatchGroups()                 ! gives the captures their first memory
 
   self.lastError        &= new StringTheory    ! Error messages
   self.compiledPattern  &= new StringTheory    ! Stores original pattern
@@ -1040,6 +1713,11 @@ vitRegex.construct Procedure()
   self.literalPrefix    &= new StringTheory
   self.literalSuffix    &= new StringTheory
   self.requiredToken    &= new StringTheory
+  self.behindText       &= new StringTheory
+  self.lbSets           &= new StringTheory    ! the character sets of the lookbehinds
+  self.newPattern       &= new StringTheory    ! see rewritePattern
+  self.codePage          = 0                   ! that of Windows
+  self.altTabs          &= new StringTheory    ! the tables of the lists of alternatives that each begin with a literal
   if foldUpper[98] <> 'A' then vrFoldInit().   ! the case tables are still blank (see the note above vrFoldStart)
 
 !===============================================================================
@@ -1058,11 +1736,13 @@ x long,auto
 
   ! Dispose queues
   dispose(self.matchGroups)
-  dispose(self.groupStack)
 
   ! Dispose VitDynaLong objects
   dispose(self.posArray)
   dispose(self.capArray)
+  dispose(self.capNow)
+  dispose(self.stackMem)
+  dispose(self.flowMemo)
 
   ! Dispose StringTheory objects
   dispose(self.lastError)
@@ -1072,6 +1752,10 @@ x long,auto
   dispose(self.literalPrefix)
   dispose(self.literalSuffix)
   dispose(self.requiredToken)
+  dispose(self.behindText)
+  dispose(self.lbSets)
+  dispose(self.altTabs)
+  dispose(self.newPattern)
   dispose(self.passedText)
   dispose(self.lowerText)
 
@@ -1104,6 +1788,8 @@ x long,auto
 !===============================================================================
 ! Clears startPos and endPos but KEEPS groupID intact.
 ! Used before each match attempt to reset state while preserving structure.
+! While a search runs tryMatch keeps the captures in memory, not in the queue (see capAddr in the .inc):
+! that memory is made ready and cleared here as well.
 !===============================================================================
 vitRegex.initialiseMatchGroups  Procedure()
 !===============================================================================
@@ -1111,10 +1797,148 @@ x             long,auto
   code
   loop x = 1 to records(self.matchGroups)
     get(self.matchGroups, x)
-    self.matchGroups.startPos = 0    ! Reset to "not matched"
-    self.matchGroups.endPos = 0      ! Reset to "not matched"
-    put(self.matchGroups)
+    if self.matchGroups.startPos or self.matchGroups.endPos ! (a group that holds nothing is left as it is)
+      self.matchGroups.startPos = 0                         ! Reset to "not matched"
+      self.matchGroups.endPos = 0                           ! Reset to "not matched"
+      put(self.matchGroups)
+    end
   end
+  self.capCount  = records(self.matchGroups)
+  self.lastToken = records(self.patterns)
+  self.capNow.set(self.capCount * 3 + 1, 0)                 ! room: two longs a group for its capture, one more a group for where it began
+  self.capAddr  = address(self.capNow.intArraySt.valuePtr)
+  self.openAddr = self.capAddr + bshift(self.capCount, 3)
+  vrMemSet(self.capAddr, 0, bshift(self.capCount, 3))       ! no group has matched
+
+!===============================================================================
+! VitRegex.storeMatchGroups - the captures of the search go into matchGroups
+!===============================================================================
+! Called by tryMatch when the end of the whole pattern is reached. The start of the whole match (group 0)
+! is set by findPos afterwards.
+!===============================================================================
+vitRegex.storeMatchGroups  Procedure()
+!===============================================================================
+x             long,auto
+s             long,auto
+e             long,auto
+  code
+  loop x = 1 to self.capCount
+    get(self.matchGroups, x)
+    if errorcode() then break.
+    peek(self.capAddr + bshift(x - 1, 3), s)
+    peek(self.capAddr + bshift(x - 1, 3) + 4, e)
+    if self.matchGroups.startPos <> s or self.matchGroups.endPos <> e
+      self.matchGroups.startPos = s
+      self.matchGroups.endPos   = e
+      put(self.matchGroups)
+    end
+  end
+
+!===============================================================================
+! VitRegex.pushGroup - a new entry on the stack of the repeated groups
+!===============================================================================
+! The stack is kept in memory, six longs an entry (see stackAddr in the .inc). tryMatch reads the top entry
+! and takes it off by itself; only adding one is a call, because the memory may have to grow.
+!===============================================================================
+vitRegex.pushGroup  Procedure(long pGroupID, long pTextPos, long pPatternPos, long pIters, long pDone, long pFlow)
+!===============================================================================
+a             long,auto
+  code
+  if self.stackTop >= self.stackMax
+    self.stackMem.set((self.stackTop + 1) * 6, 0) ! room for one more entry (the array at least doubles when it grows)
+    self.stackMax  = bshift(self.stackMem.intArraySt._dataEnd, -2) / 6
+    self.stackAddr = address(self.stackMem.intArraySt.valuePtr) - 24
+  end
+  self.stackTop += 1
+  a = self.stackAddr + self.stackTop * 24
+  poke(a,      pGroupID)
+  poke(a + 4,  pTextPos)
+  poke(a + 8,  pPatternPos)
+  poke(a + 12, pIters)
+  poke(a + 16, pDone)
+  poke(a + 20, pFlow)
+
+!===============================================================================
+! VitRegex.knownFail - failures of a repeated group that is matched by flow-through
+!===============================================================================
+! (.*)+\d can divide a text without a digit into repetitions in a great many ways, twice as many with every
+! character more. But when one repetition is complete, what is still to be matched depends only on the closing
+! bracket, the place in the text and the number of repetitions complete (all numbers from the minimum on are the
+! same when there is no maximum), not on how that place was reached. So when it has failed once it fails always:
+! tryMatch notes it here (pNote = true) and asks here (pNote = false; true = it is known to fail).
+! That holds when
+!   - the pattern has no backreference: nothing else that is matched depends on what the groups captured
+!   - what is matched is the whole pattern, not the contents of a lookaround or of an atomic or possessive group
+!   - each repeated group around it that is still open has no maximum, meets its minimum with the repetition it is
+!     in, and that repetition has taken a character: then it can always go on, or end, whatever its number is
+!   - no limit was met since this attempt began: the "no" is certain then. (It holds for the later places of the same
+!     search too, where the pattern is tried again.)
+! A failed attempt leaves nothing behind, so an answer "no" given at once is the same as one found by trying.
+!
+! A repeated group matched one repetition at a time (Strategy 2, a greedy group with no maximum) notes here as well,
+! with the number -1: the ends of its repetitions. No place is left out as a START because of it. When every number of
+! repetitions has been tried from one start and each failed, then from the end of any of them (from the minimum on)
+!   - the repetitions that follow are the same ones, whatever the start was: each takes the first way it can match, and
+!     that depends only on the place it begins at
+!   - what comes after the group has been tried at that end and at every later one, and failed.
+! So a later start whose repetitions come to such an end needs to go no further: it tries the ends before it only. For a
+! possessive group, which tries the last end alone, the whole group fails. The conditions above hold for this too.
+! The nearest 256 ends are noted there. When there are more, about 500 spread over all are noted with the number -2 in
+! 4096 entries of their own, so that a start behind the nearest ones soon comes to a noted end too. (No more than that:
+! several starts can run over different ends, as in (?:\w,\w,)+; and would replace what the others have noted.)
+! There are 4096 entries of four longs: the search, the closing bracket, the place and the number. A new one
+! replaces what stood there; then the work is done again, and the answer is the same.
+!===============================================================================
+vitRegex.knownFail  Procedure(long pClose, long pTextPos, long pPatternEnd, long pCount, bool pNote) !, bool, proc
+!===============================================================================
+a             long,auto
+v             long,auto
+x             long,auto
+e             long,auto
+  code
+  if ~self.noBackref or pPatternEnd <> self.lastToken or self.lookbehindPatEnd or self.possessiveOpen then return false.
+  if self.flowMemo.intArraySt &= null
+    if ~pNote then return false.
+    self.flowMemo.set(32768, 0)         ! (all entries are cleared: no search has the number 0)
+  end
+  a = address(self.flowMemo.intArraySt.valuePtr) + bshift(band(pTextPos + pCount * 67 + pClose * 1021, 4095), 4)
+  if pCount = -2 then a = address(self.flowMemo.intArraySt.valuePtr) + 65536 + bshift(band(bxor(pTextPos, bshift(pTextPos, -12)), 4095), 4). ! the far ends: the second part
+  if pNote
+    if self.limitFallbacks <> self.flowMemoFrom then return false.
+  else
+    peek(a, v)
+    if v <> self.flowMemoStamp then return false.
+    peek(a + 4, v)
+    if v <> pClose then return false.
+    peek(a + 8, v)
+    if v <> pTextPos then return false.
+    peek(a + 12, v)
+    if v <> pCount then return false.
+  end
+
+  ! The repeated groups around this one (its own entry is still on the stack when tryMatch asks, not when it notes)
+  loop x = 1 to self.stackTop - choose(~pNote and pCount >= 0)
+    e = self.stackAddr + x * 24
+    peek(e + 20, v)
+    if ~v then return false.                       ! an exact count
+    peek(e + 4, v)
+    if v >= pTextPos then return false.            ! its repetition has taken nothing yet
+    peek(e + 8, v)
+    get(self.patterns, v)
+    v = self.patterns.linkIndex
+    if v <= pClose then return false.
+    get(self.patterns, v)
+    peek(e + 16, v)
+    if self.patterns.quantMax <> -1 or v + 1 < self.patterns.quantMin then return false.
+  end
+
+  if pNote
+    poke(a,      self.flowMemoStamp)
+    poke(a + 4,  pClose)
+    poke(a + 8,  pTextPos)
+    poke(a + 12, pCount)
+  end
+  return true
 
 !===============================================================================
 ! VitRegex.start - Reset All State
@@ -1127,13 +1951,17 @@ vitRegex.start  Procedure()
   code
   self.freePatterns()                  ! Return StringTheory objects to pool
   free(self.matchGroups)               ! Clear match results
-  free(self.groupStack)                ! Clear backtracking stack
+  self.stackTop = 0                    ! Clear backtracking stack
 
   self.compiledPattern._dataEnd = 0    ! free()     ! Clear stored pattern
   self.lastError._dataEnd = 0          ! free()     ! Clear errors
   self.groupNames.freeLines()          ! Clear named groups lines
 
   ! Reset counters and flags
+  self.compilerRetCode   = false       ! no pattern is compiled now
+  self.recursionExceeded = false       ! and no search was made with the next one
+  self.flowStepsExceeded = false
+  self.searchTimedOut    = false
   self.groupCounter = 0
   self.reqdTok1Pos  = 0
   self.noCase       = false
@@ -1146,10 +1974,20 @@ vitRegex.start  Procedure()
   self.literalSuffix._dataEnd = 0      ! free()
   self.literalSuffixNoCase  = false
   self.requiredToken.free(true)        ! value and the lines queue (the required tokens are kept in the lines)
+  self.lbSets._dataEnd = 0             ! free()
+  self.altTabs._dataEnd = 0            ! free()
   self.requiredTokenNoCase :=: false   ! clear the array
   self.minMatchLength = 0              ! Reset minimum match length
+  self.hasTopAlternation = false
   clear(self.firstCharSet,-1)          ! Reset first character set bitmap
   self.hasFirstCharSet = false         ! Reset first char set flag
+  self.hasLeadRun      = false
+  self.noBackref       = false
+  self.plainSearch     = false
+  self.behindText._dataEnd = 0         ! free()
+  self.behindTextNoCase = false
+  self.mustEnd         = false
+  self.prefixAt        = 1
   self.isPureLiteral   = false
   self.lowerTextNeeded = false
 
@@ -1163,6 +2001,13 @@ vitRegex.compileRegex  Procedure(string pRegex)
 
 vitRegex.compileRegex  Procedure(StringTheory pRegex)
   code
+  if pRegex &= null
+    self.start()    ! nothing is compiled now, as after every pattern that is refused
+    self.compilerRetCode = false
+    self.lastError.setValue('[VitRegex.compileRegex] the StringTheory given as the pattern is NULL: the reference has no object (was NEW forgotten?)')
+    self.lastError.trace()
+    return false
+  end
   return self.compileRegex(pRegex.getValuePtr())
 
 !===============================================================================
@@ -1211,6 +2056,7 @@ isNegated                bool,auto
 assertionType            string(3),auto
 foundGroup               long,auto
 refNum                   long,auto
+topRef                   long(0)                   ! the highest N of a \N in the pattern
 nameEnd                  long,auto
 hx1                      long,auto
 hx2                      long,auto
@@ -1222,18 +2068,40 @@ tmpBitmap                string(32),auto
 tmpBitmapBytes           byte,dim(32),over(tmpBitmap)
 tmpBitmapLongs           long,dim(8),over(tmpBitmap)
 posixMap                 &string
-flagStack                vitDynaLong ! the four modes in force at each open bracket
-dupAlt                   bool,auto   ! two groups of one name: a | between them at their level
-nmPos                    long,auto   ! a place in a group name: letters, digits and _ only
-fwdNames                 bool(false) ! a \k<name> read before its group: looked up when the whole pattern is read
-quantRecs                long(0)     ! the number of tokens when the last quantifier was read: a quantifier straight after it repeats nothing
-afterModifier            bool(false) ! the last thing read was a mode change such as (?i): a quantifier straight after it has nothing to repeat
-lineBreakDot             bool(false) ! the token is \N: a dot that never matches a line break
-modOff                   bool,auto   ! in (?i-s): the flags after the - are turned off
-afterDigit               long,auto   ! in braces: 1 just after a digit, 2 after a digit and a blank
-lookEnd                  bool,auto   ! set by isLookaroundEnd: token y is the ) of a lookahead or lookbehind
-nest                     long,auto   ! isLookaroundEnd: brackets open between token y and the token looked at
-lookTok                  long,auto   ! isLookaroundEnd: the token looked at
+afterSet                 long,auto       ! in a class: the place just after a set such as \d or [:alpha:] (a - there is an ordinary character)
+flagStack                vitDynaLong     ! the four modes in force at each open bracket
+dupAlt                   bool,auto       ! two groups of one name: a | between them at their level
+nmPos                    long,auto       ! a place in a group name: letters, digits and _ only
+fwdNames                 bool(false)     ! a \k<name> read before its group: looked up when the whole pattern is read
+quantRecs                long(0)         ! the number of tokens when the last quantifier was read: a quantifier straight after it repeats nothing
+quantJust                bool(false)     ! the last thing read was a quantifier, one that removed its token ({0}) included
+optModes                 long(-1)        ! (?i:...) was read: the modes for the inside of the group, set when its ( is a token (-1 = none)
+afterModifier            bool(false)     ! the last thing read was a mode change such as (?i): a quantifier straight after it has nothing to repeat
+anyAt                    long,auto       ! where the last \N stands
+anyEnd                   long(0)         ! where a count for the last \N would stand: after blanks (extended mode) and comments
+lineBreakDot             bool(false)     ! the token is \N: a dot that never matches a line break
+modOff                   bool,auto       ! in (?i-s): the flags after the - are turned off
+afterDigit               long,auto       ! in braces: 1 just after a digit, 2 after a digit and a blank
+sufPos                   long,auto       ! set by findSuffix: where a ? or + that belongs to the quantifier would stand
+lookEnd                  bool,auto       ! set by isLookaroundEnd: token y is the ) of a lookahead or lookbehind
+zeroPos                  long(0)         ! where the last {0} that removed something ended (minus that place when it removed no group)
+nameLink                 vitDynaLong     ! the named groups: see linkName
+sameName                 bool(false)     ! a name was given to more than one group
+groupTok                 vitDynaLong     ! the token that opens each group (0 = it was removed by a {0})
+condStack                vitDynaLong     ! for each open bracket: the first token of the condition of (?(..)a|b), minus that place after its | (0 = another bracket)
+readAs                   byte,auto       ! set by newForms: 0 = none of its forms, 1 = a named group, 2 = something else, read to its end
+condCopies               long(0)         ! notCondition: the number of tokens it has copied
+condKind                 string(1),auto
+nmFrom                   long,auto       ! readName, readRef: where the name starts,
+nmTerm                   long,auto       ! ... and the character that ends it (nmPos = its place)
+nameBack                 long,auto       ! how far the name of a group starts after its bracket
+xtLink                   long(0)         ! for addTok
+xtAt                     long(0)
+copySt                   &StringTheory
+propMap                  string(32),auto ! \p{..}: its characters
+propLongs                long,dim(8),over(propMap)
+clsProp                  string(32),auto ! the characters of every \p{..} of a class
+clsPropLongs             long,dim(8),over(clsProp)
   code
 ? self.stTmp.trace('================================')
 ? self.stTmp.trace('[VitRegex] Compiling pRegex: ' & pRegex)
@@ -1250,10 +2118,16 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
 
   ! Check if already compiled (optimisation to save re-doing it unnecessarily)
   ! The comparison is exact: a pattern that differs only by trailing spaces is a different pattern.
-  if self.compiledPattern._dataEnd = len and self.compiledPattern.equals(pRegex, st:SimpleCompare) then return self.compilerRetCode.
+  if self.compiledPattern._dataEnd = len and self.compiledPattern.equals(pRegex, st:SimpleCompare) and self.pageCompiled = self.codePage then return self.compilerRetCode.
+
+  ! A pattern with \Q..\E, a \E by itself or \cX is written in another way first
+  if ~self.rewriting
+    if instring('\Q', pRegex, 1, 1) or instring('\E', pRegex, 1, 1) or instring('\c', pRegex, 1, 1) then return self.rewritePattern(pRegex).
+  end
 
   ! Reset all state
   self.start()
+  self.pageCompiled = self.codePage
 
   ! Create matchGroups[1] for Group 0 (the full match)
   clear(self.matchGroups)
@@ -1274,6 +2148,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
     isAtomic    = false
     isAssertion = false
     assertionType = ''
+    nameBack = 3
 
     !---------------------------------------------------------------------------
     ! ESCAPE SEQUENCE PROCESSING
@@ -1290,6 +2165,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       of 115 ; tokenType = 'S' ; tokenValue.setValue('\s')                               ! 's'
       ! Word boundary: \b (zero-width assertion)
       of 98 ;  tokenType = 'B' ; tokenValue.setValue('\b')                               ! 'b'
+        do boundName
       ! Generic line break: \R matches any newline sequence
       of 82 ;  tokenType = 'U' ; tokenValue.setValue('\R')                               ! 'R'
       ! NEGATED versions (uppercase)
@@ -1297,6 +2173,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       of 87 ;  tokenType = 'Y' ; tokenValue.setValue('\W')                               ! 'W'  ! Non-word
       of 83 ;  tokenType = 'Z' ; tokenValue.setValue('\S')                               ! 'S'  ! Non-whitespace
       of 66 ;  tokenType = 'V' ; tokenValue.setValue('\B')                               ! 'B'  ! Non-word boundary
+        do boundName
       of 75 ;  tokenType = 'K' ; tokenValue.setValue('\K')                               ! Reset match start: \K
       of 65 ;  tokenType = 'P' ; tokenValue.setValue('\A')                               ! 'A' - Absolute start anchor \A
       of 122 ; tokenType = 'T' ; tokenValue.setValue('\z')                               ! 'z' - Absolute end anchor \z
@@ -1331,6 +2208,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             break
           end
         end
+        if refNum > topRef then topRef = refNum.                                         ! (the group may still open later: tested when all are known)
         tokenValue.setValue(pRegex[x : y])
         x = y
 
@@ -1343,7 +2221,15 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       of 97  ; tokenType = 'L' ; tokenValue.setValue('<7>')                              ! 'a' (Bell)
       of 101 ; tokenType = 'L' ; tokenValue.setValue('<27>')                             ! 'e' (Escape)
       of 102 ; tokenType = 'L' ; tokenValue.setValue('<12>')                             ! 'f' (Form Feed)
-      of 48  ; tokenType = 'L' ; tokenValue.setValue('<0>')                              ! '0' (Null)
+      of 48                                                                              ! '0' (Null)
+        if x < len and val(pRegex[x+1]) >= 48 and val(pRegex[x+1]) <= 57                 ! \012 is an octal code elsewhere: refused, not read as \0 and 12
+          self.lastError.setValue('[VitRegex.compileRegex] \0 before a digit, at position ' & x-1 & ': octal codes are not supported, write \x and two hex digits in: ' & pRegex)
+          self.lastError.trace()
+          self.compilerRetCode = false
+          return false
+        end
+        tokenType = 'L'
+        tokenValue.setValue('<0>')
 
       ! Horizontal whitespace: \h matches space, tab, NBSP
       of 104 ; tokenType = 'H' ; tokenValue.setValue('\h')                               ! 'h'
@@ -1352,7 +2238,10 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       of 118 ; tokenType = 'I' ; tokenValue.setValue('\v')                               ! 'v'
 
       ! Any character but a line break: \N is a dot that never matches CR or LF, whatever (?s) says
-      of 78 ;  tokenType = 'A' ; tokenValue.setValue('.') ;  lineBreakDot = true
+      of 78 ;  tokenType = 'A' ; tokenValue.setValue('.') ; lineBreakDot = true
+        do findSuffix
+        anyAt  = x - 1
+        anyEnd = sufPos
 
       ! Not horizontal and not vertical whitespace: \H and \V are the classes [^\h] and [^\v]
       of 72                                                                              ! 'H'
@@ -1395,7 +2284,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           end
         else
           ! \x at end of pattern with no digits - compile error
-          self.lastError.setValue('[VitRegex.compileRegex] Incomplete hex escape at end of pattern in: ' & pRegex)
+          self.lastError.setValue('[VitRegex.compileRegex] Incomplete hex escape \x at position ' & x-1 & ' (it needs two hex digits) in: ' & pRegex)
           self.lastError.trace()
           self.compilerRetCode = false
           return false
@@ -1408,7 +2297,15 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       ! Syntax: \k<groupname>
       !-------------------------------------------------------------------------
       of 107                                                                             ! 'k'
-        if x < len and pRegex[x+1] = '<<'
+        if x < len and (pRegex[x+1] = '{{' or pRegex[x+1] = '''')                        ! \k{name} \k'name'
+          nmFrom = x + 2
+          nmTerm = choose(pRegex[x+1] = '{{', 125, 39)
+          do readName
+          tokenType = 'R'
+          tokenValue.setValue('?' & thisGroupName.getValue())
+          x = nmPos
+          fwdNames = true
+        elsif x < len and pRegex[x+1] = '<<'
           nameEnd = self.stTmp.findByte(62, x+2,,pRegex)                                 ! '>'
           if nameEnd > x+2
             ! A name holds only letters, digits and _
@@ -1424,20 +2321,11 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             ! Extract the group name
             thisGroupName.setValue(pRegex[x+2 : nameEnd-1])
 
-            ! Look up the group ID for this name
-            foundGroup = self.getGroupIndex(thisGroupName.getValuePtr())
-            if foundGroup
-              ! Create backreference token with the group number
-              tokenType = 'R'
-              tokenValue.setValue(foundGroup)
-              x = nameEnd
-            else
-              ! A group opened later in the pattern: the name is kept, behind a ?, and looked up at the end
-              tokenType = 'R'
-              tokenValue.setValue('?' & thisGroupName.getValue())
-              x = nameEnd
-              fwdNames = true
-            end
+            ! The name is kept, behind a ?, and looked up at the end: a group of this name may be opened later in the pattern
+            tokenType = 'R'
+            tokenValue.setValue('?' & thisGroupName.getValue())
+            x = nameEnd
+            fwdNames = true
             thisGroupName._dataEnd = 0                                                   !free()
           else
             ! No closing > found, or no name - compilation error
@@ -1448,14 +2336,56 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           end
         else
           ! Not followed by < : \k is only a named backreference
-          self.lastError.setValue('[VitRegex.compileRegex] \k at position ' & x-1 & ' is not followed by <<name> in: ' & pRegex)
+          self.lastError.setValue('[VitRegex.compileRegex] \k at position ' & x-1 & ' is not followed by <<name>, {{name} or ''name'' in: ' & pRegex)
           self.lastError.trace()
           self.compilerRetCode = false
           return false
         end
 
+      !-------------------------------------------------------------------------
+      ! \p{..} \P{..}: the characters that have a property, or do not have it
+      !-------------------------------------------------------------------------
+      of 112 orof 80                                                                     ! 'p' 'P'
+        nmFrom = x + 1
+        do readProperty
+        tokenType = 'C'
+        tokenValue.setValue('\' & pRegex[x : nmPos])
+        tmpBitmap = propMap
+        x = nmPos
+
+      !-------------------------------------------------------------------------
+      ! \g: \g1 \g{1} \g{-1} \g{name} are backreferences, \g<1> \g'name' call the group (see newForms)
+      !-------------------------------------------------------------------------
+      of 103                                                                             ! 'g'
+        nmFrom = x + 2
+        case val(pRegex[choose(x >= len, x, x + 1)])
+        of 123 ; nmTerm = 125                                                            ! braces
+        of 60  ; nmTerm = 62                                                             ! < and >
+        of 39  ; nmTerm = 39                                                             ! '
+        else
+          nmFrom = x + 1                                                                 ! \g1 \g-1: the number ends with its last digit
+          nmTerm = -1
+        end
+        do readRef
+        case nmTerm
+        of 62 orof 39
+          do addCall
+        else
+          tokenType = 'R'
+          tokenValue.setValue('?' & thisGroupName.getValue())
+          fwdNames = true
+          x = nmPos
+        end
+
+      !-------------------------------------------------------------------------
+      ! \Q..\E \E \cX: written in another way, and the compile starts again
+      !-------------------------------------------------------------------------
+      of 81 orof 69 orof 99                                                              ! 'Q' 'E' 'c'
+        y = x - 1
+        do rewrite
+
       ! All other escaped characters: a letter or digit not handled above is refused, so that a pattern
-      ! written for another engine (\p{L}, \Q...\E) does not quietly mean something else. Any other
+      ! written for another engine (\X, \C) does not quietly mean something else. Any other
       ! character escaped is that character.
       else
         if band(val(alNumBitmap[bshift(b, -3) + 1]), bshift(1, band(b, 7)))
@@ -1554,17 +2484,19 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           end
 
           ! Check for lazy (?) or possessive modifier
-          if x < len and pRegex[x+1] = '?'
+          do findSuffix
+          if sufPos <= len and pRegex[sufPos] = '?'
             ! Lazy QUANTIFIER: match as few as possible
             self.patterns.isLazy = true
-            x += 1
-          elsif x < len and pRegex[x+1] = '+'
+            x = sufPos
+          elsif sufPos <= len and pRegex[sufPos] = '+'
             ! Possessive QUANTIFIER: no backtracking allowed
             self.patterns.isAtomic = true
-            x += 1
+            x = sufPos
           end
           put(self.patterns)
           quantRecs = y
+          quantJust = true
         else
           ! Quantifier at start of pattern with no preceding token - compile error
           self.lastError.setValue('[VitRegex.compileRegex] Quantifier "' & c & '" at position ' & x & ' has no preceding token in: ' & pRegex)
@@ -1594,9 +2526,15 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             y = 0
           end
         end
-        if y > 0
+        if y > 0 or quantJust
           loop quantEnd = x+1 to len
-            if pRegex[quantEnd] <> '}' then cycle.
+            if pRegex[quantEnd] <> '}'
+              case val(pRegex[quantEnd])
+              of 48 to 57 orof 32 orof 44                                                ! a digit, a blank or a comma: this may still be a quantifier
+                cycle
+              end
+              break                                                                      ! any other character before the closing brace: plain text, and the rest need not be read
+            end
             if quantEnd > x+1
               ! Extract the quantifier value(s)
               tokenValue.setValue(pRegex[x+1 : quantEnd-1])
@@ -1626,9 +2564,12 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
               tokenValue.split(',',,,,st:clip,st:left)                                   ! Split on comma
 
               ! Note we modify the PREVIOUS token
-              get(self.patterns, y)
-              do isLookaroundEnd
-              if instring(self.patterns.tokenType, 'NEBVKPTJF', 1, 1) or quantRecs = y or lookEnd ! a position (^ $ \b \B \A \z \Z \G \K), a quantifier, a lookaround cannot repeat
+              lookEnd = quantJust                                                        ! (after a{0} there may be no token left to look at)
+              if ~lookEnd
+                get(self.patterns, y)
+                do isLookaroundEnd
+              end
+              if lookEnd or instring(self.patterns.tokenType, 'NEBVKPTJF', 1, 1)         ! a position (^ $ \b \B \A \z \Z \G \K), a quantifier, a lookaround cannot repeat
                 self.lastError.setValue('[VitRegex.compileRegex] Quantifier "' & pRegex[x : quantEnd] & '" at position ' & x & ' has nothing to repeat in: ' & pRegex)
                 self.lastError.trace()
                 self.compilerRetCode = false
@@ -1688,24 +2629,28 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
               x = quantEnd
 
               ! Check for lazy or possessive modifier
-              if x < len and pRegex[quantEnd+1] = '?'
+              do findSuffix
+              if sufPos <= len and pRegex[sufPos] = '?'
                 self.patterns.isLazy = true
-                x += 1
-              elsif x < len and pRegex[quantEnd+1] = '+'
+                x = sufPos
+              elsif sufPos <= len and pRegex[sufPos] = '+'
                 self.patterns.isAtomic = true
-                x += 1
+                x = sufPos
               end
 
               ! {0} or {0,0} - token can never match anything, remove it entirely. eg. a{0}b is equivalent to b
+              hx1 = 0
               if self.patterns.quantMin = 0 and self.patterns.quantMax = 0
+                if self.patterns.tokenType = 'G' then do callsLater.                     ! hx1: a (?1) and the like may call a group inside
+              end
+              if hx1
+                do keepUnmatched
+              elsif self.patterns.quantMin = 0 and self.patterns.quantMax = 0
 
                 if self.patterns.tokenType = 'G' and                                     |
                    self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
 
-                  self.lastError.setValue('[VitRegex.compileRegex] Warning: {{0} quantifier finishing at position ' & x & |
-                                          ' makes preceding group impossible - group removed in: ' & pRegex             & |
-                                          ' Note: group numbers after this are unaffected.')
-                  self.lastError.trace()
+                  zeroPos = x                                                            ! (the warning is given when the whole pattern is read)
 
                   !---------------------------------------------------------------------
                   ! The {0} was applied to a GROUP - find and delete the entire group.
@@ -1735,22 +2680,10 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                   ! z now points to the matching opening bracket (or 0 if not found - shouldn't happen)
                   if z < 1 then z = y.                                                   ! safety fallback: delete at least the ) we have
 
-                  !-------------------------------------------------------------------
-                  ! Forward pass z..y: clean up any capturing groups being deleted
-                  ! (handles nested capturing groups inside the removed group)
-                  !-------------------------------------------------------------------
-                  loop hx2 = z to y
-                    get(self.patterns, hx2)
-                    if self.patterns.tokenType = 'G'         and                         |
-                       self.patterns.value._DataEnd = 1      and                         |
-                       self.patterns.value.valuePtr[1] = '(' and                         |
-                       self.patterns.groupID > 0
-                      ! Capturing group: its matchGroups entry STAYS (it will never be filled), because
-                      ! every group is looked up by its number: removing the row would move the groups after it
-                      ! (its name stays too, so that \k<name> is allowed as \1 is: it matches empty, as for any group that took no part)
-                      !self.groupCounter -= 1  note: decided not to reduce groupCounter as subsequent groups have not been renumbered
-                    end
-                  end
+                  ! Capturing groups inside: their matchGroups entry STAYS (it will never be filled), because every
+                  ! group is looked up by its number: removing the row would move the groups after it (their names
+                  ! stay too, so that \k<name> is allowed as \1 is: it matches empty, as for any group that took no part)
+                  ! note: groupCounter is not reduced, as subsequent groups have not been renumbered
 
                   !-------------------------------------------------------------------
                   ! Delete all tokens y down to z (reverse order preserves positions)
@@ -1768,9 +2701,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                   !-------------------------------------------------------------------
                   ! Simple non-group token (literal, character class, etc.) - just delete it
                   !-------------------------------------------------------------------
-                  self.lastError.setValue('[VitRegex.compileRegex] Warning: {{0} quantifier finishing at position ' & x & |
-                                          ' makes preceding token impossible - token removed in: ' & pRegex)
-                  self.lastError.trace()
+                  zeroPos = -x                                                           ! (the warning is given when the whole pattern is read)
 
                   self.patterns.value &= self.returnStToPool(self.patterns.value)
                   delete(self.patterns)
@@ -1780,8 +2711,15 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                 put(self.patterns)
               end
               quantRecs = records(self.patterns)
+              quantJust = true
             end
             break
+          end
+          if x < quantEnd and x = anyEnd                                                 ! \N{{U+41} and \N{{name}, a character by its number or name in Perl
+            self.lastError.setValue('[VitRegex.compileRegex] \N{{ at position ' & anyAt & ' is not followed by a count: \N{{U+41} and \N{{name} are not supported (write \x41) in: ' & pRegex)
+            self.lastError.trace()
+            self.compilerRetCode = false
+            return false
           end
           if x < quantEnd                                                                ! didn't consume as quantifier - fall through to literal
             tokenType = 'L'
@@ -1833,6 +2771,13 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           ! Ignore escaped characters
           if pRegex[y] = '\'
             y += 1
+            if y <= len
+              case val(pRegex[y])
+              of 81 orof 69 orof 99                                                      ! \Q..\E \E \cX: see rewritePattern
+                y -= 1
+                do rewrite
+              end
+            end
             cycle
           end
 
@@ -1852,6 +2797,20 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                 z += 1
               end
               if z > y + 2 and (pRegex[y+2] <> '^' or z > y + 3) and z < len and pRegex[z] = ':' and pRegex[z+1] = ']' then y = z + 1.
+            elsif y < len and (pRegex[y+1] = '.' or pRegex[y+1] = '=')
+              ! [.a.] and [=a=] (and the empty [..] and [==]) are POSIX too, but not supported: refused, not read as single characters
+              loop z = y + 2 to len - 1
+                case val(pRegex[z])
+                of 91 orof 92 orof 93                                                    ! [ \ ]
+                  break
+                end
+                if pRegex[z] = pRegex[y+1] and pRegex[z+1] = ']'
+                  self.lastError.setValue('[VitRegex.compileRegex] POSIX ' & pRegex[y : z+1] & ' at position ' & y & ' is not supported (for the character [ itself write \[) in: ' & pRegex)
+                  self.lastError.trace()
+                  self.compilerRetCode = false
+                  return false
+                end
+              end
             end
           of 93                                                                          ! ']'
             ! ] as the FIRST char inside [ (or first after [^) is a literal, not a closer.
@@ -1870,14 +2829,20 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           tokenValue.setValue(pRegex[x+1 : y-1])                                         ! Everything between [ and ]
 ?         self.stTmp.trace('[VitRegex.compileRegex] Found Character Class: ' & tokenValue.getValue())
 
-          ! A \ before a letter or digit that has no meaning in a class is refused, as outside a class: [\p{L}] would
-          ! otherwise quietly be the characters p { L and }
+          ! A \ before a letter or digit that has no meaning in a class is refused, as outside a class: [\X] would
+          ! otherwise quietly mean something else
           nmPos = 1
           loop while nmPos < tokenValue._dataEnd
             if tokenValue.valuePtr[nmPos] = '\'
               c1 = tokenValue.valuePtr[nmPos + 1]
-              if band(val(alNumBitmap[bshift(b1, -3) + 1]), bshift(1, band(b1, 7))) and ~instring(c1, 'dwshvDWSHVbnrtaef0xRNBAZzKG', 1, 1)
+              if band(val(alNumBitmap[bshift(b1, -3) + 1]), bshift(1, band(b1, 7))) and ~instring(c1, 'dwshvDWSHVbnrtaef0xRNBAZzKGpP', 1, 1)
                 self.lastError.setValue('[VitRegex.compileRegex] Unknown escape sequence \' & c1 & ' inside a character class in: ' & pRegex)
+                self.lastError.trace()
+                self.compilerRetCode = false
+                return false
+              end
+              if c1 = '0' and nmPos + 2 <= tokenValue._dataEnd and val(tokenValue.valuePtr[nmPos+2]) >= 48 and val(tokenValue.valuePtr[nmPos+2]) <= 57
+                self.lastError.setValue('[VitRegex.compileRegex] \0 before a digit inside a character class: octal codes are not supported, write \x and two hex digits in: ' & pRegex)
                 self.lastError.trace()
                 self.compilerRetCode = false
                 return false
@@ -1894,6 +2859,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
 
           ! 1. Initialize local Bitmap to all BINARY ZEROS
           clear(tmpBitmap, -1)
+          clear(clsProp, -1)
 
           ! 2. Check for Negation
           if tokenValue.valuePtr[1] = '^'
@@ -1911,7 +2877,15 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
 !  band(x, 7)             gets bit position
 !  bshift(1, band(x, 7))  creates bit mask
 !---------
+          afterSet = 0
           loop while hx1 <= tokenValue._dataEnd
+
+            ! A - straight after a set cannot start a range: [\d--/] is a digit, a - or a /
+            if hx1 = afterSet and tokenValue.valuePtr[hx1] = '-'
+              tmpBitmapBytes[6] = bor(tmpBitmapBytes[6], 32)                             ! 45 = '-'
+              hx1 += 1
+              cycle
+            end
 
             ! (extended mode does not reach inside a class: a space in [ ] is a space)
 
@@ -1931,17 +2905,27 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                 z += 1
               end
               if z > y and z < tokenValue._dataEnd and tokenValue.valuePtr[z] = ':' and tokenValue.valuePtr[z+1] = ']'
-                case lower(tokenValue.valuePtr[y : z-1])
+                case choose(tokenValue.valuePtr[z-1] = ' ', '?', lower(tokenValue.valuePtr[y : z-1])) ! (a space after the name makes it an unknown one)
                 of 'digit'  ; posixMap &= digitBitmap
                 of 'alpha'  ; posixMap &= alphaBitmap
                 of 'alnum'  ; posixMap &= alnumBitmap
                 of 'space'  ; posixMap &= whitespaceBitmap
                 of 'blank'  ; posixMap &= blankBitmap
-                of 'lower'  ; posixMap &= lowerBitmap
-                of 'upper'  ; posixMap &= upperBitmap
+                of 'lower' orof 'upper'                                                  ! without regard to case both are "a letter", and [:^upper:] is "not a letter"
+                  if self.noCase
+                    posixMap &= alphaBitmap
+                  elsif lower(tokenValue.valuePtr[y]) = 'l'
+                    posixMap &= lowerBitmap
+                  else
+                    posixMap &= upperBitmap
+                  end
                 of 'punct'  ; posixMap &= punctBitmap
                 of 'xdigit' ; posixMap &= xdigitBitmap
                 of 'word'   ; posixMap &= wordCharBitmap
+                of 'cntrl'  ; posixMap &= cntrlBitmap
+                of 'graph'  ; posixMap &= graphBitmap
+                of 'print'  ; posixMap &= printBitmap
+                of 'ascii'  ; posixMap &= asciiBitmap
                 else
                   ! a name that is not known is refused, not read as a set of single characters
                   self.lastError.setValue('[VitRegex.compileRegex] Unknown POSIX class [:' & tokenValue.valuePtr[hx1+2 : z-1] & ':] in: ' & pRegex)
@@ -1953,6 +2937,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                   tmpBitmapBytes[hx2] = bor(tmpBitmapBytes[hx2], choose(y > hx1 + 2, bxor(val(posixMap[hx2]), 255), val(posixMap[hx2])))
                 end
                 hx1 = z + 2                                                              ! past the closing :]
+                afterSet = hx1
                 cycle
               end
             end
@@ -1971,6 +2956,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], wordCharLongs[hx2])
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 115                                                                   ! 's' - \s
@@ -1978,6 +2964,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], whitespaceLongs[hx2])
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 100                                                                   ! 'd' - \d
@@ -1985,6 +2972,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], digitLongs[hx2])
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 104                                                                   ! 'h' - \h
@@ -1992,6 +2980,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], hWhitespaceLongs[hx2])
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 118                                                                   ! 'v' - \v
@@ -1999,6 +2988,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], vWhitespaceLongs[hx2])
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 83                                                                    ! 'S' - \S = non-whitespace (inverted \s)
@@ -2006,6 +2996,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], bxor(whitespaceLongs[hx2], -1))
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 68                                                                    ! 'D' - \D = non-digit (inverted \d)
@@ -2013,6 +3004,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], bxor(digitLongs[hx2], -1))
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 87                                                                    ! 'W' - \W = non-word (inverted \w)
@@ -2020,6 +3012,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], bxor(wordCharLongs[hx2], -1))
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 72                                                                    ! 'H' - \H = not horizontal whitespace (inverted \h)
@@ -2027,6 +3020,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], bxor(hWhitespaceLongs[hx2], -1))
                   end
                   hx1 += 2
+                  afterSet = hx1
                   cycle
 
                 of 86                                                                    ! 'V' - \V = not vertical whitespace (inverted \v)
@@ -2034,6 +3028,17 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     tmpBitmapLongs[hx2] = bor(tmpBitmapLongs[hx2], bxor(vWhitespaceLongs[hx2], -1))
                   end
                   hx1 += 2
+                  afterSet = hx1
+                  cycle
+
+                of 112 orof 80                                                           ! 'p' 'P' - \p{..} \P{..}
+                  nmFrom = closingBracket - 1 - tokenValue._dataEnd + hx1 + 2            ! (the place in the pattern: the class starts at closingBracket - _dataEnd)
+                  do readProperty
+                  loop hx2 = 1 to 8
+                    clsPropLongs[hx2] = bor(clsPropLongs[hx2], propLongs[hx2])
+                  end
+                  hx1 += nmPos - nmFrom + 3
+                  afterSet = hx1
                   cycle
 
                 of 82  orof 78 orof 66 orof 65 orof 90 orof 122 orof 75 orof 71          ! \R \N \B \A \Z \z \K \G have no meaning inside a class
@@ -2178,7 +3183,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                         x = -1                                                           ! Invalid hex
                       end
                     of 100 orof 119 orof 115 orof 104 orof 118 orof 68 orof 87 orof 83 orof 72 orof 86 |
-                    orof 82 orof 78 orof 66 orof 65 orof 90 orof 122 orof 75 orof 71
+                    orof 82 orof 78 orof 66 orof 65 orof 90 orof 122 orof 75 orof 71 orof 112 orof 80
                       x = -1                                                             ! a set (\d \w \s \h \v \D \W \S \H \V) or an escape refused in a class cannot end a range: the - is an ordinary character
                     else
                       x = val(tokenValue.valuePtr[y+1])                                  ! an escaped ordinary character, as in [\x20-\/]
@@ -2207,7 +3212,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                       hx1 = y + 2                                                        ! Skip entire range
                       cycle
                     end
-                  else
+                  elsif ~vrPosixAt(tokenValue, y)                                        ! (a [:name:] cannot end a range: the - is an ordinary character)
                     ! Range end is a literal character
                     x = val(tokenValue.valuePtr[y])
 
@@ -2258,7 +3263,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             z = 0
             if hx1 + 2 <= tokenValue._dataEnd and tokenValue.valuePtr[hx1+1] = '-'
               y = val(tokenValue.valuePtr[hx1+2])
-              z = 3
+              z = choose(vrPosixAt(tokenValue, hx1+2) = 0, 3, 0)                         ! (a [:name:] cannot end a range: the - is an ordinary character)
               if y = 92 and hx1 + 3 <= tokenValue._dataEnd                               ! the range ends with an escape, as in [A-\x5A]
                 z = 4
                 case val(tokenValue.valuePtr[hx1+3])
@@ -2290,7 +3295,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                     return false
                   end
                 of 100 orof 119 orof 115 orof 104 orof 118 orof 68 orof 87 orof 83 orof 72 orof 86 |
-                orof 82 orof 78 orof 66 orof 65 orof 90 orof 122 orof 75 orof 71
+                orof 82 orof 78 orof 66 orof 65 orof 90 orof 122 orof 75 orof 71 orof 112 orof 80
                   z = 0                                                                  ! a set (\d \w \s \h \v \D \W \S \H \V) or an escape refused in a class cannot end a range: the - is an ordinary character
                 else
                   y = val(tokenValue.valuePtr[hx1+3])                                    ! an escaped ordinary character, as in [+-\]]
@@ -2360,6 +3365,11 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             end
           end
 
+          ! 3c. The characters of \p{..}, which knows about case itself
+          loop hx1 = 1 to 8
+            tmpBitmapLongs[hx1] = bor(tmpBitmapLongs[hx1], clsPropLongs[hx1])
+          end
+
           ! 4. Handle Negation (Invert the whole bitmap)
           if isNegated
             loop hx1 = 1 to 32
@@ -2392,11 +3402,22 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       ! (?s) = dotall mode
       ! (?x) = extended mode
       ! (?-i) = turn off case insensitive
+      ! (?i:...) (?-i:...) (?i-s:...) = non-capturing group with these modes
       !-------------------------------------------------------------------------
       of 40                                                                              ! '('
+        readAs = 0
+        if x + 1 = len and pRegex[len] = '?'
+          self.lastError.setValue('[VitRegex.compileRegex] Incomplete (? construct at end of pattern in: ' & pRegex)
+          self.lastError.trace()
+          self.compilerRetCode = false
+          return false
+        end
         if x + 2 <= len and pRegex[x+1] = '?'
           ! Special construct starting with (?
-          case val(pRegex[x+2])
+          do newForms
+          case choose(readAs = 0, val(pRegex[x+2]), -1)
+          of -1                                                                          ! one of the forms that newForms reads
+
 
           !---------------------------------------------------------------------
           ! NON-CAPTURING GROUP: (?:...)
@@ -2417,12 +3438,20 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
             ! Scan forward consuming all modifier chars until we hit )
             y = x + 2
             modOff = false
+            z = self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode ! the modes in force before it
             loop while y <= len
               case val(pRegex[y])
               of 105 ; self.noCase       = choose(~modOff)                               ! on, or off after a -
               of 109 ; self.multiLine    = choose(~modOff)
               of 115 ; self.dotAll       = choose(~modOff)
-              of 120 ; self.extendedMode = choose(~modOff)
+              of 120
+                if ~modOff
+                  if instring('x', pRegex[x + 1 : y - 1], 1, 1)                          ! (?xx) also skips blanks inside [...] in other engines
+                    self.lastError.setValue('[VitRegex.compileRegex] (?xx) at position ' & x & ' is not supported (write one x, and no blanks inside [...]) in: ' & pRegex)
+                    do refuse
+                  end
+                end
+                self.extendedMode = choose(~modOff)
               of 45                                                                      ! '-' as in (?i-s): the flags after it are turned off
                 if modOff                                                                ! only one - is allowed
                   self.lastError.setValue('[VitRegex.compileRegex] Invalid modifier syntax at position ' & y & ' in: ' & pRegex)
@@ -2431,6 +3460,9 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
                   return false
                 end
                 modOff = true
+              of 58                                                                      ! <colon> - (?i:...) a group with these modes
+                do optGroup
+                break
               of 41                                                                      ! ')' - closes the modifier group
                 x = y
                 break
@@ -2449,20 +3481,27 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
               self.compilerRetCode = false
               return false
             end
-            afterModifier = true                                                         ! (a quantifier straight after this has nothing to repeat)
-            cycle
+            if optModes < 0                                                              ! (the ( of an option group is made below)
+              afterModifier = true                                                       ! (a quantifier straight after this has nothing to repeat)
+              quantJust = false
+              cycle
+            end
 
           !---------------------------------------------------------------------
           ! TURN OFF MODIFIERS: (?-i), (?-m), (?-is) etc
           !---------------------------------------------------------------------
           of 45                                                                          ! '-'
             y = x + 3
+            z = self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode ! the modes in force before it
             loop while y <= len
               case val(pRegex[y])
               of 105 ; self.noCase       = false                                         ! 'i'
               of 109 ; self.multiLine    = false                                         ! 'm'
               of 115 ; self.dotAll       = false                                         ! 's'
               of 120 ; self.extendedMode = false                                         ! 'x'
+              of 58                                                                      ! <colon> - (?-i:...) a group with these modes
+                do optGroup
+                break
               of 41                                                                      ! ')' - end of modifier group
                 x = y
                 break
@@ -2481,8 +3520,11 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
               self.compilerRetCode = false
               return false
             end
-            afterModifier = true                                                         ! (a quantifier straight after this has nothing to repeat)
-            cycle
+            if optModes < 0                                                              ! (the ( of an option group is made below)
+              afterModifier = true                                                       ! (a quantifier straight after this has nothing to repeat)
+              quantJust = false
+              cycle
+            end
 
           !---------------------------------------------------------------------
           ! INLINE COMMENT: (?#...)
@@ -2598,7 +3640,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           !---------------------------------------------------------------------
           ! ANY OTHER (?... FORM IS NOT SUPPORTED: refuse it
           !---------------------------------------------------------------------
-          ! e.g. (?P<<name>...) (?'name'...) (?|...) (?R) (?1) (?(1)a|b)
+          ! e.g. (?|...)
           !---------------------------------------------------------------------
           else
             self.lastError.setValue('[VitRegex.compileRegex] Unsupported group syntax (?' & pRegex[x+2] & ' at position ' & x & ' in: ' & pRegex)
@@ -2611,32 +3653,43 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
         !-----------------------------------------------------------------------
         ! CREATE GROUP TOKEN
         !-----------------------------------------------------------------------
-        if isAssertion
-          ! Zero-width assertion token (Q)
-          tokenType = 'Q'
-          tokenValue.setValue(assertionType)
-        else
-          ! Regular group token (G)
-          tokenType = 'G'
-          tokenValue.setValue('(')
-          if isCapturing
-            ! Assign a group ID for capturing groups
-            self.groupCounter += 1
-            thisGroupID = self.groupCounter
+        if readAs < 2
+          if isAssertion
+            ! Zero-width assertion token (Q)
+            tokenType = 'Q'
+            tokenValue.setValue(assertionType)
           else
-            ! Non-capturing group has groupID = 0
-            thisGroupID = 0
+            ! Regular group token (G)
+            tokenType = 'G'
+            tokenValue.setValue('(')
+            if isCapturing
+              ! Assign a group ID for capturing groups
+              self.groupCounter += 1
+              thisGroupID = self.groupCounter
+            else
+              ! Non-capturing group has groupID = 0
+              thisGroupID = 0
+            end
           end
+          bracketCount += 1
+          if bracketCount > 1000                                                         ! the methods that study a pattern call themselves for each level: many thousands would use up the stack
+            self.lastError.setValue('[VitRegex.compileRegex] More than 1000 brackets inside each other, at position ' & x & ' in: ' & pRegex)
+            self.lastError.trace()
+            self.compilerRetCode = false
+            return false
+          end
+          ! Remember the modes in force here: (?i) (?m) (?s) (?x) inside the group end with the group
+          ! (and whether it is a lookahead or lookbehind)
+          flagStack.set(bracketCount, self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode + 16 * isAssertion)
+          condStack.set(bracketCount, 0)
         end
-        bracketCount += 1
-        ! Remember the modes in force here: (?i) (?m) (?s) (?x) inside the group end with the group
-        flagStack.set(bracketCount, self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode)
 
       !-------------------------------------------------------------------------
       ! CLOSING PARENTHESIS: )
       !-------------------------------------------------------------------------
       of 41                                                                              ! ')'
         if bracketCount > 0
+          if condStack.get(bracketCount) > 0 then do notCondition.                       ! (?(..)a) is (?(..)a|)
           tokenType = 'G'
           tokenValue.setValue(')')
           z = flagStack.get(bracketCount)                                                ! back to the modes in force before the group
@@ -2644,6 +3697,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           self.multiLine    = band(bshift(z, -1), 1)
           self.dotAll       = band(bshift(z, -2), 1)
           self.extendedMode = band(bshift(z, -3), 1)
+          isAssertion       = band(bshift(z, -4), 1)                                     ! (marks the token of this ) : see isLookaroundEnd)
           bracketCount -= 1
         else
           ! Unmatched ) - compile error
@@ -2657,15 +3711,32 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       ! ANCHORS
       !-------------------------------------------------------------------------
 
-      of 94 ;  tokenType = 'N' ; tokenValue.setValue('^')                                ! '^'  ! Start of line/string
-      of 36 ;  tokenType = 'E' ; tokenValue.setValue('$')                                ! '$'  ! End of line/string
+      of 94 ; tokenType = 'N' ; tokenValue.setValue('^')                                 ! '^'  ! Start of line/string
+      of 36 ; tokenType = 'E' ; tokenValue.setValue('$')                                 ! '$'  ! End of line/string
 
       !-------------------------------------------------------------------------
       ! ALTERNATION: |
       !-------------------------------------------------------------------------
       ! Matches left side OR right side
       !-------------------------------------------------------------------------
-      of 124 ; tokenType = 'O' ; tokenValue.setValue('|')                                ! '|'
+      of 124                                                                             ! '|'
+        y = 0
+        if bracketCount then y = condStack.get(bracketCount).
+        if ~y
+          tokenType = 'O'
+          tokenValue.setValue('|')
+        else
+          if y > 0
+            get(self.patterns, y)
+            if self.patterns.value.getValue() = '?F' then y = 0.
+          end
+          if y < 1
+            self.lastError.setValue('[VitRegex.compileRegex] ' & choose(y = 0, 'A | in (?(DEFINE)...)', 'More than two alternatives after a condition') & ', at position ' & x & ' in: ' & pRegex)
+            do refuse
+          end
+          do notCondition                                                                ! the | between the two parts of (?(..)a|b)
+        end
+
 
       !-------------------------------------------------------------------------
       ! DEFAULT: Literal character (COALESCING OPTIMISATION)
@@ -2682,17 +3753,8 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
            c1 = pRegex[x+1]
 
            ! 2. Stop if next char is special (start of new token type)
-           if (self.extendedMode and c1='#') or self.stTmp.containsByte(b1,'\[](){{}.*+?|^$') ! note b1 is over c1
+           if self.stTmp.containsByte(b1,'\[](){{}.*+?|^$')                              ! note b1 is over c1
               break
-           end
-
-           ! Stop if Extended Mode and whitespace
-           ! We must break here so the main loop can process (and ignore) the whitespace
-           if self.extendedMode
-              case b1
-              of 32 orof 13 orof 10 orof 9                                               ! space CR LF tab
-                 break
-              end
            end
 
            ! 3. Stop if the next char is followed by a quantifier!
@@ -2701,6 +3763,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
               of 42 orof 43 orof 63 orof 123                                             ! * + ? {
                  break
               end
+              if x + 4 <= len and pRegex[x+2 : x+4] = '(?#' then break.                  ! a comment: a quantifier may follow it
            end
 
            ! 4. Safe to merge - append to current token
@@ -2715,6 +3778,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
     !---------------------------------------------------------------------------
     if tokenType
       afterModifier = false
+      quantJust = false
       clear(self.patterns)
 
       if tokenType = 'C'
@@ -2738,12 +3802,19 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       self.patterns.groupID  = thisGroupID
       self.patterns.noCase = self.noCase                                                 ! Capture current mode
       self.patterns.isAtomic = isAtomic
-      self.patterns.linkIndex = 0                                                        ! Initialize link index
+      self.patterns.linkIndex = choose(tokenType = 'G' and isAssertion, -1, 0)           ! Initialize link index (-1 on the ) of a lookahead or lookbehind)
       self.patterns.nextAltIndex = 0                                                     ! Initialize next alternation index
       self.patterns.tokenDotAll   = choose(self.dotAll and ~lineBreakDot)                ! (\N never matches a line break)
       lineBreakDot = false
       self.patterns.tokenMultiLine = self.multiLine
       add(self.patterns)
+      if optModes >= 0                                                                   ! the ( of (?i:...): from here on its modes hold, until its )
+        self.noCase       = band(optModes, 1)
+        self.multiLine    = band(bshift(optModes, -1), 1)
+        self.dotAll       = band(bshift(optModes, -2), 1)
+        self.extendedMode = band(bshift(optModes, -3), 1)
+        optModes = -1
+      end
 
       !-------------------------------------------------------------------------
       ! REGISTER CAPTURING GROUP
@@ -2761,21 +3832,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
              self.groupNames.addLine('')
           end
 
-          ! Check for duplicate named group outside of alternation
-          if self.getGroupIndex(thisGroupName.getValuePtr()) > 0
-            if ~self.scanForAlternation(1)
-              self.lastError.setValue('[VitRegex.compileRegex] Duplicate named group ''' & |
-                                       thisGroupName.getValue() & ''' at position ' & x  & |
-                                       ' in: ' & pRegex)
-              self.lastError.trace()
-              self.compilerRetCode = false
-              return false
-?           else
-?             ! Duplicate name inside alternation is allowed (so as to be PCRE compatible)
-?             self.stTmp.trace('[VitRegex.compileRegex] Duplicate named group ''' & |
-?                               thisGroupName.getValue() & ''' allowed inside alternation')
-            end
-          end
+          do linkName                                                                    ! (a name given twice is looked at when the whole pattern is read)
           self.groupNames.setLine(thisGroupId, thisGroupName.valuePtr[1 : thisGroupName._dataEnd])
         end
 
@@ -2805,13 +3862,35 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
     return false
   end
 
-  ! A \k<name> read before its group was opened: every group is known now
+  ! The warning about a {0} that removed something: the last one, written once here as it holds the whole pattern
+  if zeroPos > 0
+    self.lastError.setValue('[VitRegex.compileRegex] Warning: {{0} quantifier finishing at position ' & zeroPos & |
+                            ' makes preceding group impossible - group removed in: ' & pRegex                   & |
+                            ' Note: group numbers after this are unaffected.')
+    self.lastError.trace()
+  elsif zeroPos < 0
+    self.lastError.setValue('[VitRegex.compileRegex] Warning: {{0} quantifier finishing at position ' & -zeroPos & |
+                            ' makes preceding token impossible - token removed in: ' & pRegex)
+    self.lastError.trace()
+  end
+
+  ! Every group is known now: a \N needs its group
+  if topRef > self.groupCounter
+    self.lastError.setValue('[VitRegex.compileRegex] A backreference to group ' & topRef & ', which does not exist, in: ' & pRegex)
+    do refuse
+  end
+
+  ! The names in \k<name>
   if fwdNames
     loop x = 1 to records(self.patterns)
       get(self.patterns, x)
       if self.patterns.tokenType = 'R' and self.patterns.value._dataEnd > 1 and self.patterns.value.valuePtr[1] = '?'
         thisGroupName.setValue(self.patterns.value.valuePtr[2 : self.patterns.value._dataEnd])
-        foundGroup = self.getGroupIndex(thisGroupName.getValuePtr())
+        do findGroup
+        if ~foundGroup and thisGroupName.valuePtr[1] = '#'
+          self.lastError.setValue('[VitRegex.compileRegex] A backreference to group ' & thisGroupName.valuePtr[2 : thisGroupName._dataEnd] & ', which does not exist, in: ' & pRegex)
+          do refuse
+        end
         if ~foundGroup
           self.lastError.setValue('[VitRegex.compileRegex] Named backreference not found: ' & thisGroupName.getValue())
           self.lastError.trace()
@@ -2819,6 +3898,22 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
           return false
         end
         self.patterns.value.setValue(foundGroup)
+        loop y = foundGroup + 1 to records(self.groupNames)
+          if self.groupNames.getLine(y) = thisGroupName.getValue() then self.patterns.oneWay = 3 ; break. ! other groups have this name too (see backrefIndex)
+        end
+        put(self.patterns)
+      elsif self.patterns.tokenType = 'M' or (self.patterns.tokenType = 'Q' and self.patterns.value.valuePtr[1] = '?')
+        self.plainSearch = true
+        y = choose(self.patterns.tokenType = 'M', 2, 3)
+        if self.patterns.value._dataEnd < y then cycle.                                  ! (?(DEFINE)
+        thisGroupName.setValue(self.patterns.value.valuePtr[y : self.patterns.value._dataEnd])
+        do findGroup
+        if ~foundGroup and thisGroupName.getValue() <> '#0'
+          self.lastError.setValue('[VitRegex.compileRegex] ' & choose(y = 2, 'A call of', 'A condition on') & ' group ' & |
+                                  choose(thisGroupName.valuePtr[1] <> '#', thisGroupName.getValue(), thisGroupName.sub(2, 20)) & ', which does not exist, in: ' & pRegex)
+          do refuse
+        end
+        self.patterns.setsAt = foundGroup
         put(self.patterns)
       end
     end
@@ -2828,22 +3923,33 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
   !-----------------------------------------------------------------------------
   ! OPTIMISATIONS - we spend time during regex compile to save time in searching
   !-----------------------------------------------------------------------------
+  if ~self.plainSearch then self.simplifyGroups().                                       ! brackets that do nothing go, literals side by side become one (before the tokens are linked)
   self.linkPatterns()                                                                    ! Link Brackets and Alternations. do this one FIRST (others rely on it)
+  if self.plainSearch then do linkCalls.
+  if ~self.plainSearch then self.analyseNextTokens().                                    ! what follows each token (tryMatch uses it)
+  if ~self.plainSearch then self.analyseAltLists().                                      ! lists of alternatives that each begin with a literal, as cat|dog|cow (tryMatch uses it)
 
   ! A name given to two groups is allowed only where the two are different alternatives: a | between them at the
   ! level of the closest group that holds both (or at the top level)
-  loop y = 1 to self.groupNames.records() - 1
-    if ~self.groupNames.getLine(y) then cycle.
-    loop z = y + 1 to self.groupNames.records()
-      if self.groupNames.getLine(z) <> self.groupNames.getLine(y) then cycle.
-      hx1 = 0
-      hx2 = 0
-      loop x = 1 to records(self.patterns)
-        get(self.patterns, x)
-        if self.patterns.groupID = y then hx1 = x.
-        if self.patterns.groupID = z then hx2 = x ; break.
+  ! Each group is compared only with the nearest one before it that has its name. That is enough: of three groups in
+  ! a row, the closest group that holds the first and the third also holds the second, and it is the closest one that
+  ! holds the first and the second, or the second and the third: the | found for those two stands between the outer two
+  ! (a group that {0} removed has no bracket left: its name is free)
+  if sameName
+    loop x = 1 to records(self.patterns)
+      get(self.patterns, x)
+      if self.patterns.groupID and ~groupTok.get(self.patterns.groupID) then groupTok.set(self.patterns.groupID, x). ! (the first: a condition is copied with its groups)
+    end
+    loop z = 2 to self.groupNames.records()
+      hx2 = groupTok.get(z)
+      if ~hx2 then cycle.
+      y = nameLink.get(255 + 2 * z)
+      loop while y
+        if groupTok.get(y) and self.groupNames.getLine(y) = self.groupNames.getLine(z) then break.
+        y = nameLink.get(255 + 2 * y)
       end
-      if ~hx1 or ~hx2 then cycle.
+      if ~y then cycle.
+      hx1 = groupTok.get(y)
       dupAlt = false
       loop x = hx1 to hx2 - 1
         get(self.patterns, x)
@@ -2856,14 +3962,23 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
         end
       end
       if ~dupAlt
-        self.lastError.setValue('[VitRegex.compileRegex] Duplicate named group ''' & self.groupNames.getLine(y) & ''' outside of alternation in: ' & pRegex)
+        loop x = 1 to hx2                                                                ! is there a | before the second group?
+          get(self.patterns, x)
+          if self.patterns.tokenType = 'O' then break.
+        end
+        if x > hx2
+          self.lastError.setValue('[VitRegex.compileRegex] Duplicate named group ''' & self.groupNames.getLine(y) & |
+                                  ''' at position ' & nameLink.get(256 + 2 * z) & ' in: ' & pRegex)
+        else
+          self.lastError.setValue('[VitRegex.compileRegex] Duplicate named group ''' & self.groupNames.getLine(y) & ''' outside of alternation in: ' & pRegex)
+        end
         self.lastError.trace()
         self.compilerRetCode = false
         return false
       end
     end
   end
-  self.analyseLiteralPrefix()                                                            ! look for prefix optimisation opportunities
+  if ~self.plainSearch then self.analyseLiteralPrefix().                                 ! look for prefix optimisation opportunities
 
   !-----------------------------------------------------------------------------
   ! PURE LITERAL DETECTION
@@ -2884,11 +3999,21 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
   end
 
   ! we run extra analysis unless it's a pure literal (as we do a simple search in that case)
-  if ~self.isPureLiteral
+  if ~self.isPureLiteral and ~self.plainSearch
     self.analyseLiteralSuffix()
     self.analyseRequiredToken()                                                          ! look for required token optimisation opportunities
     self.analyseMinLength()                                                              ! calculate minimum match length
     self.analyseFirstCharSet()                                                           ! calculate first character set
+    if ~self.hasFirstCharSet                                                             ! not found: a pattern that starts with a group inside a group, as ((a|b)c), is looked at once more
+      if self.firstChars(1, records(self.patterns), self.firstCharSet, 1) = 1
+        self.hasFirstCharSet = true
+      else
+        clear(self.firstCharSet, -1)
+      end
+    end
+    self.analyseLeadRun()                                                                ! a pattern that starts with a single character repeated without limit, as \w+\d or .*X
+    self.analyseBehindText()                                                             ! a pattern that starts with a lookbehind that ends with fixed text, as (?<=user=)\w+
+    self.analyseEndBound()                                                               ! a pattern that can only end at the end of the text, as \w+\s*$
   end
 
   if self.requiredToken.records() = 0                    and                             |
@@ -2909,7 +4034,49 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
     get(self.patterns, x)
 
     ! If this is a Lookaround node ('Q')
+    if self.patterns.tokenType = 'Q' and self.plainSearch
+      hx1 = 0
+      hx2 = 0                                                                            ! the end of a lookaround inside this one
+      z   = self.patterns.linkIndex - 1
+      loop y = x to z
+        get(self.patterns, y)
+        if self.patterns.tokenType = 'M' or (self.patterns.tokenType = 'Q' and self.patterns.value.valuePtr[1] = '?')
+          hx1 = 1
+          if y > hx2 then hx1 = 2 ; break.
+        elsif self.patterns.tokenType = 'Q' and y > x and y > hx2
+          hx2 = self.patterns.linkIndex
+        end
+      end
+      get(self.patterns, x)
+      if hx1
+        ! A recursion or a condition inside: nothing is known about its characters, nor about its length, unless
+        ! each of them stands in a lookaround of its own, which takes no text
+        if hx1 = 2
+          hx1 = 0
+          hx2 = -1
+        else
+          self.analyseSubPatternLengths(x + 1, self.patterns.linkIndex - 1, hx1, hx2)
+          get(self.patterns, x)
+        end
+        self.patterns.minLen = hx1
+        self.patterns.maxLen = hx2
+        if self.patterns.value.valuePtr[1] = '<<'
+          y = self.lbSets._dataEnd
+          self.lbSets.setLength(y + 258)
+          self.lbSets.valuePtr[y + 1 : y + 256] = all(chr(255), 256)
+          self.lbSets.valuePtr[y + 257] = chr(1)
+          self.lbSets.valuePtr[y + 258] = chr(0)
+          self.patterns.setsAt = y + 1
+        end
+        put(self.patterns)
+        cycle
+      end
+    end
     if self.patterns.tokenType = 'Q'
+      if self.patterns.value.valuePtr[1] = '<<'
+        if ~self.plainSearch then self.lookbehindFirstCount(x, self.patterns.linkIndex). ! (before the lengths and the sets, which then see the count it leaves)
+        get(self.patterns, x)
+      end
       ! Calculate min/max length of the pattern inside the lookaround
       ! We pass x+1 (start of content) and linkIndex-1 (end of content)
 
@@ -2919,6 +4086,9 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
       self.patterns.minLen = hx1
       self.patterns.maxLen = hx2
       put(self.patterns)                                                                 ! and update
+
+      ! A lookbehind: which characters its text can hold, start with and end with (all 256 when that is not known)
+      if self.patterns.value.valuePtr[1] = '<<' then self.lookbehindSets(x, self.patterns.linkIndex).
     end
   end
 
@@ -2929,6 +4099,7 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
 ? self.debugInfo(self.stTmp,true,false)  ! put debug info into self.stTmp
 
   self.lowerTextNeeded = self.literalPrefixNoCase
+  if self.behindTextNoCase then self.lowerTextNeeded = true.
   if ~self.lowerTextNeeded
     ! check if at least one required token is case-insensitive
     loop x = 1 to maximum(self.requiredTokenNoCase, 1)
@@ -2939,28 +4110,838 @@ lookTok                  long,auto   ! isLookaroundEnd: the token looked at
     end
   end
 
+  self.hasTopAlternation = choose(self.plainSearch or self.scanForAlternation(1))        ! a fact about the pattern that findPos needs at every search
+
+  self.initialiseMatchGroups()                                                           ! the memory for the captures is ready, also for a program that calls tryMatch by itself
+
   self.compilerRetCode = true
   return true
 
-isLookaroundEnd  routine ! lookEnd: is token y the ) that closes a lookahead or lookbehind?
-  lookEnd = false
-  get(self.patterns, y)
-  if self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
-    nest = 1
-    loop lookTok = y - 1 to 1 by -1
-      get(self.patterns, lookTok)
-      if self.patterns.tokenType = 'Q'
-        nest -= 1
-        if nest = 0 then lookEnd = true ; break.
-      elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1
-        case val(self.patterns.value.valuePtr[1])
-        of 41 ; nest += 1
-        of 40 ; nest -= 1 ; if nest = 0 then break.
-        end
+! optGroup: (?i:...) is the same as (?:(?i)...). The modes just read go into optModes, and those in force before (z) come back until the ( is a token
+optGroup  routine
+  optModes = self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode
+  self.noCase       = band(z, 1)
+  self.multiLine    = band(bshift(z, -1), 1)
+  self.dotAll       = band(bshift(z, -2), 1)
+  self.extendedMode = band(bshift(z, -3), 1)
+  isCapturing = false
+  x = y
+
+! boundName: \b{wb}, \b{sb} and the like are other kinds of boundary in Perl and PCRE2, not a \b and plain text
+boundName  routine
+  y = x + 1
+  if y < len and pRegex[y] = '{{'
+    loop
+      y += 1
+      if y > len then break.
+      case val(pRegex[y])
+      of 65 to 90 orof 97 to 122 orof 95 orof 32             ! a letter, _ or a blank
+      of 125                                                 ! '}'
+        if y = x + 2 then break.
+        self.lastError.setValue('[VitRegex.compileRegex] \' & c & pRegex[x + 1 : y] & ' at position ' & x-1 & ' is not supported (for the text itself write \{{) in: ' & pRegex)
+        do refuse
+      else
+        break
       end
     end
   end
+
+! refuse: the pattern is not accepted. lastError says why
+refuse  routine
+  self.lastError.trace()
+  self.compilerRetCode = false
+  return false
+
+! readName: the name that starts at nmFrom and ends before the character nmTerm goes into thisGroupName. nmPos = the place of nmTerm
+readName  routine
+  nmPos = nmFrom
+  loop while nmPos <= len
+    if val(pRegex[nmPos]) = nmTerm then break.
+    if ~self.isWordChar(pRegex[nmPos])
+      self.lastError.setValue('[VitRegex.compileRegex] A group name may hold only letters, digits and _, at position ' & nmPos & ' in: ' & pRegex)
+      do refuse
+    end
+    nmPos += 1
+  end
+  if nmPos > len or nmPos = nmFrom
+    self.lastError.setValue('[VitRegex.compileRegex] ' & choose(nmPos = nmFrom, 'A name is missing', 'No ' & chr(nmTerm) & ' after the name') & ' at position ' & nmFrom & ' in: ' & pRegex)
+    do refuse
+  end
+  thisGroupName.setValue(pRegex[nmFrom : nmPos - 1])
+
+! readRef: a group given by its number (3), counted back or on from here (-1 +1), or by its name. A number goes into thisGroupName
+! with a # before it. nmPos = the place of nmTerm, or, when nmTerm is -1, of the last digit
+readRef  routine
+  nmPos = nmFrom
+  hx1 = 0
+  if nmPos <= len and (pRegex[nmPos] = '-' or pRegex[nmPos] = '+')
+    hx1 = val(pRegex[nmPos])
+    nmPos += 1
+  end
+  z = nmPos
+  refNum = 0
+  loop while nmPos <= len
+    case val(pRegex[nmPos])
+    of 48 to 57
+      if refNum < 100000 then refNum = refNum * 10 + val(pRegex[nmPos]) - 48.
+      nmPos += 1
+      cycle
+    end
+    break
+  end
+  if nmPos = z and ~hx1 and nmTerm <> -1
+    do readName
+  else
+    if nmTerm = -1
+      nmPos -= 1
+      if nmPos < z then z = 0.
+    elsif nmPos = z or nmPos > len
+      z = 0
+    elsif val(pRegex[nmPos]) <> nmTerm
+      z = 0
+    end
+    if ~z or (hx1 and ~refNum)
+      self.lastError.setValue('[VitRegex.compileRegex] A group number or name is expected at position ' & nmFrom & ' in: ' & pRegex)
+      do refuse
+    end
+    case hx1
+    of 45 ; refNum = self.groupCounter + 1 - refNum                                      ! -1 is the last group opened
+    of 43 ; refNum = self.groupCounter + refNum                                          ! +1 is the next one
+    end
+    if hx1 and refNum < 1
+      self.lastError.setValue('[VitRegex.compileRegex] There are not so many groups before position ' & nmFrom & ' in: ' & pRegex)
+      do refuse
+    end
+    thisGroupName.setValue('#' & refNum)
+  end
+
+! findGroup: foundGroup = the number of the group that thisGroupName names (0 = there is none)
+findGroup  routine
+  if thisGroupName.valuePtr[1] = '#'
+    foundGroup = thisGroupName.valuePtr[2 : thisGroupName._dataEnd]
+    if foundGroup > self.groupCounter then foundGroup = 0.
+  else
+    foundGroup = self.getGroupIndex(thisGroupName.getValuePtr())
+  end
+
+! addTok: one more token, tokenType with tokenValue
+addTok  routine
+  clear(self.patterns)
+  self.patterns.tokenType      = tokenType
+  self.patterns.value         &= self.getStFromPool()
+  self.patterns.value.setValue(tokenValue)
+  self.patterns.quantMin       = 1
+  self.patterns.quantMax       = 1
+  self.patterns.noCase         = self.noCase
+  self.patterns.tokenDotAll    = self.dotAll
+  self.patterns.tokenMultiLine = self.multiLine
+  self.patterns.linkIndex      = xtLink                                                  ! (-1 on the ) of a lookaround)
+  if xtAt
+    add(self.patterns, xtAt)                                                             ! in the middle, at this place
+  else
+    add(self.patterns)
+  end
+  tokenType     = ''
+  afterModifier = false
+  quantJust     = false
+
+! addCall: a call of the group in thisGroupName: (?1) is the token M in brackets of its own, which take the quantifier.
+! The closing bracket is left to the main loop
+addCall  routine
+  xtLink = 0
+  xtAt   = 0
+  tokenType = 'G' ; tokenValue.setValue('(') ; do addTok
+  tokenType = 'M' ; tokenValue.setValue('&' & thisGroupName.getValue()) ; do addTok
+  tokenType = 'G' ; tokenValue.setValue(')')
+  fwdNames  = true
+  x         = nmPos
+
+! newForms: the forms (?P..) (?'name'..) (?&name) (?R) (?1) (?(..)..|..)
+!
+! A condition becomes two alternatives, each with its own test: (?(1)a|b) is (?:[group 1 is set]a|(?![group 1 is set])b).
+! The test is a lookaround without contents, '?' and a letter: ?N a group, ?R a recursion, ?F never (DEFINE). When the
+! condition is a lookaround itself it is the test. The second test stops b when a was right but what follows failed
+newForms  routine
+  readAs = 0
+  y = x + 3
+  case val(pRegex[x+2])
+  of 80                                                                                  ! 'P'
+    if y > len then exit.
+    nmFrom = x + 4
+    case val(pRegex[y])
+    of 60                                                                                ! (?P<name>..)
+      nmTerm = 62
+      do readName
+      nameBack = 4
+      x = nmPos
+      readAs = 1
+    of 61                                                                                ! (?P=name) is \k<name>
+      nmTerm = 41
+      do readName
+      tokenType = 'R'
+      tokenValue.setValue('?' & thisGroupName.getValue())
+      fwdNames = true
+      x = nmPos
+      readAs = 2
+    of 62                                                                                ! (?P>name)
+      nmTerm = 41
+      do readName
+      do addCall
+      readAs = 2
+    end
+  of 39                                                                                  ! (?'name'..)
+    nmFrom = y
+    nmTerm = 39
+    do readName
+    x = nmPos
+    readAs = 1
+  of 38                                                                                  ! (?&name)
+    nmFrom = y
+    nmTerm = 41
+    do readName
+    do addCall
+    readAs = 2
+  of 82                                                                                  ! (?R)
+    if y > len then exit.
+    if pRegex[y] <> ')' then exit.
+    thisGroupName.setValue('#0')
+    nmPos = y
+    do addCall
+    readAs = 2
+  of 48 to 57 orof 43 orof 45                                                            ! (?1) (?+1) (?-1)
+    if pRegex[x+2] = '-'                                                                 ! ((?-i) is a mode change)
+      if y > len then exit.
+      if val(pRegex[y]) < 48 or val(pRegex[y]) > 57 then exit.
+    end
+    nmFrom = x + 2
+    nmTerm = 41
+    do readRef
+    do addCall
+    readAs = 2
+  of 40                                                                                  ! (?(..)..|..)
+    if y > len then exit.
+    condKind = ''
+    case val(pRegex[y])
+    of 63                                                                                ! a lookaround: it is read next, by the main loop
+      z = 0
+      if y < len
+        case val(pRegex[y+1])
+        of 61 orof 33
+          z = 1
+        of 60
+          if y + 2 <= len
+            if pRegex[y+2] = '=' or pRegex[y+2] = '!' then z = 1.
+          end
+        end
+      end
+      if ~z then do badCondition.
+      nmPos = x + 1
+    of 48 to 57 orof 43 orof 45
+      condKind = 'N'
+      nmFrom = y
+      nmTerm = 41
+      do readRef
+      if ~refNum then do badCondition.
+    of 60 orof 39                                                                        ! <name> 'name'
+      condKind = 'N'
+      nmFrom = y + 1
+      nmTerm = choose(pRegex[y] = '''', 39, 62)
+      do readName
+      nmPos += 1
+    of 82                                                                                ! R, R1, R&name
+      condKind = 'R'
+      nmPos = y + 1
+      thisGroupName.setValue('#0')
+      if nmPos <= len
+        nmFrom = nmPos
+        nmTerm = 41
+        case val(pRegex[nmPos])
+        of 48 to 57
+          do readRef
+        of 38
+          nmFrom += 1
+          do readName
+        end
+      end
+    of 68                              ! DEFINE
+      condKind = 'F'
+      nmPos = y + 6
+      thisGroupName._dataEnd = 0
+      if nmPos > len then do badCondition.
+      if pRegex[y : y+5] <> 'DEFINE' then do badCondition.
+    else
+      do badCondition
+    end
+    if condKind
+      if nmPos > len then do badCondition.
+      if pRegex[nmPos] <> ')' then do badCondition.
+    end
+    xtLink = 0
+    xtAt   = 0
+    tokenType = 'G' ; tokenValue.setValue('(') ; do addTok
+    bracketCount += 1
+    if bracketCount > 1000
+      self.lastError.setValue('[VitRegex.compileRegex] More than 1000 brackets inside each other, at position ' & x & ' in: ' & pRegex)
+      do refuse
+    end
+    flagStack.set(bracketCount, self.noCase + 2 * self.multiLine + 4 * self.dotAll + 8 * self.extendedMode)
+    condStack.set(bracketCount, records(self.patterns) + 1)
+    self.plainSearch = true
+    if condKind
+      tokenType = 'Q'
+      tokenValue.setValue('?' & condKind)
+      if thisGroupName._dataEnd then tokenValue.append(thisGroupName).
+      do addTok
+      tokenType = 'G' ; tokenValue.setValue(')') ; xtLink = -1 ; do addTok
+      xtLink = 0
+      fwdNames = true
+    end
+    x = nmPos
+    readAs = 2
+  end
+
+badCondition  routine
+  self.lastError.setValue('[VitRegex.compileRegex] The condition at position ' & x & ' is not a group number, <<name>, ''name'', R, R1, R&name, DEFINE or a lookaround, in: ' & pRegex)
+  do refuse
+
+! notCondition: the | of (?(..)a|b), and before b the opposite of the condition: (?!..) round a copy of it
+notCondition  routine
+  z = condStack.get(bracketCount)
+  condStack.set(bracketCount, -z)
+  xtLink = 0
+  xtAt   = 0
+  tokenType = 'O' ; tokenValue.setValue('|') ; do addTok
+  get(self.patterns, z)
+  if self.patterns.value.getValue() <> '?F'            ! (DEFINE: nothing is left to match, and that is right)
+    ! (?(?!X)a|b): the opposite of the condition is (?=X), which keeps what X captures, as in PCRE and Perl
+    nmFrom = self.patterns.value.findByte(33)          ! '!'
+    if self.patterns.tokenType <> 'Q' then nmFrom = 0.
+    if ~nmFrom then tokenType = 'Q' ; tokenValue.setValue('!') ; do addTok.
+    hx1 = 0
+    hx2 = z
+    loop
+      get(self.patterns, hx2)
+      case self.patterns.tokenType
+      of 'Q'
+        hx1 += 1
+      of 'G'
+        hx1 += choose(self.patterns.value.valuePtr[1] = '(', 1, -1)
+      end
+      copySt &= self.patterns.value
+      self.patterns.value &= self.getStFromPool()
+      self.patterns.value.setValue(copySt)
+      if nmFrom and hx2 = z then self.patterns.value.valuePtr[nmFrom] = '='.
+      add(self.patterns)
+      condCopies += 1
+      if condCopies > 100000                           ! (each level of a condition inside a condition doubles them)
+        self.lastError.setValue('[VitRegex.compileRegex] Too many conditions inside conditions, at position ' & x & ' in: ' & pRegex)
+        do refuse
+      end
+      if hx1 < 1 then break.
+      hx2 += 1
+    end
+    if ~nmFrom then tokenType = 'G' ; tokenValue.setValue(')') ; xtLink = -1 ; do addTok.
+    xtLink = 0
+  end
+
+! callsLater: hx1 = 1 when the pattern may hold a call of a group (a call in a comment counts too: it does no harm)
+callsLater  routine
+  loop z = 1 to len - 2
+    case val(pRegex[z])
+    of 40
+      if pRegex[z+1] <> '?' then cycle.
+      case val(pRegex[z+2])
+      of 38 orof 82 orof 43 orof 48 to 57
+        hx1 = 1
+        break
+      of 80                                                                              ! (?P>n), not (?P<n>..)
+        if z + 3 <= len
+          if pRegex[z+3] = '>' then hx1 = 1 ; break.
+        end
+      of 45                                                                              ! (?-1), not (?-i)
+        if z + 3 <= len
+          if val(pRegex[z+3]) >= 48 and val(pRegex[z+3]) <= 57 then hx1 = 1 ; break.
+        end
+      end
+    of 92
+      if pRegex[z+1] = 'g' then hx1 = 1 ; break.
+    end
+  end
+
+! keepUnmatched: (..){0} in a pattern with calls. The group matches nothing here, but (?1) can call it: it becomes
+! (?(DEFINE)(..)). Token y is its closing bracket
+keepUnmatched  routine
+  hx1 = 1
+  z = y - 1
+  loop while z >= 1
+    get(self.patterns, z)
+    case self.patterns.tokenType
+    of 'Q'
+      hx1 -= 1
+    of 'G'
+      hx1 += choose(self.patterns.value.valuePtr[1] = '(', -1, 1)
+    end
+    if ~hx1 then break.
+    z -= 1
+  end
+  xtLink = 0
+  xtAt   = z
+  tokenType = 'G' ; tokenValue.setValue('(')  ; do addTok
+  xtAt   = z + 1
+  tokenType = 'Q' ; tokenValue.setValue('?F') ; do addTok
+  xtAt   = z + 2
+  xtLink = -1
+  tokenType = 'G' ; tokenValue.setValue(')')  ; do addTok
+  xtAt   = 0
+  xtLink = 0
+  tokenType = 'O' ; tokenValue.setValue('|')  ; do addTok
+  tokenType = 'G' ; tokenValue.setValue(')')  ; do addTok
+  fwdNames = true
+
+! linkCalls: each call knows the first and the last token of its group; the captures inside each group and lookaround are
+! found again, as the copy of a condition holds its groups a second time; no group is matched one repetition at a time
+linkCalls  routine
+  loop x = 1 to records(self.patterns)
+    get(self.patterns, x)
+    if self.patterns.groupID and ~groupTok.get(self.patterns.groupID) then groupTok.set(self.patterns.groupID, x).
+    case self.patterns.tokenType
+    of 'R'
+      self.plainSearch = 2                       ! a call can depend on what has been captured before it (see the M arm)
+    of 'Q'
+      if self.patterns.value._dataEnd > 1 and self.patterns.value.valuePtr[1 : 2] = '?N' then self.plainSearch = 2.
+    end
+  end
+  loop x = 1 to records(self.patterns)
+    get(self.patterns, x)
+    if self.patterns.tokenType = 'M'
+      hx1 = 1
+      hx2 = records(self.patterns)
+      if self.patterns.setsAt
+        hx1 = groupTok.get(self.patterns.setsAt)
+        if ~hx1                                  ! (its token went with a {0}: not when the pattern has a call)
+          self.lastError.setValue('[VitRegex.compileRegex] A call of a group that {{0} has removed, in: ' & pRegex)
+          do refuse
+        end
+        get(self.patterns, hx1)
+        hx2  = self.patterns.linkIndex - 1
+        hx1 += 1
+        get(self.patterns, x)
+      end
+      self.patterns.capFirst = hx1
+      self.patterns.capLast  = hx2
+      put(self.patterns)
+    elsif self.patterns.linkIndex > x and (self.patterns.tokenType = 'Q' or self.patterns.tokenType = 'G')
+      hx1 = 0
+      hx2 = 0
+      z   = self.patterns.linkIndex - 1          ! (a loop reads its end again each time, and the token read changes)
+      loop y = x + 1 to z
+        get(self.patterns, y)
+        if self.patterns.groupID
+          if ~hx1 or self.patterns.groupID < hx1 then hx1 = self.patterns.groupID.
+          if self.patterns.groupID > hx2 then hx2 = self.patterns.groupID.
+        end
+      end
+      get(self.patterns, x)
+      self.patterns.capFirst = hx1
+      self.patterns.capLast  = hx2
+      self.patterns.oneWay   = 2
+      put(self.patterns)
+    end
+  end
+
+! readProperty: propMap = the characters of the property whose { or single letter stands at nmFrom, after \p or \P. nmPos = the last character of it
+readProperty  routine
+  nmPos = nmFrom
+  z = nmFrom
+  if nmPos <= len and pRegex[nmPos] = '{{'
+    z += 1
+    loop while nmPos <= len
+      if pRegex[nmPos] = '}' or pRegex[nmPos] = ']' then break.
+      nmPos += 1
+    end
+    if nmPos <= len and pRegex[nmPos] <> '}' then nmPos = len + 1.
+  end
+  if nmPos > len
+    self.lastError.setValue('[VitRegex.compileRegex] \' & pRegex[nmFrom-1] & ' at position ' & nmFrom-2 & ' is not followed by {{name} or a letter in: ' & pRegex)
+    do refuse
+  end
+  afterDigit = choose(pRegex[nmFrom-1] = 'P')                                            ! (afterDigit is free here: 1 = the characters that do not have it)
+  refNum = nmPos - choose(z > nmFrom)                                                    ! the last character of the name
+  if z <= refNum and z > nmFrom and pRegex[z] = '^'                                      ! \p{^L} is \P{L}
+    afterDigit = 1 - afterDigit
+    z += 1
+  end
+  y = 0
+  if z <= refNum then y = vrPropertySet(self, pRegex[z : refNum], propMap).
+  if ~y
+    self.lastError.setValue('[VitRegex.compileRegex] Unknown property \' & pRegex[nmFrom-1 : nmPos] & ' at position ' & nmFrom-2 & ' in: ' & pRegex)
+    do refuse
+  end
+  if afterDigit
+    loop z = 1 to 8
+      propLongs[z] = bxor(propLongs[z], -1)
+    end
+  end
+
+! rewrite: y = the place of a \Q, \E or \c. The pattern with that one written in another way goes into newPattern (see rewritePattern)
+rewrite  routine
+  self.newPattern._dataEnd = 0
+  if y > 1 then self.newPattern.setValue(pRegex[1 : y - 1]).
+  do rewriteOne
+  ! The next one is done at once, so that many of them do not start the compile as many times. What stands before it is
+  ! copied; a # or a (?# ends that, because a comment may begin there
+  loop while x < len
+    case val(pRegex[x])
+    of 35
+      break
+    of 40
+      if x + 2 <= len
+        if pRegex[x : x+2] = '(?#' then break.
+      end
+      self.newPattern.append('(')
+      x += 1
+    of 92
+      case val(pRegex[x+1])
+      of 69  orof 81 orof 99 ! \E \Q \c
+        y = x
+        do rewriteOne
+        cycle
+      of 120                 ! \x and its two digits go together: a \E between them is a mistake
+        z = x + 3
+        if z > len then z = len.
+        self.newPattern.append(pRegex[x : z])
+        x = z + 1
+        cycle
+      end
+      self.newPattern.append(pRegex[x : x+1])
+      x += 2
+    else
+      self.newPattern.append(pRegex[x])
+      x += 1
+    end
+  end
+  if x <= len then self.newPattern.append(pRegex[x : len]).
+  if ~self.newPattern._dataEnd then self.newPattern.setValue('(?:)').
+  self.again = true
+  self.compilerRetCode = false
+  return false
+
+! rewriteOne: what the \Q..\E, \E or \cX at y stands for goes to newPattern. x = the place after it
+rewriteOne  routine
+  case val(pRegex[y+1])
+  of 69                                                                                  ! \E without a \Q: nothing
+    x = y + 2
+  of 99                                                                                  ! \cX: the character X with the bit 64 turned over
+    hx1 = 0
+    if y + 2 <= len then hx1 = val(pRegex[y+2]).
+    if hx1 >= 97 and hx1 <= 122 then hx1 -= 32.
+    if hx1 < 32 or hx1 > 126 or hx1 = 92
+      self.lastError.setValue('[VitRegex.compileRegex] \c at position ' & y & ' is not followed by a letter or one of @ [ ] ^ _ ? in: ' & pRegex)
+      do refuse
+    end
+    hx1 = bxor(hx1, 64)
+    self.newPattern.append('\x' & sub('0123456789ABCDEF', bshift(hx1, -4) + 1, 1) & sub('0123456789ABCDEF', band(hx1, 15) + 1, 1))
+    x = y + 3
+  of 81                                                                                  ! \Q..\E, or \Q up to the end
+    x = y + 2
+    loop while x <= len
+      if pRegex[x] = '\' and x < len
+        if pRegex[x+1] = 'E' then break.
+      end
+      hx1 = val(pRegex[x])
+      case hx1
+      of 48 to 57                                                                        ! a digit could go on with what stands before it, as \1
+        self.newPattern.append('\x3' & pRegex[x])
+      of 65 to 90 orof 97 to 122 orof 128 to 255
+        self.newPattern.append(pRegex[x])
+      else
+        self.newPattern.append('\' & pRegex[x])
+      end
+      x += 1
+    end
+    x += 2                                                                               ! past the \E
+  end
+  if x <= len and self.newPattern._dataEnd
+    if val(pRegex[x]) >= 48 and val(pRegex[x]) <= 57                                     ! \1\E0 is \1 and then a 0, not \10
+      case val(self.newPattern.valuePtr[self.newPattern._dataEnd])
+      of 48 to 57 orof 44 orof 123                                                       ! (nor does a count begin or go on after a \E)
+        self.newPattern.append('\x3' & pRegex[x])
+        x += 1
+      end
+    end
+  end
+
+! sufPos: the first character after x that is not in a comment (?#...) and, in extended mode, not a blank or in a # comment
+findSuffix  routine
+  sufPos = x + 1
+  loop while sufPos <= len
+    if sufPos + 2 <= len and pRegex[sufPos : sufPos+2] = '(?#'
+      ! past the closing ) - when there is none the main loop refuses the comment
+      sufPos = self.stTmp.findByte(41, sufPos+3,,pRegex) ! ')'
+      if sufPos = 0 then sufPos = len.
+      sufPos += 1
+      cycle
+    end
+    if ~self.extendedMode then break.
+    case val(pRegex[sufPos])
+    of 9 to 13 orof 32
+      sufPos += 1
+    of 35
+      ! '#': the comment ends with its line
+      loop while sufPos <= len
+        if pRegex[sufPos] = '<13>' or pRegex[sufPos] = '<10>' then break.
+        sufPos += 1
+      end
+    else
+      break
+    end
+  end
+
+isLookaroundEnd  routine ! lookEnd: is token y the ) that closes a lookahead or lookbehind? (marked -1 until linkPatterns)
   get(self.patterns, y)
+  lookEnd = choose(self.patterns.tokenType = 'G' and self.patterns.linkIndex = -1)
+
+! linkName: enters group thisGroupId, named thisGroupName, in nameLink, and sets sameName when an earlier group has the name
+! The named groups are in 256 lists, chosen by the characters of the name, so groups of one name are in one list:
+!   places 1 to 256 hold the last group of each list
+!   places 255 + 2 * n and 256 + 2 * n hold, for group n, the group before it in its list and the position of its (
+linkName  routine
+  hx2 = 0
+  loop nmPos = 1 to thisGroupName._dataEnd
+    hx2 = band(hx2 * 31 + val(thisGroupName.valuePtr[nmPos]), 255)
+  end
+  hx1 = nameLink.get(hx2 + 1)
+  nameLink.set(hx2 + 1, thisGroupId)
+  nameLink.set(255 + 2 * thisGroupId, hx1)
+  nameLink.set(256 + 2 * thisGroupId, x - thisGroupName._dataEnd - nameBack) ! x is at the > that ends the name
+  loop while hx1 and ~sameName
+    if self.groupNames.getLine(hx1) = thisGroupName.getValue() then sameName = true.
+    hx1 = nameLink.get(255 + 2 * hx1)
+  end
+
+!===============================================================================
+! VitRegex.rewritePattern - a pattern with \Q..\E, a \E by itself or \cX
+!===============================================================================
+! compileRegex stops at the first of these that it really reads as such (not in a comment, nor after another \ ) and
+! leaves in newPattern the same pattern with that one written in another way: the characters between \Q and \E each
+! with a \ before it, \cX as \xHH, and a \E without a \Q left out. That pattern is compiled then, and so on.
+!===============================================================================
+vitRegex.rewritePattern Procedure(*string pRegex) !, bool
+!===============================================================================
+st         StringTheory
+ok         bool,auto
+  code
+  st.setValue(pRegex)
+  self.rewriting = true
+  loop
+    self.again = false
+    ok = self.compileRegex(st)
+    if ~self.again then break.
+    st.setValue(self.newPattern)
+  end
+  self.rewriting = false
+  ! a message speaks of the pattern as it was rewritten: the one that was given is shown as well
+  if self.lastError._dataEnd and st.getValue() <> pRegex then self.lastError.append(' - which was written as: ' & pRegex).
+  if ok then self.compiledPattern.setValue(pRegex). ! (the pattern as it was given)
+  return ok
+
+!===============================================================================
+! VitRegex.simplifyGroups - Brackets that do nothing are taken out
+!===============================================================================
+! Post-compilation optimisation, run before linkPatterns: one pass over the tokens.
+! First, a group of which every alternative is ONE token that takes one character, as (?:a|b|\d) or (a|b): it takes one
+! character of a set, so its alternatives become one class, [ab\d]. Which alternative takes the character makes no
+! difference. (Not with \R, which may take two characters, and not in a lookaround.)
+!
+! Apart from that it looks only at a group that captures nothing and has no | at its own level, or is the whole pattern
+! (the brackets of a capturing group and of a lookaround are never touched):
+!
+! 1. No quantifier on the group, not atomic:   ab(?:cd)+e keeps its brackets, ab(?:cd)e becomes abcde
+!    The brackets only say that the tokens inside belong together. With no | inside, no quantifier
+!    behind and no capture, nothing asks that.
+! 2. The group holds ONE token that takes one character (a literal of one character, . \d \w \s \h \v
+!    \D \W \S, a class, \R) with no quantifier of its own:   (?:\w)+ becomes \w+
+!    Such a token can match in one way only, so repeating the group is repeating the token - greedy,
+!    lazy or possessive - and making the group atomic changes nothing.
+! 3. An atomic group, or a possessive {1}, round ONE such token with a greedy quantifier:
+!    (?>\d+) becomes \d++ , which is what possessive means.
+!
+! A group with a quantifier keeps its brackets when it stands round a backreference (\9? never matches
+! when there is no group 9, but (?:\9)? does), round a position such as ^ or \b (a position takes no
+! quantifier), round a literal of several characters, or round a token that has a quantifier already,
+! as (?:a+)+ . An empty group is left as it is.
+!
+! Where brackets went, plain literals that now stand side by side become one literal: a(?:b)c becomes
+! abc. Only the letter case mode has to agree: no other mode matters to a literal.
+!
+! What is left is the list of tokens of the simpler pattern, and all that follows works on that.
+! A token uses no recursion depth and no flow steps where a group does.
+!===============================================================================
+vitRegex.simplifyGroups Procedure()
+!===============================================================================
+openPos   vitDynaLong                                                              ! the opening token of each group we are in (minus: a | stands at its level)
+nOpen     long(0)
+x         long(0)
+y         long,auto
+o         long,auto
+qMin      long,auto
+qMax      long,auto
+qLazy     bool,auto
+qAtomic   bool,auto
+gAtomic   bool,auto                                                                ! the group itself is atomic: (?>...)
+how       long,auto                                                                ! 1 = the brackets go, 2 = and the token takes the group's quantifier, 3 = and the token becomes possessive
+seam      long(0)                                                                  ! the token that follows the place where the last brackets went
+joined    bool,auto
+chars     string(32),auto                                                          ! the characters that a group such as (?:a|b) takes, a bit for each
+st        &StringTheory
+  code
+  loop
+    x += 1
+    if x > records(self.patterns) then break.
+    get(self.patterns, x)
+    case self.patterns.tokenType
+    of 'O'
+      if nOpen then openPos.set(nOpen, -abs(openPos.get(nOpen))).
+    of 'Q'
+      nOpen += 1
+      openPos.set(nOpen, x)
+    of 'L'
+      if x = seam                                                                  ! the first token after brackets that went
+        y = x
+        do joinLiteral
+        if joined then x -= 1.
+        seam = 0                                                                   ! (only that one token)
+      end
+    of 'G'
+      if self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '('
+        nOpen += 1
+        openPos.set(nOpen, x)
+        cycle
+      end
+      if nOpen < 1 then cycle.
+      o = openPos.get(nOpen)
+      nOpen -= 1
+      if x = o + 1 then cycle.                                                     ! nothing inside
+      if o < 0                                                                     ! a | at its level: only when it is one set of characters, as (?:a|b)
+        o = -o
+        do oneSet
+        if ~joined
+          get(self.patterns, x)                                                    ! or when it is the whole pattern, as in (?:ab|cd): the list needs no brackets
+          if o <> 1 or x <> records(self.patterns) or self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isAtomic then cycle.
+        end
+      end
+      qMin    = self.patterns.quantMin
+      qMax    = self.patterns.quantMax
+      qLazy   = self.patterns.isLazy
+      qAtomic = self.patterns.isAtomic
+      get(self.patterns, o)
+      if self.patterns.tokenType <> 'G' or self.patterns.groupID then cycle.       ! a lookaround, or a group that captures
+      gAtomic = self.patterns.isAtomic
+      how = 0
+      if qMin = 1 and qMax = 1 and ~qAtomic and ~gAtomic
+        how = 1
+      elsif x = o + 2
+        get(self.patterns, o + 1)
+        case self.patterns.tokenType
+        of 'L'
+          if self.patterns.value._dataEnd = 1 then how = 2.
+        of 'A' orof 'D' orof 'W' orof 'S' orof 'H' orof 'I' orof 'X' orof 'Y' orof 'Z' orof 'C' orof 'U'
+          how = 2
+        end
+        if how and (self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1)
+          ! The token has a quantifier: only (?>X+) and (?:X+){1}+ are taken, and not a lazy X
+          how = 0
+          if qMin = 1 and qMax = 1 and ~self.patterns.isLazy then how = 3.
+        end
+        case how
+        of 2
+          self.patterns.quantMin = qMin
+          self.patterns.quantMax = qMax
+          self.patterns.isLazy   = choose(qLazy and (qMin <> 1 or qMax <> 1))
+          self.patterns.isAtomic = choose(qAtomic and (qMin <> 1 or qMax <> 1))
+          put(self.patterns)
+        of 3
+          self.patterns.isAtomic = true
+          put(self.patterns)
+        end
+      end
+      if ~how then cycle.
+      get(self.patterns, x)                                                        ! the closing bracket goes, then the opening one
+      self.patterns.value &= self.returnStToPool(self.patterns.value)
+      delete(self.patterns)
+      get(self.patterns, o)
+      self.patterns.value &= self.returnStToPool(self.patterns.value)
+      delete(self.patterns)
+      x -= 2                                                                       ! the last token that was inside; the first is now at o
+      y = o
+      do joinLiteral
+      if joined then x -= 1.
+      seam = x + 1
+    end
+  end
+
+! oneSet: when every alternative of the group from o to x is ONE token that takes one character, with no quantifier, as in (?:a|b|\d),
+! the group takes one character of a set: the alternatives become one class. joined tells whether that was so; x is then the closing bracket's new place
+oneSet  routine
+  joined = false
+  if band(x - o, 1) then exit.                                                     ! token | token ) : never an odd number
+  get(self.patterns, o)
+  if self.patterns.tokenType <> 'G' then exit.                                     ! a lookaround
+  clear(chars, -1)
+  loop y = o + 1 to x - 1
+    get(self.patterns, y)
+    if ~band(y - o, 1)
+      if self.patterns.tokenType <> 'O' then exit.
+      cycle
+    end
+    if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then exit.
+    case self.patterns.tokenType
+    of 'L'
+      if self.patterns.value._dataEnd <> 1 then exit.
+    of 'A' orof 'D' orof 'W' orof 'S' orof 'H' orof 'I' orof 'X' orof 'Y' orof 'Z' orof 'C'
+    else
+      exit                                                                         ! (\R too: it may take two)
+    end
+    if ~self.mergeTokenFirstChars(chars) then exit.
+  end
+  st &= self.getStFromPool()                                                       ! what debugInfo shows: the alternatives as they were
+  st._dataEnd = 0
+  loop y = o + 1 to x - 1
+    get(self.patterns, y)
+    st.append(self.patterns.value.valuePtr[1 : self.patterns.value._dataEnd])
+  end
+  loop y = x - 1 to o + 2 by -1
+    get(self.patterns, y)
+    self.patterns.value &= self.returnStToPool(self.patterns.value)
+    delete(self.patterns)
+  end
+  get(self.patterns, o + 1)
+  self.patterns.tokenType = 'C'
+  self.patterns.bitmap    = chars
+  self.patterns.value.setValue(st)
+  put(self.patterns)
+  st &= self.returnStToPool(st)
+  x = o + 2
+  get(self.patterns, x)
+  seam   = 0
+  joined = true
+
+! joinLiteral: token y is added to the token before it when both are literals with no quantifier and the same letter case mode
+joinLiteral  routine
+  joined = false
+  if y < 2 then exit.
+  get(self.patterns, y)
+  if self.patterns.tokenType <> 'L' or self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then exit.
+  st &= self.patterns.value
+  how = self.patterns.noCase ! (how is free here)
+  get(self.patterns, y - 1)
+  if self.patterns.tokenType <> 'L' or self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then exit.
+  if self.patterns.noCase <> how then exit.
+  self.patterns.value.append(st.valuePtr[1 : st._dataEnd])
+  get(self.patterns, y)
+  self.patterns.value &= self.returnStToPool(self.patterns.value)
+  delete(self.patterns)
+  joined = true
 
 !===============================================================================
 ! VitRegex.linkPatterns - Link Brackets and Alternations
@@ -2981,6 +4962,7 @@ maxPos     long(0)
 x          long,auto
 y          long,auto
 lvl        long,auto
+openTok    long,auto
   code
   !-----------------------------------------------------------------------------
   ! PASS 1: Link Brackets ( and )
@@ -2989,82 +4971,64 @@ lvl        long,auto
     get(self.patterns, x)
 
     ! Determine if this is an opening structure (Group or Assertion)
-    if self.patterns.tokenType = 'Q' or                                  |
+    if self.patterns.tokenType = 'Q' or                                            |
        (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
     ! Push Opening Bracket
       maxPos += 1
-      bracketPos.set(maxPos,x)                                           ! Push (add to end of array)
+      bracketPos.set(maxPos,x)                                                     ! Push (add to end of array)
 
     elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
       if maxPos > 0
         y = bracketPos.get(maxPos)
-        maxPos -= 1                                                      ! Pop Closing Bracket
+        maxPos -= 1                                                                ! Pop Closing Bracket
 
         ! Link Opening to Closing
         get(self.patterns, y)
         self.patterns.linkIndex = x
         put(self.patterns)
+        lvl = 0                                                                    ! (lvl is free in this pass)
+        if self.patterns.tokenType = 'G' then lvl = self.patterns.groupID.
 ?       self.stTmp.trace('[VitRegex.linkPatterns] Linked Open ' & y & ' to Close ' & x)
 
         ! Link Closing to Opening (useful for debugging)
         get(self.patterns, x)
         self.patterns.linkIndex = y
+        self.patterns.closeGroupID = lvl                                           ! the closing bracket knows the number of its group
         put(self.patterns)
       else
 ?        self.stTmp.trace('[VitRegex.linkPatterns] Error: Unmatched closing bracket at ' & x)
       end
+
+    elsif self.patterns.tokenType = 'R'
+      self.patterns.closeGroupID = self.patterns.value.getValue()                  ! a backreference knows the number of its group (see backrefIndex)
+      put(self.patterns)
     end
   end
 
   !-----------------------------------------------------------------------------
   ! PASS 2: Link Alternations | (Jump to End)
   !-----------------------------------------------------------------------------
-  ! For each '|', we need to:
-  ! 1. Find the end of the current alternation level (linkIndex) -> Where to jump if Left match succeeds
+  ! For each '|', set linkIndex to the end of its alternation level -> Where to jump if Left match succeeds:
+  ! the ) of the group it stands in, or the number of tokens + 1 at the top level.
+  ! We go from the last token to the first with the ) of every group we are in on the stack: the innermost
+  ! one is on top. So the pattern is read once, however many alternatives it has.
   !-----------------------------------------------------------------------------
-  loop x = 1 to records(self.patterns)
+  maxPos = 0
+  loop x = records(self.patterns) to 1 by -1
     get(self.patterns, x)
 
-    if self.patterns.tokenType = 'O'                                     ! '|'
-
-      !-------------------------------------------------------------------------
-      ! FIND END OF LEVEL (for linkIndex)
-      !-------------------------------------------------------------------------
-      ! Scan forward to find the closing bracket of this level
-      !-------------------------------------------------------------------------
-      lvl = 0
-      y = x + 1
-
-      loop while y <= records(self.patterns)
-        get(self.patterns, y)
-
-        if (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(') or |
-           self.patterns.tokenType = 'Q'
-          ! Opening bracket - use pre-calculated link to skip entire group
-          if self.patterns.linkIndex > y
-            y = self.patterns.linkIndex
-          else
-            lvl += 1                                                     ! defensive code - this should not happen
-            self.lastError.setValue('[VitRegex.linkPatterns] Warning: expect every opening ( and Q token will have matching linkIndex')
-            self.lastError.trace()
-          end
-
-        elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
-          if lvl = 0
-            ! Found end of our level (closing bracket)
-            break
-          else
-            lvl -= 1
-          end
-        end
-
-        y += 1
-      end
-
-      ! y now points to closing bracket (or RECORDS+1 if at top level)
-      get(self.patterns, x)
-      self.patterns.linkIndex = y
+    if self.patterns.tokenType = 'O'                                               ! '|'
+      self.patterns.linkIndex = choose(maxPos = 0, records(self.patterns) + 1, bracketPos.get(maxPos))
       put(self.patterns)
+    elsif self.patterns.tokenType = 'Q'
+      maxPos -= 1
+    elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1
+      case val(self.patterns.value.valuePtr[1])
+      of 41                                                                        ! ')'
+        maxPos += 1
+        bracketPos.set(maxPos, x)
+      of 40 ; maxPos -= 1                                                          ! '('
+      end
     end
   end
 
@@ -3079,7 +5043,7 @@ lvl        long,auto
     get(self.patterns, x)
 
     ! Only interested in Group Starts (G='(', Q) or Alternation Operators (O)
-    if self.patterns.tokenType = 'Q' or self.patterns.tokenType = 'O' or |
+    if self.patterns.tokenType = 'Q' or self.patterns.tokenType = 'O' or           |
        (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
        ! Scan forward for the next '|' at this level
        y = x + 1
@@ -3099,7 +5063,7 @@ lvl        long,auto
             end
          elsif self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
             if lvl = 0
-               break                                                     ! End of group, no '|' found
+               break                                                               ! End of group, no '|' found
             else
                lvl -= 1
             end
@@ -3118,6 +5082,61 @@ lvl        long,auto
        end
        ! Restore x record loop continues
        get(self.patterns, x)
+    end
+  end
+
+  !-----------------------------------------------------------------------------
+  ! PASS 4: the capturing groups inside each group and lookaround
+  !-----------------------------------------------------------------------------
+  ! tryMatch saves the captures of the groups inside a lookaround or a repeated group, from the first
+  ! token inside that has a group number to the last one that has. They are kept on the opening token,
+  ! so tryMatch does not have to read the tokens inside to find them. The groups have their final
+  ! numbers here, and the tokens their final places.
+  !-----------------------------------------------------------------------------
+  y   = 0                                                                          ! the group number of the nearest token after x that has one,
+  lvl = 0                                                                          ! and where that token is
+  loop x = records(self.patterns) to 1 by -1
+    get(self.patterns, x)
+    if (self.patterns.tokenType = 'Q' or self.patterns.tokenType = 'G') and self.patterns.linkIndex > x and lvl and lvl < self.patterns.linkIndex
+      self.patterns.capFirst = y
+      put(self.patterns)
+    end
+    if self.patterns.groupID then y = self.patterns.groupID ; lvl = x.
+  end
+  y   = 0                                                                          ! the same for the nearest token before x
+  lvl = 0
+  loop x = 1 to records(self.patterns)
+    get(self.patterns, x)
+    maxPos  = self.patterns.groupID                                                ! (maxPos is free after pass 1)
+    openTok = self.patterns.linkIndex
+    if self.patterns.tokenType = 'G' and openTok and openTok < x and lvl > openTok
+      get(self.patterns, openTok)                                                  ! a closing bracket: the token that opens it
+      self.patterns.capLast = y
+      put(self.patterns)
+    end
+    if maxPos then y = maxPos ; lvl = x.
+  end
+
+  !-----------------------------------------------------------------------------
+  ! PASS 5: the first token of each alternative knows the | that ends it
+  !-----------------------------------------------------------------------------
+  ! When a token fails, tryMatch goes on to the next alternative only from the FIRST token of an
+  ! alternative (see getBranchAlt). altNext holds for every token what getBranchAlt answers for it:
+  ! the next | of its level when the token is the first of the pattern or stands straight after an
+  ! opening bracket, a lookaround opener or a | , and 0 for every other token (0 is what a new token
+  ! holds). tryMatch reads it with the token and so need not ask.
+  !-----------------------------------------------------------------------------
+  y = self.getNextAlt(1, records(self.patterns))                                   ! for the first token: the first | outside every group
+  loop x = 1 to records(self.patterns)
+    get(self.patterns, x)
+    if y
+      self.patterns.altNext = y
+      put(self.patterns)
+    end
+    y = 0                                                                          ! for the token after this one
+    if self.patterns.tokenType = 'Q' or self.patterns.tokenType = 'O' or           |
+       (self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
+      y = self.patterns.nextAltIndex
     end
   end
 
@@ -3207,6 +5226,11 @@ vitRegex.getBranchAlt Procedure(long pStart, long pEnd)
        ~(self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(')
       return 0
     end
+    ! linkPatterns worked out the next | of this level for that token, so when it has none there is none to look for
+    if self.patterns.nextAltIndex = 0 then return 0.
+    if self.patterns.nextAltIndex <= pEnd then return self.patterns.nextAltIndex.
+  elsif ~self.hasTopAlternation
+    return 0                                                                 ! the first token of the pattern, and no | outside the groups
   end
   return self.getNextAlt(pStart, pEnd)
 
@@ -3247,7 +5271,7 @@ currentNoCase    bool(false) ! Track case sensitivity for the accumulation
 
   prefixCharCount = 0
   if self.literalPrefix._dataEnd > 0
-    loop x = 1 to records(self.patterns)
+    loop x = self.prefixAt to records(self.patterns)
       get(self.patterns, x)
       case val(self.patterns.tokenType)
 
@@ -3411,6 +5435,11 @@ flushRun  routine                                       ! the run of literals co
 !   - Cannot optimise character classes yet ([abc]def)
 !   - Cannot optimise alternations ((cat|dog)fish)
 !   - Anchored patterns (^abc) don't use prefix search
+!
+! \b, \B, ^ in multiline mode, \K and lookarounds before the literals take no
+! character, so the text that follows them still stands where the match starts:
+! \bERROR\b -> "ERROR", (?m)^Subject: -> "Subject: ". prefixAt is the token the
+! prefix starts with.
 !===============================================================================
 vitRegex.analyseLiteralPrefix Procedure() ! see if we can optimise by searching first for a prefix
 !===============================================================================
@@ -3423,14 +5452,29 @@ tmpPrefix   &StringTheory                 ! probably safer than using self.stTmp
   code
 
   self.literalPrefix._dataEnd = 0                                                    ! self.literalPrefix.free()
+  self.prefixAt = 1
   if records(self.patterns) = 0 then return.
 
   get(self.patterns, 1)
   ! Check for anchor at start
-  if self.patterns.tokenType = 'N' or                                                | ^
-     self.patterns.tokenType = 'P' or                                                | \A
+  if (self.patterns.tokenType = 'N' and ~self.patterns.tokenMultiLine) or            | ^
+     self.patterns.tokenType = 'P'                                     or            | \A
      self.patterns.tokenType = 'F'                                                   ! \G
     return                                                                           ! Anchored patterns can't use prefix search optimisation
+  end
+
+  loop                                                                               ! past the tokens that take no character
+    if self.patterns.tokenType = 'Q'                                                 ! a lookaround: past its contents
+      if self.patterns.linkIndex <= self.prefixAt then break.
+      self.prefixAt = self.patterns.linkIndex
+    elsif self.patterns.tokenType = 'N'                                              ! ^ in multiline mode
+      if ~self.patterns.tokenMultiLine then break.
+    elsif self.patterns.tokenType <> 'B' and self.patterns.tokenType <> 'V' and self.patterns.tokenType <> 'K'
+      break
+    end
+    self.prefixAt += 1
+    get(self.patterns, self.prefixAt)
+    if errorcode() then return.
   end
 
   self.literalPrefixNoCase = self.patterns.noCase
@@ -3471,7 +5515,7 @@ tmpPrefix   &StringTheory                 ! probably safer than using self.stTmp
     ! Extract literals from inside group (tokens between brackets)
     tmpPrefix &= self.getStFromPool()
 
-    loop x = 2 to closingPos - 1
+    loop x = self.prefixAt + 1 to closingPos - 1
       get(self.patterns, x)
 
 ?     self.stTmp.trace('In possible prefix group. x = ' & x & |
@@ -3529,7 +5573,7 @@ tmpPrefix   &StringTheory                 ! probably safer than using self.stTmp
     end
 
     if self.patterns.quantMax <> self.patterns.quantMin
-      if self.scanForAlternation(2)
+      if self.scanForAlternation(self.prefixAt + 1)
         self.literalPrefix._dataEnd = 0
       elsif self.literalPrefixNoCase
         vrLowerSt(self.literalPrefix)
@@ -3537,7 +5581,7 @@ tmpPrefix   &StringTheory                 ! probably safer than using self.stTmp
       return
     end
 
-    startPos = 2
+    startPos = self.prefixAt + 1
 
   else
     ! First token is not a literal or simple group
@@ -3867,32 +5911,283 @@ maxSuffixLen  equate(4096)        ! the end of the text is compared with the suf
 ?                   ' NoCase: ' & self.literalSuffixNoCase)
 
 !===============================================================================
+! VitRegex.backrefIndex - the group a backreference stands for
+!===============================================================================
+! RETURNS the place in matchGroups of the group that the backreference in the current patterns record means.
+! It is called while a search runs, so it reads the captures where tryMatch keeps them (see capAddr in the .inc).
+! Several groups may share one name, as in (?:(?<q>")|(?<q>'))\w+\k<q> : then \k<q> means the first of them that
+! took part in the match. When none did it is the first one, which matches the empty string.
+!===============================================================================
+vitRegex.backrefIndex Procedure() !, long
+!===============================================================================
+groupNo long,auto
+x       long,auto
+s       long,auto
+  code
+  groupNo = self.patterns.closeGroupID ! the number in the token's value, kept as a number by linkPatterns
+  if self.patterns.oneWay = 3          ! a name that several groups share
+    loop x = groupNo to records(self.groupNames)
+      if self.groupNames.getLine(x) <> self.groupNames.getLine(groupNo) then cycle.
+      if x >= self.capCount then cycle.
+      peek(self.capAddr + bshift(x, 3), s)
+      if s > 0 then return x + 1.
+    end
+  end
+  return groupNo + 1
+
+!===============================================================================
 ! VitRegex.isOneWayRepeat - can every repetition of a group match in one way only?
 !===============================================================================
-! True when the contents of the group from pOpen to pClose hold no alternation, no token whose count may vary,
-! no \R and no backreference: then each repetition can match in one way only, and matching the group one
-! repetition at a time (the fallback at a limit) gives the same answer as trying every way. When it is false,
-! that fallback can miss a match.
-! The patterns queue is left on the record it was on.
+! True when the contents of the group from pOpen to pClose hold no \R and no backreference, an alternation only
+! where no two alternatives can start with the same character, as in (?:[^"\\]|\\.)* , and no token whose count
+! may vary, but for these, which can stop in one place only:
+!   - a possessive token of one character, as in (?:[^"\\]++|\\.)* : it takes all it can and gives nothing back
+!   - a token of one character when the next character the group must read can never be one of its own, as
+!     \w+ before the comma in (?:\w+,)+ : it has to stop at the first character that is not its own
+!   - a group that is itself of this kind, when what must follow it cannot start with a character that one more
+!     repetition of it can start with, as (?:a|b)+ before the comma in (?:(?:a|b)+,)+
+! Then each repetition can match in one way only, and matching the group one repetition at a time gives the same
+! answer as trying every way. When it is false, matching it that way can miss a match.
+! The answer is kept on the opening bracket. The patterns queue is left on the record it was on.
 !===============================================================================
 vitRegex.isOneWayRepeat Procedure(long pOpen, long pClose) !, bool
 !===============================================================================
-x       long,auto
-wasOn   long,auto
-oneWay  bool(true)
+x           long,auto
+y           long,auto
+wasOn       long,auto
+link        long,auto
+assertEnd   long                                           ! the end of the lookaround x is in
+branchStart bool(true)                                     ! x is the first token of an alternative
+alternation bool(false)
+startsOk    bool(true)                                     ! every alternative so far starts with a set of characters no other one has
+oneWay      bool(true)
+allSet      string(32),auto
+allLongs    long,dim(8),over(allSet)
+branchSet   string(32),auto
+branchLongs long,dim(8),over(branchSet)
+nextSet     string(32),auto
+nextLongs   long,dim(8),over(nextSet)
   code
   wasOn = pointer(self.patterns)
+  get(self.patterns, pOpen)
+  if self.patterns.oneWay
+    oneWay = choose(self.patterns.oneWay = 1)
+    if wasOn then get(self.patterns, wasOn).
+    return oneWay
+  end
+
+  clear(allSet, -1)
   loop x = pOpen + 1 to pClose - 1
     get(self.patterns, x)
+    if branchStart and val(self.patterns.tokenType) <> 79
+      branchStart = false
+      clear(branchSet, -1)
+      if ~self.startChars(x, pClose - 1, branchSet)
+        startsOk = false                                ! an alternative that starts with an anchor, a lookaround and the like
+      else
+        loop y = 1 to 8
+          if band(allLongs[y], branchLongs[y]) then startsOk = false.
+          allLongs[y] = bor(allLongs[y], branchLongs[y])
+        end
+      end
+      get(self.patterns, x)
+    end
+    if self.patterns.quantMin <> self.patterns.quantMax
+      ! A count that may vary: only a token of one character, outside a lookaround, that can stop in one place only
+      clear(branchSet, -1)
+      if x < assertEnd or val(self.patterns.tokenType) = 85 or ~self.mergeTokenFirstChars(branchSet) then oneWay = false ; break.
+      if ~self.patterns.isAtomic                        ! (a possessive token takes all it can and gives nothing back)
+        ! It stops in one place only when the character after its run, which the group must read next, is
+        ! never one of its own: with a smaller count that character would be one of its own, which the next
+        ! token cannot read, and a larger count would have to take a character that is not its own
+        clear(nextSet, -1)
+        get(self.patterns, x + 1)
+        if x + 1 = pClose or val(self.patterns.tokenType) = 79
+          ! It is the last token of the group or of an alternative: what reads the character after its run is the
+          ! next repetition or what follows the group. When each of them must read a character first, and none of
+          ! those can be one of its own, a smaller count leads nowhere, as above. Greedy only: matched by itself,
+          ! a repetition ends where its last token first stops, and a lazy one stops at its least count
+          get(self.patterns, x)
+          if self.patterns.isLazy then oneWay = false ; break.
+          ! (What follows may also be $, \Z or \z, when the token reads neither CR nor LF: after a smaller count
+          !  the next character is one of its own, and those match only at the end of the text or before a line end)
+          y = 0
+          if pClose < records(self.patterns)
+            get(self.patterns, pClose + 1)
+            y = val(self.patterns.tokenType)
+          end
+          ! (these take no quantifier: 0 and \z* do not compile. Should they ever, one that may be absent must not be taken here,
+          !  nor where analyseLeadRun looks at the end of the text)
+          if y = 69 or y = 84 or y = 74
+            if band(val(branchSet[2]), 36) then oneWay = false ; break.
+          elsif ~self.startChars(pClose + 1, records(self.patterns), nextSet)
+            oneWay = false
+            break
+          end
+          y = pOpen + 1
+          loop                                          ! the repetition can start as any of its alternatives can
+            if ~self.startChars(y, pClose - 1, nextSet) then oneWay = false ; break.
+            loop while y < pClose
+              get(self.patterns, y)
+              case val(self.patterns.tokenType)
+              of 79
+                break
+              of 71 orof 81
+                if self.patterns.linkIndex > y then y = self.patterns.linkIndex.
+              end
+              y += 1
+            end
+            if y >= pClose then break.
+            y += 1
+          end
+          if ~oneWay then break.
+        elsif ~self.startChars(x + 1, pClose - 1, nextSet)
+          oneWay = false
+          break
+        end
+        loop y = 1 to 8
+          if band(branchLongs[y], nextLongs[y]) then oneWay = false.
+        end
+        if ~oneWay then break.
+        get(self.patterns, x)
+      end
+    end
     case val(self.patterns.tokenType)
-    of 79 orof 85 orof 82 ! 'O' an alternation, 'U' \R (one or two characters), 'R' a backreference
+    of 79                                    ! 'O' an alternation
+      alternation = true
+      if branchStart then startsOk = false.  ! an empty alternative
+      if ~startsOk or x < assertEnd then oneWay = false ; break.
+      branchStart = true
+      cycle
+    of 85 orof 82                            ! 'U' \R (one or two characters), 'R' a backreference
       oneWay = false
       break
+    of 81                                    ! 'Q' a lookaround: its contents are looked at as well
+      if self.patterns.linkIndex > assertEnd then assertEnd = self.patterns.linkIndex.
+    of 71                                    ! 'G' a group inside: asked by itself, then passed over
+      if self.patterns.value._dataEnd = 1 and self.patterns.value.valuePtr[1] = '(' and self.patterns.linkIndex > x
+        link = self.patterns.linkIndex
+        if self.isOneWayRepeat(x, link)
+          get(self.patterns, link)
+          if self.patterns.quantMin <> self.patterns.quantMax
+            ! A count that may vary, as (?:a|b)+ before the comma in (?:(?:a|b)+,)+ . Each repetition of the group
+            ! inside must read a character first, and so must what follows it in the outer group. When the two sets
+            ! share no character the next character settles whether there is one repetition more: after a smaller
+            ! count it is one that a repetition starts with, and what follows cannot read it
+            clear(branchSet, -1)
+            clear(nextSet, -1)
+            if x < assertEnd or ~self.repeatStarts(x, link, branchSet) or ~self.startChars(link + 1, pClose - 1, nextSet) then oneWay = false ; break.
+            loop y = 1 to 8
+              if band(branchLongs[y], nextLongs[y]) then oneWay = false.
+            end
+            if ~oneWay then break.
+          end
+          x = link
+          cycle
+        end
+        ! Not by itself: its last token may need what follows the group to stop it. A group that is there exactly
+        ! once and has no alternatives is the same as its contents without the brackets: they are looked at here
+        get(self.patterns, x)
+        if x < assertEnd or self.patterns.isAtomic or self.scanForAlternation(x + 1, link - 1) then oneWay = false ; break.
+        get(self.patterns, link)
+        if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 then oneWay = false ; break.
+      end
     end
-    if self.patterns.quantMin <> self.patterns.quantMax then oneWay = false ; break.
   end
+  if alternation and (branchStart or ~startsOk) then oneWay = false.
+
+  get(self.patterns, pOpen)
+  self.patterns.oneWay = choose(~oneWay, 2, 1)
+  put(self.patterns)
   if wasOn then get(self.patterns, wasOn).
   return oneWay
+
+!===============================================================================
+! VitRegex.startChars - the characters that the tokens from pFrom on can start with
+!===============================================================================
+! ORs into pSet (a 32-byte bitmap) the set of the first character that the tokens from pFrom on read, and
+! returns true, only when they MUST read a character before pTo is passed or an alternative ends, and that
+! character is always read by a token of one character or by a group that starts with one. Tokens and groups
+! that may be absent are passed, their sets added. Anything else on the way (an anchor, a lookaround, a
+! backreference, the end of an alternative) gives false: the set is not known.
+! pFrom may lie inside a group: its closing bracket is passed only when the group is there exactly once and
+! has no alternatives, so that what follows the bracket follows the contents.
+! The patterns queue is NOT left on the record it was on.
+!===============================================================================
+vitRegex.startChars Procedure(long pFrom, long pTo, *string pSet) !, bool
+!===============================================================================
+x      long,auto
+y      long,auto
+link   long,auto
+  code
+  x = pFrom
+  loop
+    if x > pTo then return false.
+    get(self.patterns, x)
+    if val(self.patterns.tokenType) = 71 and self.patterns.value._dataEnd = 1
+      link = self.patterns.linkIndex
+      if self.patterns.value.valuePtr[1] = ')'
+        if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or link < 1 or link > x then return false.
+        get(self.patterns, link)
+        if val(self.patterns.tokenType) <> 71 or self.patterns.isAtomic then return false. ! the end of a lookaround or of an atomic group
+        if self.scanForAlternation(link + 1, x - 1) then return false.
+        x += 1
+        cycle
+      end
+      if self.patterns.value.valuePtr[1] <> '(' or link <= x then return false.
+      y = x + 1
+      loop                      ! the group can start as any of its alternatives can
+        if ~self.startChars(y, link - 1, pSet) then return false.
+        loop while y < link     ! on to its next alternative
+          get(self.patterns, y)
+          case val(self.patterns.tokenType)
+          of 79
+            break
+          of 71 orof 81         ! (a group or lookaround inside is passed over)
+            if self.patterns.linkIndex > y then y = self.patterns.linkIndex.
+          end
+          y += 1
+        end
+        if y >= link then break.
+        y += 1
+      end
+      get(self.patterns, link)
+      if self.patterns.quantMin >= 1 then return true.
+      x = link + 1
+      cycle
+    end
+    if ~self.mergeTokenFirstChars(pSet) then return false.
+    if self.patterns.quantMin >= 1 then return true.
+    x += 1
+  end
+
+!===============================================================================
+! VitRegex.repeatStarts - the characters that one repetition of a group can start with
+!===============================================================================
+! ORs into pSet the first characters of every alternative of the group from pOpen to pClose. True only when every
+! alternative must read a character first, and the set of those is known (see startChars).
+! The patterns queue is NOT left on the record it was on.
+!===============================================================================
+vitRegex.repeatStarts Procedure(long pOpen, long pClose, *string pSet) !, bool
+!===============================================================================
+y      long,auto
+  code
+  y = pOpen + 1
+  loop
+    if ~self.startChars(y, pClose - 1, pSet) then return false.
+    loop while y < pClose   ! on to the next alternative
+      get(self.patterns, y)
+      case val(self.patterns.tokenType)
+      of 79
+        break
+      of 71 orof 81         ! (a group or lookaround inside is passed over)
+        if self.patterns.linkIndex > y then y = self.patterns.linkIndex.
+      end
+      y += 1
+    end
+    if y >= pClose then return true.
+    y += 1
+  end
 
 !===============================================================================
 vitRegex.scanForAlternation Procedure(long pStartPos, long pEndPos=0) !, bool  returns true/false
@@ -3926,6 +6221,512 @@ x      long,auto
   return false                          ! No alternation found
 
 !===============================================================================
+! VitRegex.analyseLeadRun - which places can findPos pass over after a failed attempt?
+!===============================================================================
+! 1. The run. When the pattern starts with a single-character token repeated without limit, as \w+\d or .*X,
+! and an attempt that starts on a character of that token fails, no later character of the same run can start
+! a match: a match from the later place would also be one from the earlier place, with the token taking the
+! characters between them as well. findPos then goes on after the run.
+!
+! The token may stand in groups, as (\w+)\d or (?<name>[a-z]+)= or (?:\w+\.)+\d, and after optional
+! single-character tokens that share no character with it, as \s*\w+\d or "?\w+ : on a character of the run
+! those can only match nothing, so the token is the first to take a character from either place. Each token
+! found this way gets a number, and leadRunMap gives every character the number of its token (0 = none). Two
+! such tokens never share a character, so a run is a stretch of characters with the same number.
+!
+! \R counts as such a token when it must match at least once: it takes CR LF as one, so an attempt that starts
+! on the LF of a pair goes on at the same places as the attempt that started on its CR. Not \R* : matching nothing
+! it would leave the rest of the pattern between a CR and its LF, a place the earlier attempt never tried.
+!
+! The walk stops, and nothing further is noted,
+!   - at an anchor, \b, \K or a lookaround: it may fail at the earlier place and hold at the later one
+!   - at a group with a | at its own level: another alternative may match from the later place
+!   - at a group that may be left out, as (\w+-)*b : without it the match starts at the later place only
+!   - at an atomic or possessive group: what it takes depends on where it began
+!   - at a capturing group when the pattern holds a backreference: the group begins where the attempt
+!     began, so its text is not the same from the two places, as (\w+)-\1 on xab-ab shows
+!   - after a token that must match at least once
+!
+! 2. The repetition. When the pattern starts with a group repeated without limit, as (?:ab)+\d or
+! (?:[a-z]+ )+\d, and an attempt fails, the place where one repetition from there ends cannot start a match
+! either: a match from that place would also be one from the earlier place, with one repetition more. For a
+! group that holds only single characters and literals findPos finds that place itself (leadSkip), by taking
+! as many characters as each token allows; leadRepMask says which of those tokens (bit 0 = the first) can
+! take a character. Not for a group that may be left out, an atomic or possessive group, a | in the group, \R,
+! or a capturing group with a backreference in the pattern, for the reasons above.
+!
+! 3. A | at the top level, as \w+\d|! or "[^"]*"|\w+= . The attempt that failed has tried every alternative, so
+! a later place can be passed over when each alternative, taken by itself, cannot match there. That is so when
+! the two places lie in one run of that alternative (1. above), or when the character at the later place is
+! one the alternative cannot start with: its first token that must match, and the optional ones before it,
+! take other characters only. (Anchors, \b and lookarounds before that token take no character, so they do
+! not change what the first character can be; but no run is noted after one of them. \z, \Z and $ end the walk: where
+! a character stands that is not a CR or LF they fail, so the alternative cannot start there.) An alternative that
+! may match without taking a character, or whose first characters cannot be told, can start anywhere outside
+! its own runs. leadRunMap then gives the same number to two characters only when EVERY alternative treats
+! them alike - the same run, or no start at all - and 0 to a character on which some alternative may start
+! without a run. The repetition (2.) is not used with a | at the top level.
+!
+! 4. Fixed text before the run, as a\w+\d or ab\w*! , when the repeated token can take every character of that
+! text. findPos tries such a pattern only where the text stands (it is the literal prefix). When the attempt at
+! such a place fails, no later place of the stretch that the repeated token could take from there on - the fixed
+! text itself included - can start a match: a match from the later place has the fixed text there and the token's
+! characters after it, and all of those the token would have taken from the earlier place as well, to go on at the
+! same place with the same rest. leadRunAfterText says that the run of leadRunMap is of this kind: it holds only
+! after an attempt at a place where the fixed text stands.
+!===============================================================================
+vitRegex.analyseLeadRun Procedure()
+!===============================================================================
+x          long,auto
+y          long,auto
+z          long,auto
+n          long,auto
+charVal    long,auto
+classNo    long(0)                                         ! the number of the last token noted
+hasBackref bool(false)
+seenSet    string(32),auto                                 ! the characters of the tokens passed so far
+seenLongs  long,dim(8),over(seenSet)
+tokenSet   string(32),auto                                 ! the characters of the token looked at
+tokenLongs long,dim(8),over(tokenSet)
+top        bool,auto                                       ! the pattern has a | at the top level
+known      bool,auto                                       ! seenSet holds every character this alternative can start with
+frozen     bool,auto                                       ! an anchor or the like was passed: no run is noted after it
+altStart   long(1)                                         ! the first token of the alternative looked at
+key        long,auto
+altMap     string(256),auto                                ! leadRunMap of one alternative
+inRun      string(256),auto                                ! chr(1) for a character that stands in a run of some alternative
+keys       long,dim(256),auto                              ! the pairs (number so far, number in this alternative) met
+  code
+  self.hasLeadRun = false
+  self.leadRunAfterText = false
+  self.leadRepTokens = 0
+  if records(self.patterns) = 0 then return.
+  top = self.scanForAlternation(1)
+  loop x = 1 to records(self.patterns)
+    get(self.patterns, x)
+    if self.patterns.tokenType = 'R' then hasBackref = true ; break.
+  end
+  self.noBackref = choose(~hasBackref)                                                   ! (tryMatch may then note failures: see knownFail)
+
+  ! 2. a group repeated without limit at the start
+  get(self.patterns, 1)
+  z = self.patterns.linkIndex
+  if top then z = 0.                                                                     ! not with a | at the top level
+  if self.patterns.tokenType = 'G' and self.patterns.value._dataEnd = 1 and self.patterns.value.valuePtr[1] = '(' and z > 2 and ~self.patterns.isAtomic and ~(self.patterns.groupID and hasBackref)
+    get(self.patterns, z)
+    if self.patterns.quantMax = -1 and self.patterns.quantMin >= 1 and ~self.patterns.isAtomic
+      clear(self.leadRepMask, -1)
+      n = 0
+      loop x = 2 to z - 1
+        get(self.patterns, x)
+        if self.patterns.tokenType = 'L'
+          if self.patterns.value._dataEnd > 1 and (self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1) then n = 0 ; break.
+          loop y = 1 to self.patterns.value._dataEnd                                     ! one entry for each character of a literal
+            if n = 8 then break.
+            n += 1
+            charVal = val(self.patterns.value.valuePtr[y])
+            self.leadRepMask[charVal + 1] = chr(bor(val(self.leadRepMask[charVal + 1]), bshift(1, n - 1)))
+            if self.patterns.noCase                                                      ! every character of its case set
+              loop charVal = 0 to 255
+                if val(foldLower[charVal + 1]) = val(foldLower[val(self.patterns.value.valuePtr[y]) + 1])
+                  self.leadRepMask[charVal + 1] = chr(bor(val(self.leadRepMask[charVal + 1]), bshift(1, n - 1)))
+                end
+              end
+            end
+            self.leadRepMin[n] = self.patterns.quantMin
+            self.leadRepMax[n] = self.patterns.quantMax
+          end
+          if y <= self.patterns.value._dataEnd then n = 0 ; break.                       ! more than eight entries
+          cycle
+        end
+        clear(tokenSet, -1)
+        if n = 8 or self.patterns.tokenType = 'U' or ~self.mergeTokenFirstChars(tokenSet) then n = 0 ; break.
+        n += 1
+        loop charVal = 0 to 255
+          if band(val(tokenSet[bshift(charVal, -3) + 1]), bshift(1, band(charVal, 7)))
+            self.leadRepMask[charVal + 1] = chr(bor(val(self.leadRepMask[charVal + 1]), bshift(1, n - 1)))
+          end
+        end
+        self.leadRepMin[n] = self.patterns.quantMin
+        self.leadRepMax[n] = self.patterns.quantMax
+      end
+      self.leadRepTokens = n
+      if n then self.hasLeadRun = true.
+    end
+  end
+
+  ! 1. the tokens that can be the first to take a character
+  if ~top
+    do walk
+    if ~classNo and ~self.leadRepTokens then do afterText.
+    self.leadRunMap = altMap
+    if classNo then self.hasLeadRun = true.
+    return
+  end
+
+  ! 3. the same for each alternative of the top level, and what they have in common
+  self.leadRunMap = all(chr(1), 256)                                                     ! so far every alternative treats every character alike
+  clear(inRun, -1)
+  loop
+    do walk
+    n = 0                                                                                ! the pairs met in this alternative
+    loop y = 0 to 255
+      z = val(self.leadRunMap[y + 1])
+      if z = 0 then cycle.                                                               ! an earlier alternative may start here without a run
+      charVal = val(altMap[y + 1])
+      if charVal
+        inRun[y + 1] = chr(1)
+      elsif ~known or band(val(seenSet[bshift(y, -3) + 1]), bshift(1, band(y, 7)))       ! this one may start here, and not with a run
+        self.leadRunMap[y + 1] = chr(0)
+        cycle
+      end
+      key = z * 256 + charVal
+      z = 1
+      loop while z <= n and keys[z] <> key
+        z += 1
+      end
+      if z > n
+        n = z
+        keys[n] = key
+      end
+      self.leadRunMap[y + 1] = chr(band(z, 255))                                         ! (256 different pairs: the last becomes 0, no run)
+    end
+    altStart = self.getNextAlt(altStart, records(self.patterns))
+    if altStart = 0 then break.
+    altStart += 1
+  end
+  loop y = 1 to 256
+    if ~val(inRun[y]) then self.leadRunMap[y] = chr(0).                                  ! no alternative has a run with this character
+    if val(self.leadRunMap[y]) then self.hasLeadRun = true.
+  end
+
+walk  routine                                                                            ! one alternative, from altStart: its runs into altMap, its first characters into seenSet
+  clear(altMap, -1)
+  clear(seenSet, -1)
+  classNo = 0
+  known = false
+  frozen = false
+  x = altStart - 1
+  loop
+    x += 1
+    get(self.patterns, x)
+    if errorcode() then break.
+    if top
+      if self.patterns.tokenType = 'O' then break.                                       ! the end of this alternative
+      z = val(self.patterns.tokenType)
+      if z = 84 or z = 74 or (z = 69 and ~self.patterns.tokenMultiLine)                  ! \z, \Z or $ : this alternative matches only at the end of the text,
+        if z <> 84 then seenSet[2] = chr(bor(val(seenSet[2]), 36)).                      ! or before a line end (CR, LF) that ends it. On any other character it
+        known = true                                                                     ! starts only with an optional token that came before
+        break
+      end
+      if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))       ! an anchor, \b and the like: it takes no character
+        frozen = true
+        cycle
+      end
+      if z = 81                                                                          ! a lookaround: passed over whole
+        if self.patterns.linkIndex <= x then break.
+        x = self.patterns.linkIndex
+        frozen = true
+        cycle
+      end
+    end
+    if self.patterns.tokenType = 'G'
+      if self.patterns.value._dataEnd <> 1 then break.
+      if self.patterns.value.valuePtr[1] = ')' then cycle.                               ! the end of a group that was entered below
+      z = self.patterns.linkIndex
+      if self.patterns.value.valuePtr[1] <> '(' or self.patterns.isAtomic or z <= x then break.
+      if self.patterns.groupID and hasBackref then break.
+      get(self.patterns, z)
+      if self.patterns.quantMin < 1 or self.patterns.isAtomic then break.
+      if self.scanForAlternation(x + 1, z - 1) then break.
+      cycle
+    end
+    if self.patterns.tokenType = 'L' and self.patterns.value._dataEnd <> 1
+      if ~top or self.patterns.quantMin < 1 then break.
+      frozen = true                                                                      ! several characters: it starts with its first, and is no run
+    end
+    clear(tokenSet, -1)
+    if ~self.mergeTokenFirstChars(tokenSet) then break.                                  ! an anchor, a lookaround, a backreference and the like
+    if ~frozen and self.patterns.quantMax = -1 and classNo < 255 and (self.patterns.tokenType <> 'U' or self.patterns.quantMin > 0)
+      z = 0                                                                              ! does it share a character with a token before it?
+      loop y = 1 to 8
+        if band(seenLongs[y], tokenLongs[y]) then z = 1.
+      end
+      if z = 0
+        classNo += 1
+        loop y = 0 to 255
+          if band(val(tokenSet[bshift(y, -3) + 1]), bshift(1, band(y, 7))) then altMap[y + 1] = chr(classNo).
+        end
+      end
+    end
+    loop y = 1 to 8
+      seenLongs[y] = bor(seenLongs[y], tokenLongs[y])
+    end
+    if self.patterns.quantMin > 0 then known = true ; break.                             ! it must match: no later token can be the first to take a character
+  end
+
+afterText  routine                                                                       ! 4.: fixed text, then a single-character token repeated without limit
+  clear(seenSet, -1)                                                                     ! the characters of the fixed text
+  n = 0                                                                                  ! its length
+  x = 0
+  loop
+    x += 1
+    get(self.patterns, x)
+    if errorcode() then exit.
+    if self.patterns.tokenType <> 'L' or self.patterns.quantMin <> self.patterns.quantMax then break.
+    if self.patterns.noCase then exit.
+    loop y = 1 to self.patterns.value._dataEnd
+      charVal = val(self.patterns.value.valuePtr[y])
+      seenSet[bshift(charVal, -3) + 1] = chr(bor(val(seenSet[bshift(charVal, -3) + 1]), bshift(1, band(charVal, 7))))
+    end
+    n += self.patterns.value._dataEnd * self.patterns.quantMin
+  end
+  if n = 0 or n > self.literalPrefix._dataEnd or self.literalPrefixNoCase or self.prefixAt <> 1 then exit. ! the prefix search must find all of the fixed text
+  if self.patterns.quantMax <> -1 or self.patterns.tokenType = 'U' or self.patterns.noCase then exit.
+  if self.patterns.tokenType = 'L' and self.patterns.value._dataEnd <> 1 then exit.
+  clear(tokenSet, -1)
+  if ~self.mergeTokenFirstChars(tokenSet) then exit.
+  loop y = 1 to 8
+    if band(seenLongs[y], bxor(tokenLongs[y], -1)) then exit.                            ! a character of the text that the token cannot take
+  end
+  loop y = 0 to 255
+    if band(val(tokenSet[bshift(y, -3) + 1]), bshift(1, band(y, 7))) then altMap[y + 1] = chr(1).
+  end
+  classNo = 1
+  self.leadRunAfterText = true
+
+!===============================================================================
+! VitRegex.leadSkip - after a failed attempt at pPos: the places after it that cannot start a match either
+!===============================================================================
+! Returns the last place of the run that pPos stands in (pPos itself when it stands in none), and notes in
+! leadRepPos the place where one repetition of a leading group ends. See analyseLeadRun for the reasons.
+! Only to be called when the attempt at pPos failed with no limit met, or when pPos is leadRepPos itself.
+!===============================================================================
+vitRegex.leadSkip Procedure(*string pText, long pPos) !, long
+!===============================================================================
+len        long,auto
+x          long,auto
+y          long,auto
+z          long,auto
+  code
+  len = size(pText)
+  if self.leadRepTokens
+    y = pPos
+    loop x = 1 to self.leadRepTokens               ! one repetition, each token taking all it can
+      z = 0
+      loop while y <= len and z <> self.leadRepMax[x] and band(val(self.leadRepMask[val(pText[y]) + 1]), bshift(1, x - 1))
+        y += 1
+        z += 1
+      end
+      if z < self.leadRepMin[x] then y = 0 ; break.
+    end
+    ! the nearest such place is kept
+    if y > pPos and (self.leadRepPos <= pPos or y < self.leadRepPos) then self.leadRepPos = y.
+  end
+  if pPos < len
+    z = val(self.leadRunMap[val(pText[pPos]) + 1]) ! the token this character belongs to
+    loop while z and pPos < len and val(self.leadRunMap[val(pText[pPos + 1]) + 1]) = z
+      pPos += 1
+    end
+  end
+  return pPos
+
+!===============================================================================
+! VitRegex.analyseBehindText - the fixed text that a lookbehind at the start of the pattern ends with
+!===============================================================================
+! When the pattern starts with a lookbehind whose contents end with fixed text, as (?<=user=)\w+ or
+! (?<=name: )\d+ or (?<=\d\d cm)\w+ , a match can start only right after that text: the lookbehind holds only
+! when its contents end exactly at the character before the match, and the last thing they take is that text.
+! findPos then searches for the text and tries only the place after it. The text may stand before the place
+! where the search starts.
+!
+! With alternatives in the lookbehind, as (?<=user=|name=) , the text is what all of them end with (here = ).
+! Only literals without a quantifier count, all with the same case mode. Not with a | at the top level of the
+! pattern: another alternative needs no such text.
+!===============================================================================
+vitRegex.analyseBehindText Procedure()
+!===============================================================================
+x          long,auto
+y          long,auto
+n          long,auto
+closeAt    long,auto
+altEnd     long,auto
+altNoCase  bool,auto
+firstAlt   bool(true)
+alt        &StringTheory
+  code
+  self.behindText._dataEnd = 0
+  self.behindTextNoCase = false
+  get(self.patterns, 1)
+  if errorcode() then return.
+  if self.patterns.tokenType <> 'Q' or self.patterns.value._dataEnd < 2 then return.
+  if self.patterns.value.valuePtr[1] <> '<<' or self.patterns.value.valuePtr[2] <> '=' then return. ! a positive lookbehind only
+  closeAt = self.patterns.linkIndex
+  if closeAt < 3 or self.scanForAlternation(1) then return.
+  get(self.patterns, closeAt)
+  if self.patterns.quantMin < 1 then return.
+  alt &= self.getStFromPool()
+  x = 2                       ! the first token of the alternative looked at
+  loop
+    altEnd = x                ! on to its last token
+    loop while altEnd < closeAt
+      get(self.patterns, altEnd)
+      if self.patterns.tokenType = 'O' then break.
+      if (self.patterns.tokenType = 'G' or self.patterns.tokenType = 'Q') and self.patterns.linkIndex > altEnd then altEnd = self.patterns.linkIndex.
+      altEnd += 1
+    end
+    altEnd -= 1
+    altNoCase = false
+    y = altEnd                ! back over the literals it ends with
+    loop while y >= x
+      get(self.patterns, y)
+      if self.patterns.tokenType <> 'L' or self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 then break.
+      if y = altEnd
+        altNoCase = self.patterns.noCase
+      elsif self.patterns.noCase <> altNoCase
+        break
+      end
+      y -= 1
+    end
+    alt._dataEnd = 0
+    loop y = y + 1 to altEnd
+      get(self.patterns, y)
+      alt.append(self.patterns.value)
+    end
+    if firstAlt
+      self.behindText.append(alt)
+      self.behindTextNoCase = altNoCase
+      firstAlt = false
+    else
+      n = 0                   ! how much the two end with in common
+      if altNoCase = self.behindTextNoCase
+        loop while n < alt._dataEnd and n < self.behindText._dataEnd
+          if val(alt.valuePtr[alt._dataEnd - n]) <> val(self.behindText.valuePtr[self.behindText._dataEnd - n]) then break.
+          n += 1
+        end
+      end
+      if n = 0
+        self.behindText._dataEnd = 0
+      elsif n < self.behindText._dataEnd
+        self.behindText.setValue(alt.valuePtr[alt._dataEnd - n + 1 : alt._dataEnd])
+      end
+    end
+    if self.behindText._dataEnd = 0 or altEnd + 1 >= closeAt then break.
+    x = altEnd + 2            ! past the |
+  end
+  alt &= self.returnStToPool(alt)
+  if self.behindText._dataEnd = 0 then self.behindTextNoCase = false.
+
+!===============================================================================
+! VitRegex.analyseEndBound - can a match only end at the end of the text?
+!===============================================================================
+! When every alternative of the top level ends with $ (not in multiline mode), \z or \Z, as (\w+)\s*$ or
+! \d{4}$ or yes$|no\z , every match ends at the end of the text, or before the line end that ends the text.
+! So a match holds every character from its start to that place, and each of them was taken by a token of
+! the pattern. Two things follow, and findPos uses both (see endStart):
+!   - a match cannot be longer than the longest text the pattern can take (endMaxLen), so it cannot start
+!     more than that before the end: \d{4}$ is tried at the last four places only;
+!   - a match cannot hold a character that no token of the pattern takes (endMap), so it cannot start at or
+!     before the last such character: (\w+)\s*$ is tried only after the last character that is neither a
+!     word character nor white space.
+! endMap is made from every token, those inside lookarounds too: it may say "can be taken" too often, never
+! too seldom. Not with a backreference: what it takes is text and not a set of characters.
+!===============================================================================
+vitRegex.analyseEndBound Procedure()
+!===============================================================================
+x          long,auto
+y          long,auto
+k          long,auto
+c          long,auto
+n          long,auto
+lenMin     long,auto
+lenMax     long,auto
+atEnd      bool(false)                                     ! the token before this one is such an anchor
+chars      string(32),auto                                 ! the characters that some token can take
+charBytes  byte,dim(32),over(chars)
+  code
+  self.mustEnd = false
+  n = records(self.patterns)
+  loop x = 1 to n                                                                        ! the top level: what does each alternative end with?
+    get(self.patterns, x)
+    case val(self.patterns.tokenType)
+    of 79                                                                                ! 'O'
+      if ~atEnd then return.
+      atEnd = false
+    of 69                                                                                ! 'E'
+      atEnd = choose(~self.patterns.tokenMultiLine and self.patterns.quantMin >= 1)
+    of 84 orof 74                                                                        ! 'T' 'J'
+      atEnd = choose(self.patterns.quantMin >= 1)
+    of 71 orof 81                                                                        ! 'G' 'Q' - a group or lookaround is passed over whole
+      if self.patterns.linkIndex > x then x = self.patterns.linkIndex.
+      atEnd = false
+    else
+      atEnd = false
+    end
+  end
+  if ~atEnd then return.
+
+  clear(chars, -1)
+  loop x = 1 to n
+    get(self.patterns, x)
+    case val(self.patterns.tokenType)
+    of 82                                                                                ! 'R'
+      return
+    of 76                                                                                ! 'L' - every character of the literal
+      loop y = 1 to self.patterns.value._dataEnd
+        k = val(self.patterns.value.valuePtr[y])
+        charBytes[bshift(k, -3) + 1] = bor(charBytes[bshift(k, -3) + 1], bshift(1, band(k, 7)))
+        if self.patterns.noCase                                                          ! and every character that is taken as equal to it in some comparison
+          loop c = 0 to 255
+            if val(foldLower[c + 1]) = k or val(foldLower[c + 1]) = val(foldLower[k + 1]) or |
+               (c >= 65 and c <= 90 and c + 32 = k) or (c >= 97 and c <= 122 and c - 32 = k)
+              charBytes[bshift(c, -3) + 1] = bor(charBytes[bshift(c, -3) + 1], bshift(1, band(c, 7)))
+            end
+          end
+        end
+      end
+    else
+      y = self.mergeTokenFirstChars(chars)        ! (an anchor or a bracket takes no character)
+    end
+  end
+  self.endMapKnown = false
+  loop c = 0 to 255
+    if band(charBytes[bshift(c, -3) + 1], bshift(1, band(c, 7)))
+      self.endMap[c + 1] = chr(1)
+    else
+      self.endMap[c + 1] = chr(0)
+      self.endMapKnown = true
+    end
+  end
+  self.analyseSubPatternLengths(1, n, lenMin, lenMax)
+  self.endMaxLen = lenMax
+  if self.endMapKnown or lenMax >= 0 then self.mustEnd = true.
+
+!===============================================================================
+! VitRegex.endStart - the first place where a match that must end at the end of the text can start
+!===============================================================================
+! Only when mustEnd: see analyseEndBound. pLen is the length of the text. Without pScan only the longest
+! length is used (findPos has a literal to search for, which is faster than looking at each character).
+!===============================================================================
+vitRegex.endStart Procedure(*string pText, long pStart, long pLen, bool pScan) !, long
+!===============================================================================
+x          long,auto
+endAt      long,auto                                                           ! the first place where the match can end
+  code
+  endAt = pLen + 1                                                                       ! past the last character,
+  if pLen >= 1 and (pText[pLen] = '<13>' or pText[pLen] = '<10>')                        ! or before the line end that ends the text
+    endAt = pLen
+    if pLen >= 2 and pText[pLen - 1] = '<13>' and pText[pLen] = '<10>' then endAt = pLen - 1.
+  end
+  if self.endMaxLen >= 0 and endAt - self.endMaxLen > pStart then pStart = endAt - self.endMaxLen.
+  if pScan and self.endMapKnown
+    loop x = endAt - 1 to pStart by -1
+      if ~val(self.endMap[val(pText[x]) + 1]) then return x + 1.                         ! no match holds this character
+    end
+  end
+  return pStart
+
+!===============================================================================
 ! VitRegex.analyseMinLength - Calculate Minimum Match Length
 !===============================================================================
 ! Calculates the minimum number of characters required for any possible match.
@@ -3951,238 +6752,16 @@ x      long,auto
 !===============================================================================
 vitRegex.analyseMinLength Procedure()
 !===============================================================================
-x              long,auto
-z              long,auto
-minLen         long(0)
-altMinLen      long,auto   ! AutoCheck: was long(0) - set before it is read, so that starting value is never used
-groupMinLen    long,auto
-closingPos     long,auto
-altStart       long,auto
-altEnd         long,auto
-topAltMinLen   long(-1)    ! minimum across top-level branches (-1 = not yet set)
-hasTopLevelAlt bool(false) ! set to true when we encounter a top-level alternation
-nestedClose    long,auto   ! closing bracket index of a nested group
-subMin         long,auto   ! min length returned by analyseSubPatternLengths
-subMax         long,auto   ! max length returned by analyseSubPatternLengths
-                           ! NOTE: subMax is unused here BUT is required because
-                           ! analyseSubPatternLengths takes both parameters by reference
+subMin         long,auto   ! the shortest length, from analyseSubPatternLengths
+subMax         long,auto   ! the longest: not used here, but analyseSubPatternLengths gives both
   code
   self.minMatchLength = 0
 
   if records(self.patterns) = 0 then return.
 
-  !-----------------------------------------------------------------------------
-  ! MAIN loop: Process each token at top level
-  !-----------------------------------------------------------------------------
-  x = 1
-  loop while x <= records(self.patterns)
-    get(self.patterns, x)
-
-    !---------------------------------------------------------------------------
-    ! ZERO-WIDTH TOKENS:
-    !---------------------------------------------------------------------------
-    z = val(self.patterns.tokenType)
-
-    if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
-      x += 1
-      cycle                                                           ! ZERO-WIDTH TOKENS: skip over these as don't contribute to minimum length
-    end
-
-    if z = 81                                                         ! 'Q' - Assertions (lookahead/lookbehind)
-      ! Assertions are zero-width - skip to closing bracket
-      if self.patterns.linkIndex > x
-        x = self.patterns.linkIndex + 1
-      else
-        x += 1
-      end
-      cycle
-    end
-
-    !---------------------------------------------------------------------------
-    ! GROUPS: Recursively analyse contents
-    !---------------------------------------------------------------------------
-    if self.patterns.tokenType = 'G'    and                           |
-       self.patterns.value._DataEnd = 1 and                           |
-       self.patterns.value.valuePtr[1] = '('
-
-      closingPos = self.patterns.linkIndex
-      if closingPos > x
-        ! Check if group contains alternation
-        if self.scanForAlternation(x + 1, closingPos - 1)
-          !---------------------------------------------------------------------
-          ! ALTERNATION: Find minimum across all branches
-          !---------------------------------------------------------------------
-          ! Scan each branch and take the minimum length
-          !---------------------------------------------------------------------
-          altMinLen = -1                                              ! Will be set to first branch length
-          altStart = x + 1
-
-          loop
-            ! Find next alternation or end of group
-            altEnd = altStart
-            loop while altEnd < closingPos
-              get(self.patterns, altEnd)
-
-              ! Check for alternation at this level
-              if self.patterns.tokenType = 'O'
-                break                                                 ! Found alternation
-              end
-
-              ! Skip nested groups
-              if (self.patterns.tokenType = 'G'          and          |
-                  self.patterns.value._DataEnd = 1       and          |
-                  self.patterns.value.valuePtr[1] = '(') or           |
-                 self.patterns.tokenType = 'Q'
-                if self.patterns.linkIndex > altEnd
-                  altEnd = self.patterns.linkIndex
-                end
-              end
-              altEnd += 1
-            end
-
-            ! Calculate length of this branch
-            groupMinLen = 0
-            loop while altStart < altEnd
-              get(self.patterns, altStart)
-
-              ! Count characters for this token
-              case val(self.patterns.tokenType)
-              of 76                                                   ! 'L' - Literal
-                groupMinLen += self.patterns.quantMin * self.patterns.value._DataEnd
-
-              of 65 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 67 orof 85
-                ! A .   D \d    W \w    S \s    H \h    I \v    X \D   Y \W     Z \S   C class  U \R
-                groupMinLen += self.patterns.quantMin                 ! assume 1 char each even though \R could be 2 for crlf
-
-              of 82                                                   ! 'R' - Backreference
-                ! Backreferences can be 0 length if group didn't match
-                ! Conservative: assume 0 length
-                ! (Could be smarter by tracking referenced group)
-              of 81                                                   ! 'Q' - a lookaround has no length: step over its contents
-                if self.patterns.linkIndex > altStart then altStart = self.patterns.linkIndex.
-              of 71                                                   ! 'G' - Nested group
-                if self.patterns.value._DataEnd = 1 and               |
-                   self.patterns.value.valuePtr[1] = '('
-                  nestedClose = self.patterns.linkIndex
-                  if nestedClose > altStart
-                    ! Delegate to analyseSubPatternLengths for accurate nested min length
-                    self.analyseSubPatternLengths(altStart + 1, nestedClose - 1, subMin, subMax)
-                    ! Read quantifier from the nested group's closing bracket
-                    get(self.patterns, nestedClose)
-                    groupMinLen += subMin * self.patterns.quantMin
-                    altStart = nestedClose                            ! jump to ')'; loop's altStart += 1 moves past it
-                  end
-                end
-              end
-              altStart += 1
-            end
-            ! Update minimum across branches
-            if altMinLen = -1 or groupMinLen < altMinLen
-              altMinLen = groupMinLen
-            end
-
-            ! Check if we found an alternation
-            get(self.patterns, altEnd)
-            if altEnd >= closingPos or self.patterns.tokenType <> 'O'
-              break                                                   ! No more branches
-            end
-
-            ! Move to next branch (after the |)
-            altStart = altEnd + 1
-          end
-
-          ! Get quantifiers from closing bracket
-          get(self.patterns, closingPos)
-          minLen += altMinLen * self.patterns.quantMin
-        else
-          !---------------------------------------------------------------------
-          ! NON-ALTERNATING GROUP: Count all required characters
-          !---------------------------------------------------------------------
-          groupMinLen = 0
-          loop altStart = x + 1 to closingPos - 1
-            get(self.patterns, altStart)
-            case val(self.patterns.tokenType)
-            of 76                                                     ! 'L'  ! 'L' - Literal
-              groupMinLen += self.patterns.quantMin * self.patterns.value._DataEnd
-            of 65 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 67 orof 85
-              ! A .   D \d    W \w    S \s    H \h    I \v    X \D   Y \W     Z \S   C class  U \R
-              groupMinLen += self.patterns.quantMin                   ! assume 1 char each even though \R could be 2 for crlf
-            of 82                                                     ! 'R' - Backreference (assume 0)
-              ! Conservative: assume 0 length
-            of 81                                                     ! 'Q' - a lookaround has no length: step over its contents
-              if self.patterns.linkIndex > altStart then altStart = self.patterns.linkIndex.
-            of 71                                                     ! 'G' - Nested group
-              if self.patterns.value._DataEnd = 1 and                 |
-                 self.patterns.value.valuePtr[1] = '('
-                nestedClose = self.patterns.linkIndex
-                if nestedClose > altStart
-                  ! Delegate to analyseSubPatternLengths for accurate nested min length
-                  self.analyseSubPatternLengths(altStart + 1, nestedClose - 1, subMin, subMax)
-                  ! Read quantifier from the nested group's closing bracket
-                  get(self.patterns, nestedClose)
-                  groupMinLen += subMin * self.patterns.quantMin
-                  altStart = nestedClose                              ! jump to ')'; loop increments to nestedClose+1
-                end
-              end
-            end
-          end
-
-          ! Get quantifiers from closing bracket
-          get(self.patterns, closingPos)
-          minLen += groupMinLen * self.patterns.quantMin
-        end
-
-        ! Skip past this group
-        x = closingPos + 1
-        cycle
-      end
-    end
-
-    !---------------------------------------------------------------------------
-    ! TOP-LEVEL ALTERNATION: track minimum across all branches
-    !---------------------------------------------------------------------------
-    if self.patterns.tokenType = 'O'
-      hasTopLevelAlt = true
-      ! minLen now holds the accumulated length of the branch we just finished.
-      ! Record it as a candidate minimum.
-      if topAltMinLen = -1 or minLen < topAltMinLen
-        topAltMinLen = minLen
-      end
-      minLen = 0                                                      ! reset accumulator for the next branch
-      x += 1
-      cycle
-    end
-
-    !---------------------------------------------------------------------------
-    ! SIMPLE TOKENS: Add minimum characters (len * qty)
-    !---------------------------------------------------------------------------
-    case val(self.patterns.tokenType)
-    of 76                                                             ! 'L' - Literal
-      ! Multiply by string length
-      minLen += self.patterns.quantMin * self.patterns.value._DataEnd
-
-
-    of 65 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 67 orof 85
-      ! A .   D \d    W \w    S \s    H \h    I \v    X \D   Y \W     Z \S   C class  U \R
-      ! \R minimum is 1 char per repetition (could be 2 for CRLF but min is 1)
-      minLen += self.patterns.quantMin
-
-    of 82                                                             ! 'R' - Backreference
-      ! Backreferences can be 0 length
-      ! Conservative: assume 0 length
-    end
-    x += 1
-  end
-
-  if hasTopLevelAlt
-    ! Do the final branch comparison (the last branch never hit an 'O')
-    if topAltMinLen = -1 or minLen < topAltMinLen
-      topAltMinLen = minLen
-    end
-    self.minMatchLength = topAltMinLen
-  else
-    self.minMatchLength = minLen
-  end
+  ! The whole pattern is measured as the contents of a group are: the same rules, kept in one place
+  self.analyseSubPatternLengths(1, records(self.patterns), subMin, subMax)
+  self.minMatchLength = subMin
 
 ? if self.minMatchLength > 0
 ?   self.stTmp.trace('[VitRegex.analyseMinLength] Minimum match length: ' & |
@@ -4200,9 +6779,8 @@ subMax         long,auto   ! max length returned by analyseSubPatternLengths
 !               caller must treat this as "cannot optimise" and return.
 !
 ! IMPORTANT - 'L' (literal) case:
-!   Literals are pre-lowercased at compile time in noCase mode, so only the
-!   uppercase variant is added here for noCase (the lowercase is already set
-!   by the literal value itself).
+!   Without regard to case, every character that is the same letter as the
+!   literal's first character is added (the case set of that character).
 !
 ! NOTE: uses the module-level *Longs overlays (digitLongs, wordCharLongs etc.)
 !       for efficient 8-step long operations on the D/W/S/H/I/X/Y/Z tokens.
@@ -4341,6 +6919,249 @@ bitmapBytes  byte,dim(32),over(bitmapCopy)
   return true
 
 !===============================================================================
+! VitRegex.analyseNextTokens - What follows each token
+!===============================================================================
+! Notes on every token what the token after it is, so that tryMatch knows it
+! without fetching that token:
+!   nextPlain    - it is a single token without a quantifier that takes text
+!                  (a literal, a class, \d and the like, the dot, \R)
+!   nextSetKnown - the next character of the text is known to be read by such
+!                  tokens only, and one of them is not optional, so a character
+!                  must be taken at once, and
+!   nextSet      - holds every character that can be. The set may hold
+!                  a character too many, never one too few.
+! For the set the walk goes on from the token after this one until it comes to
+! a single token that is not optional, as the = in \w+\s*= , (\w+)= and
+! \w+(=\d) . It passes only what the matcher passes without a choice of its own,
+! at the same place of the text and in one step each:
+!   - a single token that may be absent (its characters go into the set: with
+!     another character it takes nothing and only hands on to the token after it)
+!   - the closing bracket of a group that is there once, or is optional, and is
+!     neither lazy nor atomic: it notes what the group took, goes on, and puts
+!     the note back when what follows fails (tryMatch, Strategy 1)
+!   - the opening bracket of a group that is there once, is neither lazy nor
+!     atomic and has no | at its own level: when its first token fails there is
+!     no other alternative and no way round the group
+! Anything else ends the walk with nothing known: a | , a lookaround, an anchor,
+! a backreference, a group that repeats or may be absent. nextSetKnown is the
+! number of tokens from this one to the token that is not optional (1 = it is
+! the very next one, 8 at most): the steps the matcher would take to reach it.
+!===============================================================================
+vitRegex.analyseNextTokens Procedure()
+!===============================================================================
+x          long,auto
+y          long,auto
+k          long,auto
+nxt        long,auto
+atEnd      byte,auto
+plain      byte,auto
+known      byte,auto
+chars      string(32),auto
+charBytes  byte,dim(32),over(chars)
+  code
+  loop x = 1 to records(self.patterns) - 1
+    atEnd = 0
+    get(self.patterns, x)
+    if self.patterns.tokenType = 'R' and self.endFollows(x) then atEnd = 1.
+    if self.sameTwiceToEnd(x) then atEnd = 2.
+    plain = false
+    known = 0
+    clear(chars, -1)
+    loop nxt = x + 1 to x + 8
+      if nxt > records(self.patterns) then break.
+      get(self.patterns, nxt)
+      case val(self.patterns.tokenType)
+      of 71                                        ! 'G' a bracket
+        if self.patterns.value._dataEnd <> 1 then break.
+        k = self.patterns.linkIndex
+        case val(self.patterns.value.valuePtr[1])
+        of 41                                      ! ')'
+          if self.patterns.quantMax <> 1 or self.patterns.quantMin > 1 or self.patterns.isLazy or self.patterns.isAtomic then break.
+          if k < 1 or k >= nxt then break.
+          get(self.patterns, k)                    ! its opening bracket: not a lookaround, not atomic
+          if val(self.patterns.tokenType) <> 71 or self.patterns.isAtomic then break.
+        of 40                                      ! '('
+          if self.patterns.isAtomic or k <= nxt then break.
+          get(self.patterns, k)                    ! the count is on its closing bracket
+          if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then break.
+          if self.scanForAlternation(nxt + 1, k - 1) then break.
+        else
+          break
+        end
+      of 76 orof 67 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 65 orof 85 ! L C D W S H I X Y Z A U
+        if self.patterns.value._dataEnd < 1 then break.
+        if ~self.mergeTokenFirstChars(chars) then break.
+        if self.patterns.tokenType = 'L' and self.patterns.noCase
+          ! Without regard to case a literal is compared in more than one way: every character that any of them
+          ! takes as equal to the literal's first one goes into the set
+          k = val(self.patterns.value.valuePtr[1])
+          loop y = 0 to 255
+            if val(foldLower[y + 1]) = k or val(foldLower[y + 1]) = val(foldLower[k + 1]) or |
+               (y >= 65 and y <= 90 and y + 32 = k) or (y >= 97 and y <= 122 and y - 32 = k)
+              charBytes[bshift(y, -3) + 1] = bor(charBytes[bshift(y, -3) + 1], bshift(1, band(y, 7)))
+            end
+          end
+        end
+        if self.patterns.quantMin >= 1             ! this one must take a character: the set is complete
+          known = nxt - x
+          if nxt = x + 1 and self.patterns.quantMin = 1 and self.patterns.quantMax = 1 and ~self.patterns.isLazy and ~self.patterns.isAtomic
+            plain = true
+          end
+          break
+        end
+      else
+        break
+      end
+    end
+    get(self.patterns, x)
+    self.patterns.nextPlain    = plain
+    self.patterns.endNext      = atEnd
+    self.patterns.nextSetKnown = known
+    if known then self.patterns.nextSet = chars.
+    put(self.patterns)
+  end
+
+!===============================================================================
+! VitRegex.sameTwiceToEnd - is this token the X+ of (X+)\1$ ?
+!===============================================================================
+! True when the token at pPos takes one character at a time, is all that its capturing group holds, and a
+! backreference to that group and then the end of the text ($ without (?m), \Z or \z) come straight after the group.
+! With n characters taken the match would end 2 * n characters after the start of the group, so the end of the text
+! settles n, and tryMatch need not try the others.
+!===============================================================================
+vitRegex.sameTwiceToEnd Procedure(long pPos) !,bool
+!===============================================================================
+groupNo  long,auto
+  code
+  if pPos < 2 or pPos + 3 > records(self.patterns) or ~self.endFollows(pPos + 2) then return false.
+  get(self.patterns, pPos)
+  if self.patterns.quantMax = 1 or self.patterns.isLazy or self.patterns.isAtomic then return false.
+  case val(self.patterns.tokenType)
+  of 76                                                                            ! 'L': one character only
+    if self.patterns.value._dataEnd <> 1 then return false.
+  of 67 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 65    ! C D W S H I X Y Z A
+    ! one character each
+  else
+    return false
+  end
+  get(self.patterns, pPos + 2)                                                     ! the backreference: once, and not to a name that several groups have
+  if self.patterns.tokenType <> 'R' or self.patterns.oneWay = 3 then return false.
+  if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then return false.
+  groupNo = self.patterns.closeGroupID
+  get(self.patterns, pPos + 1)                                                     ! the closing bracket of the group it means, which opens just before the token
+  if self.patterns.tokenType <> 'G' or self.patterns.value._dataEnd <> 1 or self.patterns.linkIndex <> pPos - 1 then return false.
+  if groupNo < 1 or self.patterns.closeGroupID <> groupNo then return false.
+  if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy or self.patterns.isAtomic then return false.
+  return true
+
+!===============================================================================
+! VitRegex.endFollows - does the end of the text come straight after this token?
+!===============================================================================
+! True when the token after the one at pPos is $ (without (?m)), \Z or \z.
+!===============================================================================
+vitRegex.endFollows Procedure(long pPos) !,bool
+!===============================================================================
+  code
+  get(self.patterns, pPos + 1)
+  if errorcode() then return false.
+  case val(self.patterns.tokenType)
+  of 69                                            ! 'E' $
+    if ~self.patterns.tokenMultiLine then return true.
+  of 74 orof 84                                    ! 'J' \Z, 'T' \z
+    return true
+  end
+  return false
+
+!===============================================================================
+! VitRegex.analyseAltLists - lists of alternatives that each begin with a literal
+!===============================================================================
+! In a list such as error|warning|fatal|info or (?:cat|dog|cow|pig) every alternative begins with a literal that
+! is compared once. At one place of the text only the alternatives whose literal begins
+! with the character that stands there can match: each of the others fails at its first token, and a first
+! token that fails changes nothing. So tryMatch need not try them, and a long list costs no more than a short one.
+!   - The first token of each alternative gets altSame: the | before the next alternative of the list whose
+!     literal begins with the same character (-1 when there is none).
+!   - The first token of the first alternative gets altTab as well: the place in altTabs of a table of 256 longs,
+!     for each character the first token of the first alternative that begins with it (0 = none does).
+! A list of fewer than three alternatives is left as it is, and so is a list in which one alternative begins
+! with something else: a class, a group, a repeated or optional token, or nothing at all.
+! Under (?i) a literal is kept as its case keys (see foldLower), and two characters begin the same alternatives when
+! they have the same key. A list in which only some alternatives are under (?i) is left as it is, and so is every
+! list under (?i) in a code page where _memicmp and the case table do not agree (foldAgrees).
+!===============================================================================
+vitRegex.analyseAltLists Procedure()
+!===============================================================================
+x          long,auto
+t          long,auto
+bar        long,auto
+n          long,auto
+k          long,auto
+folded     bool(false)              ! the list is compared without regard to case
+first      long,dim(256),auto       ! for each character the first token of the first alternative that begins with it
+firstText  string(1024),over(first)
+last       long,dim(256),auto       ! ... and of the last one read so far
+lastText   string(1024),over(last)
+  code
+  loop x = 0 to records(self.patterns) - 1 ! x: the token before a list - none, an opening bracket or the start of a lookaround
+    if x
+      get(self.patterns, x)
+      if self.patterns.tokenType <> 'Q' and ~(self.patterns.tokenType = 'G' and self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = '(') then cycle.
+    end
+    ! Does every alternative begin with a literal, and how many are there?
+    n = 0
+    t = x + 1
+    loop
+      get(self.patterns, t)
+      if errorcode() or self.patterns.tokenType <> 'L' or self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or |
+         self.patterns.isLazy or self.patterns.isAtomic or self.patterns.value._dataEnd < 1
+        n = 0                              ! (no token: the last alternative is empty)
+        break
+      end
+      if ~n then folded = self.patterns.noCase.
+      if self.patterns.noCase <> folded or (folded and ~foldAgrees)
+        n = 0
+        break
+      end
+      n += 1
+      bar = self.patterns.altNext          ! the | that ends this alternative
+      if ~bar then break.
+      t = bar + 1
+    end
+    if n < 3 then cycle.
+    ! The links and the table
+    clear(firstText, -1)
+    clear(lastText, -1)
+    t = x + 1
+    loop
+      get(self.patterns, t)
+      k   = val(self.patterns.value.valuePtr[1]) + 1
+      bar = self.patterns.altNext
+      self.patterns.altSame = -1           ! until a later alternative begins with the same character
+      put(self.patterns)
+      if last[k]
+        get(self.patterns, last[k])
+        self.patterns.altSame = t - 1      ! (the token before the first token of an alternative is its |)
+        put(self.patterns)
+      else
+        first[k] = t
+      end
+      last[k] = t
+      if ~bar then break.
+      t = bar + 1
+    end
+    if folded                              ! every character that has the same case key begins the same alternatives
+      loop k = 1 to 256
+        t = val(foldLower[k]) + 1
+        if t <> k then first[k] = first[t].
+      end
+    end
+    get(self.patterns, x + 1)
+    self.patterns.altTab = self.altTabs._dataEnd + 1
+    put(self.patterns)
+    self.altTabs.append(firstText)
+  end
+
+!===============================================================================
 ! VitRegex.analyseFirstCharSet - Calculate First Character Set
 !===============================================================================
 ! Analyses the pattern to determine which characters can possibly START a match.
@@ -4349,7 +7170,7 @@ bitmapBytes  byte,dim(32),over(bitmapCopy)
 ! We handle both top-level alternations like "cat|dog" and grouped like "(cat|dog)"
 !
 ! ALGORITHM:
-!   - Literals: Set bit for that character (+ uppercase variant if noCase)
+!   - Literals: Set bit for that character (and for every other case of it if noCase)
 !   - Character classes: Copy the class bitmap
 !   - Groups: Analyse first element (handle alternations by merging)
 !   - Escape sequences: Set appropriate character ranges
@@ -4632,9 +7453,9 @@ groupIsOptional bool,auto ! tracks whether the current group is optional
   ! The firstCharSet for a pattern like a?b is now {a, b}: previously it was
   ! unset (the old code returned on the optional 'a' before seeing 'b').
   !
-  ! Anchor tokens (^, \b, \A, \G) still cause an immediate return because
-  ! firstCharSet is irrelevant for anchored patterns (findPos already handles
-  ! those with dedicated fast-paths before the exhaustive search loop).
+  ! Zero-width tokens (^, $, \b, \B, \K, assertions ...) are stepped over. For a
+  ! pattern that starts with \A, \G or a ^ that is not multiline the set is not
+  ! used: findPos handles those before the exhaustive search loop.
   !-----------------------------------------------------------------------------
   clear(mergedBitmap,-1)
   foundChar = false
@@ -4644,14 +7465,20 @@ groupIsOptional bool,auto ! tracks whether the current group is optional
     get(self.patterns, tokenPos)
 
     !---------------------------------------------------------------------------
-    ! ZERO-WIDTH ANCHORS and ASSERTIONS at any point in the scan: can't optimise
+    ! ZERO-WIDTH ANCHORS and ASSERTIONS at any point in the scan: step over them.
+    ! They take no character, so the token after them is tried at the same place
+    ! of the text. They can only refuse a place, never add one, so the set still
+    ! holds every character a match attempt can begin with.
     !---------------------------------------------------------------------------
-    case val(self.patterns.tokenType)
-    of   78 orof 66 orof 86 orof 80 orof 70                                              |        ! 'N' (^) 'B' (\b) 'V' (\B) 'P' (\A) 'F' (\G)
-    orof 75 orof 84 orof 74                                                              ! (75='K'), \z (84='T'), and \Z (74='J')
-      return                                                                             ! Anchored - firstCharSet not needed
-    of   81                                                                              ! 'Q' - Assertions (lookahead/lookbehind)
-      return                                                                             ! Zero-width assertions - conservative bail
+    z = val(self.patterns.tokenType)
+    if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+      tokenPos += 1
+      cycle
+    end
+    if z = 81                                                                            ! 'Q' - assertion, skip entire body
+      if self.patterns.linkIndex <= tokenPos then return.                                ! safety check
+      tokenPos = self.patterns.linkIndex + 1
+      cycle
     end
 
     !---------------------------------------------------------------------------
@@ -4818,6 +7645,416 @@ groupIsOptional bool,auto ! tracks whether the current group is optional
   ! do *not& set hasFirstCharSet (leave it false so the optimisation is not used).
   return
 
+!===============================================================================
+! VitRegex.firstChars - the characters that a match of tokens pFrom to pTo can begin with
+!===============================================================================
+! ORs into pSet (a set of 256 bits) every character that a match of the tokens pFrom to pTo can begin with,
+! whichever alternative is taken. A group is followed into its contents, to any depth, so ((a|b)c) and
+! (?:(?:Mon|Tues)day|Sunday) are known. Anchors, \b, \K and lookarounds take no character and can only refuse
+! a place, never add one, so they are stepped over. A token or group that may be absent adds its characters,
+! and the walk goes on with what follows it.
+! Returns 1 when every alternative must take a character: the set is complete,
+!         2 when the tokens can match without taking a character: what follows them counts as well,
+!         0 when the set cannot be told (a backreference comes before the first character).
+! pLevel counts the groups inside groups: past 200 the answer is 0.
+! The patterns queue is NOT left on the record it was on.
+!===============================================================================
+vitRegex.firstChars Procedure(long pFrom, long pTo, *string pSet, long pLevel) !, long
+!===============================================================================
+x       long,auto
+z       long,auto
+link    long,auto
+answer  long,auto
+takes   bool,auto
+  code
+  if pLevel > 200 then return 0.
+  answer = 1
+  x = pFrom
+  loop                                                                             ! one alternative at a time
+    takes = false
+    loop while x <= pTo
+      get(self.patterns, x)
+      z = val(self.patterns.tokenType)
+      if z = 79 then break.                                                        ! 'O': the alternative ends here
+      if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7))) ! an anchor, \b and the like
+        x += 1
+        cycle
+      end
+      case z
+      of 81 orof 71                                                                ! 'Q' a lookaround, 'G' a bracket
+        link = self.patterns.linkIndex
+        if link <= x or link > pTo then return 0.
+        if z = 81
+          x = link + 1                                                             ! the lookaround takes no character
+          cycle
+        end
+        if self.patterns.value._dataEnd <> 1 or self.patterns.value.valuePtr[1] <> '(' then return 0.
+        z = self.firstChars(x + 1, link - 1, pSet, pLevel + 1)                     ! what the group can begin with
+        if z = 0 then return 0.
+        get(self.patterns, link)                                                   ! the count is on the closing bracket
+        if z = 1 and self.patterns.quantMin >= 1
+          takes = true                                                             ! the group is there and takes a character
+          break
+        end
+        x = link + 1                                                               ! the group may be absent or empty: on to what follows it
+        cycle
+      end
+      if ~self.mergeTokenFirstChars(pSet) then return 0.                           ! a backreference: not known
+      if self.patterns.quantMin >= 1
+        takes = true
+        break
+      end
+      x += 1                                                                       ! the token may be absent: on to the next one
+    end
+    if ~takes then answer = 2.
+    loop while x <= pTo                                                            ! on to the next alternative of this level
+      get(self.patterns, x)
+      case val(self.patterns.tokenType)
+      of 79
+        break
+      of 71 orof 81                                                                ! (a group or lookaround is passed over)
+        if self.patterns.linkIndex > x then x = self.patterns.linkIndex.
+      end
+      x += 1
+    end
+    if x > pTo then break.
+    x += 1
+  end
+  return answer
+
+!===============================================================================
+! VitRegex.lookbehindCharSet - the characters that the contents of a lookbehind can hold
+!===============================================================================
+! Tokens pStart to pEnd. A character outside this set cannot be a part of the text
+! the lookbehind matches, so tryMatch looks no further back than such a character.
+! All 256 characters when there is a backreference (its text is not known here).
+!===============================================================================
+vitRegex.lookbehindCharSet Procedure(long pStart, long pEnd, *string pTarget)
+!===============================================================================
+tok  long,auto
+y    long,auto
+  code
+  clear(pTarget, -1)
+  tok = pStart
+  loop while tok <= pEnd
+    get(self.patterns, tok)
+    case val(self.patterns.tokenType)
+    of   81                                 ! 'Q' - a lookaround takes no characters: past its contents
+      tok = self.patterns.linkIndex
+    of   71 orof 79                         ! 'G' orof 'O' - ( ) | : the tokens inside follow
+    of   78 orof 69 orof 66 orof 86 orof 75 | ! 'N' 'E' 'B' 'V' 'K' - positions take no characters
+    orof 80 orof 84 orof 74 orof 70         ! 'P' 'T' 'J' 'F'
+    of   76                                 ! 'L' - every character of the literal
+      loop y = 1 to self.patterns.value._dataEnd
+        vrAddChar(pTarget, val(self.patterns.value.valuePtr[y]), self.patterns.noCase)
+      end
+    else
+      if ~self.mergeTokenFirstChars(pTarget)
+        clear(pTarget, 1)
+        return
+      end
+    end
+    tok += 1
+  end
+
+!===============================================================================
+! VitRegex.lookbehindLastSet - the characters that the contents of a lookbehind can end with
+!===============================================================================
+! Adds to pTarget the characters that tokens pStart to pEnd can end with. Walks from
+! the end to the start: a token that can be absent adds its characters, and the one
+! before it is looked at as well.
+! RETURNS 0 = not known, 1 = known, 2 = the tokens can match an empty text
+!===============================================================================
+vitRegex.lookbehindLastSet Procedure(long pStart, long pEnd, *string pTarget)
+!===============================================================================
+tok       long,auto
+openTok   long,auto
+canSkip   bool,auto
+wanted    bool(true)  ! the last character of this alternative is still to be found
+canEmpty  bool(false)
+  code
+  tok = pEnd
+  loop while tok >= pStart
+    get(self.patterns, tok)
+    canSkip = choose(self.patterns.quantMin = 0)
+    case val(self.patterns.tokenType)
+    of 79                                   ! 'O' - the alternative before this | starts
+      if wanted then canEmpty = true.
+      wanted = true
+    of 71                                   ! 'G' - a ) : the group or lookaround it closes
+      openTok = self.patterns.linkIndex
+      if openTok < pStart or openTok >= tok then return 0.
+      get(self.patterns, openTok)
+      if self.patterns.tokenType = 'G' and wanted
+        case self.lookbehindLastSet(openTok + 1, tok - 1, pTarget)
+        of 0
+          return 0
+        of 1
+          if ~canSkip then wanted = false.
+        end
+      end
+      tok = openTok
+    of   78 orof 69 orof 66 orof 86 orof 75 | ! 'N' 'E' 'B' 'V' 'K' - positions take no characters
+    orof 80 orof 84 orof 74 orof 70         ! 'P' 'T' 'J' 'F'
+    else
+      if wanted
+        if self.patterns.tokenType = 'L'
+          vrAddChar(pTarget, val(self.patterns.value.valuePtr[self.patterns.value._dataEnd]), self.patterns.noCase)
+        elsif ~self.mergeTokenFirstChars(pTarget)
+          return 0
+        end
+        if ~canSkip then wanted = false.
+      end
+    end
+    tok -= 1
+  end
+  return choose(wanted or canEmpty, 2, 1)
+
+!===============================================================================
+! VitRegex.lookbehindFirstSet - the characters that the contents of a lookbehind can start with
+!===============================================================================
+! Adds to pTarget the characters that a text matched by tokens pStart to pEnd can start
+! with. Walks from the start to the end: a token that can be absent adds its characters,
+! and the one after it is looked at as well. A text that is not empty always starts with
+! one of them, also when the tokens can match an empty text.
+! RETURNS 0 = not known, 1 = known, 2 = known, and the tokens can match an empty text
+!===============================================================================
+vitRegex.lookbehindFirstSet Procedure(long pStart, long pEnd, *string pTarget)
+!===============================================================================
+tok       long,auto
+closeTok  long,auto
+canSkip   bool,auto
+wanted    bool(true)  ! the first character of this alternative is still to be found
+canEmpty  bool(false)
+  code
+  tok = pStart
+  loop while tok <= pEnd
+    get(self.patterns, tok)
+    case val(self.patterns.tokenType)
+    of 79                                   ! 'O' - the alternative after this | starts
+      if wanted then canEmpty = true.
+      wanted = true
+    of 81                                   ! 'Q' - a lookaround takes no characters: past its contents
+      if self.patterns.linkIndex <= tok or self.patterns.linkIndex > pEnd then return 0.
+      tok = self.patterns.linkIndex
+    of 71                                   ! 'G' - a ( : the group it opens
+      closeTok = self.patterns.linkIndex
+      if closeTok <= tok or closeTok > pEnd then return 0.
+      if wanted
+        get(self.patterns, closeTok)        ! (the quantifier of a group is on its closing bracket)
+        canSkip = choose(self.patterns.quantMin = 0)
+        case self.lookbehindFirstSet(tok + 1, closeTok - 1, pTarget)
+        of 0
+          return 0
+        of 1
+          if ~canSkip then wanted = false.
+        end
+      end
+      tok = closeTok
+    of   78 orof 69 orof 66 orof 86 orof 75          | ! 'N' 'E' 'B' 'V' 'K' - positions take no characters
+    orof 80 orof 84 orof 74 orof 70                  ! 'P' 'T' 'J' 'F'
+    else
+      if wanted
+        canSkip = choose(self.patterns.quantMin = 0)
+        if ~self.mergeTokenFirstChars(pTarget) then return 0.
+        if ~canSkip then wanted = false.
+      end
+    end
+    tok += 1
+  end
+  return choose(wanted or canEmpty, 2, 1)
+
+!===============================================================================
+! VitRegex.lookbehindFirstCount - the first token of a lookbehind needs only its least count
+!===============================================================================
+! For the lookbehind that opens at token pOpen and closes at pClose. When the contents, or one of their
+! alternatives, begin with a token of one character whose count may vary (\w+ in (?<=\w+=), .* in (?<=.*:)),
+! that token is given its least count and no more: (?<=\w+=) becomes (?<=\w=), and (?<=.*:) becomes (?<=:).
+! The answer is the same. tryMatch tries the starts of a lookbehind from the nearest one back. Say the contents
+! match from a start s with k characters in that token, k above the least count m. Then they also match from
+! s + k - m with m characters in it: the token reads the last m of the same characters and everything after it
+! reads what it read. That start is nearer, so it was tried first, and it is among the starts that are tried:
+! every character from there on is one the contents hold, the one there is one they start with, and the match
+! is not shorter than the shortest. So the first start that matches only matches with the least count, the
+! other counts tried there fail and leave nothing behind, and what is found, with its captures, is what is
+! found without them. What the tokens after it can match does not depend on where the start was, except
+! through a backreference, so a lookbehind that holds one is left alone. Opening brackets of groups that are
+! there exactly once may stand before the token. A possessive token is left alone: it never gives back.
+! A group at the start whose count may vary is treated in the same way, with its repetitions in the place of
+! the characters: the nearer start is where the last m repetitions began. (..)+ becomes (..), (..){2,} becomes
+! (..){2}, and (..)* becomes (..)? as the matcher has no group that is there no times (in the same way (..)*?
+! becomes (..)??): at the first start that matches, that one repetition fails and the group is left out.
+! This needs a repetition that reads at least one character: an empty one does not move the start, so a group
+! whose contents can match nothing is left alone.
+! The patterns queue is NOT left on the record it was on.
+!===============================================================================
+vitRegex.lookbehindFirstCount Procedure(long pOpen, long pClose)
+!===============================================================================
+x      long,auto
+y      long,auto
+link   long,auto
+shut   long,auto
+least  long,auto
+most   long,auto
+  code
+  loop x = pOpen + 1 to pClose - 1
+    get(self.patterns, x)
+    if val(self.patterns.tokenType) = 82 then return.                               ! 'R' a backreference
+  end
+  get(self.patterns, pOpen)
+  x = pOpen
+  loop                                                                              ! x: the lookbehind's opening token, then each | of its own level
+    link = self.patterns.nextAltIndex
+    y = x + 1
+    loop while y < pClose                                                           ! past the opening brackets of groups that are there exactly once
+      get(self.patterns, y)
+      if val(self.patterns.tokenType) <> 71 or self.patterns.value._dataEnd <> 1 then break.
+      if self.patterns.value.valuePtr[1] <> '(' or self.patterns.isAtomic or self.patterns.linkIndex <= y then y = pClose ; break.
+      shut = self.patterns.linkIndex                                                ! (a field of the queue as the second argument would be a read by key)
+      get(self.patterns, shut)
+      if self.patterns.isAtomic then y = pClose ; break.
+      if self.patterns.quantMin <> self.patterns.quantMax                           ! a group that may repeat: the same holds for its repetitions,
+        self.analyseSubPatternLengths(y + 1, shut - 1, least, most)                 ! when one repetition cannot be empty
+        get(self.patterns, shut)
+        if least < 1 then y = pClose ; break.
+        self.patterns.quantMax = choose(self.patterns.quantMin = 0, 1, self.patterns.quantMin)
+        if self.patterns.quantMin > 0 then self.patterns.isLazy = false.            ! (one that may be left out stays lazy: "none" is still tried first)
+        put(self.patterns)
+      end
+      if self.patterns.quantMin <> 1 or self.patterns.quantMax <> 1 or self.patterns.isLazy then y = pClose ; break.
+      y += 1
+    end
+    if y < pClose
+      get(self.patterns, y)
+      case val(self.patterns.tokenType)
+      of 76 orof 67 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 65 ! a token of one character (a literal: when it is one character long)
+        if self.patterns.quantMin <> self.patterns.quantMax and ~self.patterns.isAtomic and |
+           (val(self.patterns.tokenType) <> 76 or self.patterns.value._dataEnd = 1)
+          self.patterns.quantMax = self.patterns.quantMin
+          self.patterns.isLazy   = false
+          put(self.patterns)
+        end
+      end
+    end
+    if link <= x or link >= pClose then break.
+    x = link
+    get(self.patterns, x)
+  end
+
+!===============================================================================
+! VitRegex.lookbehindSets - the table of the three character sets of a lookbehind
+!===============================================================================
+! For the lookbehind that opens at token pOpen and closes at pClose. One byte for each
+! of the 256 characters is added to lbSets, and the place is kept on the opening token:
+!   1 = the contents can hold the character    (every character when that is not known)
+!   2 = the contents can start with it         (the same)
+!   4 = the contents can end with it           (the same, and when the contents can be empty)
+!   8, 16, 32, 64, 128 = it can be their 2nd, 3rd, 4th, 5th, 6th last character. These are known when the
+!       contents end with tokens that each read one character a fixed number of times, as == in (?<=\w+==):
+!       every match ends with them, so its last characters are theirs. One more byte after the 256 says up
+!       to which of them the sets are known (0 when none is, else 2 to 6).
+! A last byte says where the contents can start: 1 = at the first character of the text only (every alternative of
+!       their own level begins with ^ outside multiline mode or with \A), 2 = there or after a line break only (each
+!       begins with one of those or with a multiline ^), 0 = anywhere.
+! tryMatch reads the table in lbSets directly, so it needs no read of the pattern queue.
+!===============================================================================
+vitRegex.lookbehindSets Procedure(long pOpen, long pClose)
+!===============================================================================
+holdSet   string(32),auto
+firstSet  string(32),auto
+lastSet   string(32),auto
+tailSet   string(32),auto
+tblPos    long,auto
+bitVal    long,auto
+x         long,auto
+y         long,auto
+tok       long,auto
+tail      long,auto ! how many of the last characters are known so far
+n         long,auto
+  code
+  self.lookbehindCharSet(pOpen + 1, pClose - 1, holdSet)
+  clear(firstSet, -1)
+  if ~self.lookbehindFirstSet(pOpen + 1, pClose - 1, firstSet) then clear(firstSet, 1).
+  clear(lastSet, -1)
+  if self.lookbehindLastSet(pOpen + 1, pClose - 1, lastSet) <> 1 then clear(lastSet, 1).
+  tblPos = self.lbSets._dataEnd
+  self.lbSets.setLength(tblPos + 258)
+  loop x = 0 to 255
+    bitVal = bshift(1, band(x, 7))
+    y = 0
+    if band(val(holdSet[bshift(x, -3) + 1]), bitVal)  then y += 1.
+    if band(val(firstSet[bshift(x, -3) + 1]), bitVal) then y += 2.
+    if band(val(lastSet[bshift(x, -3) + 1]), bitVal)  then y += 4.
+    self.lbSets.valuePtr[tblPos + x + 1] = chr(y + 248)                                ! (the five others: any character, until known)
+  end
+  ! The tokens at the end, last first, while each reads one character a fixed number of times
+  tail = 0
+  get(self.patterns, pOpen)
+  tok = choose(self.patterns.nextAltIndex = 0, pClose - 1, pOpen)                      ! (with alternatives the last characters are not those of one token)
+  loop while tok > pOpen and tail < 6
+    get(self.patterns, tok)
+    if self.patterns.quantMin <> self.patterns.quantMax or self.patterns.quantMin < 1 then break.
+    case val(self.patterns.tokenType)
+    of 67 orof 68 orof 87 orof 83 orof 72 orof 73 orof 88 orof 89 orof 90 orof 65
+      n = 1
+    of 76                                                                              ! a literal: its characters, last first
+      n = self.patterns.value._dataEnd
+      if n < 1 then break.
+    else
+      break
+    end
+    loop y = 1 to n * self.patterns.quantMin
+      if tail >= 6 then break.
+      tail += 1
+      if tail = 1 then cycle.                                                          ! (the last character has its set already)
+      clear(tailSet, -1)
+      if val(self.patterns.tokenType) = 76
+        x = val(self.patterns.value.valuePtr[n - (y - 1) % n])
+        if self.patterns.noCase                                                        ! (the literal is kept in lower case: every character that folds to it)
+          loop bitVal = 0 to 255
+            if val(foldLower[bitVal + 1]) = val(foldLower[x + 1]) then tailSet[bshift(bitVal, -3) + 1] = chr(bor(val(tailSet[bshift(bitVal, -3) + 1]), bshift(1, band(bitVal, 7)))).
+          end
+        else
+          tailSet[bshift(x, -3) + 1] = chr(bor(val(tailSet[bshift(x, -3) + 1]), bshift(1, band(x, 7))))
+        end
+      elsif ~self.mergeTokenFirstChars(tailSet)
+        clear(tailSet, 1)
+      end
+      loop x = 0 to 255
+        if ~band(val(tailSet[bshift(x, -3) + 1]), bshift(1, band(x, 7)))
+          self.lbSets.valuePtr[tblPos + x + 1] = chr(band(val(self.lbSets.valuePtr[tblPos + x + 1]), 255 - bshift(4, tail - 1)))
+        end
+      end
+    end
+    tok -= 1
+  end
+  self.lbSets.valuePtr[tblPos + 257] = chr(choose(tail < 2, 0, tail))
+  ! Where the contents can start: the first token of every alternative of their own level
+  n = 1
+  get(self.patterns, pOpen)
+  tok = pOpen
+  loop                                                                                 ! tok: the opening token, then each | of its own level
+    x = self.patterns.nextAltIndex
+    if tok + 1 >= pClose then n = 0 ; break.                                           ! an empty alternative starts anywhere
+    get(self.patterns, tok + 1)
+    if self.patterns.quantMin < 1 then n = 0 ; break.
+    case val(self.patterns.tokenType)
+    of 80                                                                              ! 'P' \A - at the first character only
+    of 78                                                                              ! 'N' ^ - the same, or in multiline mode after a line break too
+      if self.patterns.tokenMultiLine then n = 2.
+    else
+      n = 0
+      break
+    end
+    if x <= tok or x >= pClose then break.
+    tok = x
+    get(self.patterns, tok)
+  end
+  self.lbSets.valuePtr[tblPos + 258] = chr(n)
+  get(self.patterns, pOpen)
+  self.patterns.setsAt = tblPos + 1
+  put(self.patterns)
+
 vitRegex.analyseSubPatternLengths Procedure(long pStart, long pEnd, *long pMin, *long pMax)
 curIdx      long,auto
 branchMin   long(0)
@@ -4877,11 +8114,11 @@ closingIdx  long,auto
       get(self.patterns, closingIdx)
 
       ! Apply the group's quantifier to the contents' length
-      nodeMin = subMin * self.patterns.quantMin
+      nodeMin = vrAddLen(0, subMin, self.patterns.quantMin)
       if self.patterns.quantMax = -1 or subMax = -1
         nodeMax = -1
       else
-        nodeMax = subMax * self.patterns.quantMax
+        nodeMax = vrAddLen(0, subMax, self.patterns.quantMax)
       end
       curIdx = closingIdx                                  ! Jump past to the closing ')'
 
@@ -4892,19 +8129,19 @@ closingIdx  long,auto
       curIdx = self.patterns.linkIndex
 
     of 76                                                  ! 'L' - Literal
-      nodeMin = self.patterns.quantMin * self.patterns.value._dataEnd
+      nodeMin = vrAddLen(0, self.patterns.quantMin, self.patterns.value._dataEnd)
       if self.patterns.quantMax = -1
         nodeMax = -1
       else
-        nodeMax = self.patterns.quantMax * self.patterns.value._dataEnd
+        nodeMax = vrAddLen(0, self.patterns.quantMax, self.patterns.value._dataEnd)
       end
 
     of 67                                                  ! 'C' - Character Class / Wildcard
       nodeMin = self.patterns.quantMin
       nodeMax = self.patterns.quantMax
 
-    of 65 orof 68 orof 87 orof 83 orof 72 orof 73 orof |  ! A . orof D \d orof W \w orof S \s orof H \h orof I \v
-       88 orof 89 orof 90 orof 85                      ! X \D orof Y \W orof Z \S orof U \R
+    of 65 orof 68 orof 87 orof 83 orof 72 orof 73 orof                              |  ! A . orof D \d orof W \w orof S \s orof H \h orof I \v
+       88 orof 89 orof 90 orof 85                                                   ! X \D orof Y \W orof Z \S orof U \R
       ! Each of these escape sequences matches exactly 1 character (except \R which can be 1 or 2)
       nodeMin = self.patterns.quantMin
       if self.patterns.quantMax = -1
@@ -4913,7 +8150,7 @@ closingIdx  long,auto
         nodeMax = choose(self.patterns.tokenType = 'U', self.patterns.quantMax * 2, self.patterns.quantMax)
       end
 
-    of 82                                              ! 'R' - Backreference
+    of 82                                                                           ! 'R' - Backreference
       ! Its length is that of the text the group captured, not known until the match runs: any length
       nodeMin = 0
       nodeMax = -1
@@ -4927,11 +8164,11 @@ closingIdx  long,auto
 ?   self.stTmp.trace('[VitRegex.analyseSubPatternLengths] Idx: ' & curIdx & ' Type: ' & self.patterns.tokenType & ' NodeMin: ' & nodeMin & ' BranchMin(Before): ' & branchMin)
 
     ! Accumulate this node into the current branch
-    branchMin += nodeMin
-    if branchMax = -1 or nodeMax = -1
+    branchMin = vrAddLen(branchMin, 1, nodeMin)
+    if branchMax = -1 or nodeMax = -1 or vrAddLen(branchMax, 1, nodeMax) = vrMaxLen ! (longer than any text: no limit)
       branchMax = -1
     else
-      branchMax += nodeMax
+      branchMax = vrAddLen(branchMax, 1, nodeMax)
     end
 
     curIdx += 1
@@ -4967,18 +8204,21 @@ vitRegex.findPos  Procedure(StringTheory pSt, string pRegex, long pStart=1)
   code
 ? self.stTmp.trace('[VitRegex.findPos] overload 1')
   if ~self.compileRegex(pRegex) then return 0.
+  if pSt &= null then vrNullText(self, 'findPos') ; return 0.
   return self.findPos(pSt.getValuePtr(), pStart)
 
 vitRegex.findPos  Procedure(StringTheory pSt, *string pRegex, long pStart=1)
   code
 ? self.stTmp.trace('[VitRegex.findPos] overload 2')
   if ~self.compileRegex(pRegex) then return 0.
+  if pSt &= null then vrNullText(self, 'findPos') ; return 0.
   return self.findPos(pSt.getValuePtr(), pStart)
 
 vitRegex.findPos  Procedure(StringTheory pSt, StringTheory pRegex, long pStart=1)
   code
 ? self.stTmp.trace('[VitRegex.findPos] overload 3')
-  if ~self.compileRegex(pRegex.getValuePtr()) then return 0.
+  if ~self.compileRegex(pRegex) then return 0.
+  if pSt &= null then vrNullText(self, 'findPos') ; return 0.
   return self.findPos(pSt.getValuePtr(), pStart)
 
 vitRegex.findPos Procedure(string pText, string pRegex, long pStart=1)
@@ -4992,6 +8232,7 @@ vitRegex.findPos Procedure(string pText, string pRegex, long pStart=1)
 vitRegex.findPos  Procedure(StringTheory pSt, long pStart=1) ! uses existing compiled regex
   code
 ? self.stTmp.trace('[VitRegex.findPos] overload 5')
+  if pSt &= null then vrNullText(self, 'findPos') ; return 0.
   return self.findPos(pSt.getValuePtr(), pStart)
 
 vitRegex.findPos Procedure(string pText, long pStart=1)
@@ -5024,6 +8265,10 @@ matchStart     long,auto
 sufLen         long,auto     ! suffix length
 suffix         &string
 lowerText      &StringTheory
+tokenPlace     long,dim(10)  ! where each required token was found in this call (0 = not looked for yet) - as many as requiredTokenNoCase
+fallbacks      long,auto     ! limitFallbacks when an attempt began: a higher count after it means the attempt met a limit
+firstTry       long,auto     ! the first place that is tried
+behindLen      long,auto     ! the length of the fixed text that stands before every match (0 = none)
   code
 
 ? self.stTmp.trace('[VitRegex.findPos] =========== the real one =======================')
@@ -5031,31 +8276,46 @@ lowerText      &StringTheory
   ! Reset all match positions (but keep group structure) - before any return, so that after a search
   ! that finds nothing getGroup never answers from an earlier search
   self.initialiseMatchGroups()
+  self.recursionExceeded = false                                                         ! the two limit flags speak of the last search, a refused one included
+  self.flowStepsExceeded = false
+  self.searchTimedOut    = false
+  if self.maxSearchTime > 0 and ~self.keepWarning then self.searchStart = vrTickCount() ; self.timeSteps = 0. ! (one time for all the searches of a matchAll, split or replace)
+  if ~self.keepWarning and self.lastError._dataEnd then vrDropSearchMsg(self.lastError). ! the message of an earlier search goes, except between the searches of one matchAll, split or replace
+
+  if ~self.compilerRetCode                                                               ! the last compile failed, or nothing is compiled: there is no pattern to search with
+    if ~self.lastError._dataEnd                                                          ! (after a failed compile its own message stays: it says what is wrong)
+      self.lastError.setValue('[VitRegex.findPos] no pattern is compiled: compileRegex was not called, or it failed')
+      self.lastError.trace()
+    end
+    return 0
+  end
 
   if pStart < 1
-    self.lastError.setValue('[VitRegex.findPos] called with zero start position. You need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
+    self.lastError.setValue('[VitRegex.findPos] called with a start position below 1. You need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
     self.lastError.trace()
     return 0
   end
 
-  if ~self.compilerRetCode then return 0.                                              ! the last compile failed, or nothing is compiled: there is no pattern to search with
-
 ? self.stTmp.trace('[VitRegex.findPos] Start: ' & pStart & ' TextLen: ' & size(pText))
-? self.stTmp.trace('[VitRegex.findPos] pText = [' & pText & ']')
-? self.stTmp.SetValue(pText)
+? self.stTmp.trace('[VitRegex.findPos] pText = [' & self.traceCut(pText) & ']')
+? self.stTmp.SetValue(self.traceCut(pText))
 ? self.stTmp.traceHex()
 
   self.kAnchorPos = 0                                                                  ! Reset \K anchor for this search
+  self.leadRepPos = 0                                                                  ! no place is known yet where a leading repeated group cannot start
   self.flowSteps = 0                                                                   ! repetitions closed by Strategy 4 at the place being tried
+  self.flowMemoStamp += 1                                                              ! what an earlier search noted (see knownFail) does not hold for this one
+  self.flowMemoFrom = self.limitFallbacks
   self.matchSteps = 0                                                                  ! steps made at the place being tried
-  if self.lastError._dataEnd >= 19 and self.lastError.valuePtr[1 : 19] = '[VitRegex.tryMatch]' then self.lastError._dataEnd = 0. ! a limit message of an earlier search
+  self.nestedFallbacks = 0
+  if ~self.keepWarning then self.limitWarned = 0.
+  self.keepWarning = false
   self.possessiveOpen = 0
+  self.slowSearch = false
   self.capTop = 0                                                                      ! the captures saved by Strategy 2 in this search
   self.lookbehindPatEnd = 0                                                            ! not inside a lookbehind
   self.lookbehindEnd    = 0
   self.gAnchorPos = pStart                                                             ! Set \G anchor: match must start at pStart (updated by matchAll)
-  self.recursionExceeded = false                                                       ! Reset excess recursion flag for this search
-  self.flowStepsExceeded = false
 
   ! Validate input
   ! Changed to allow the engine to process empty strings (where address might be 0)
@@ -5066,11 +8326,11 @@ lowerText      &StringTheory
     if (not self.passedText &= null) and address(self.matchedText) <> address(self.passedText.valuePtr)
 ?     self.stTmp.trace('[VitRegex.findPos] address(self.matchedText) = ' & address(self.matchedText))
 ?     self.stTmp.trace('[VitRegex.findPos] address(self.passedText.valuePtr) = ' & address(self.passedText.valuePtr))
-?     self.stTmp.trace('[VitRegex.findPos] address(self.passedText.valuePtr[1]) = ' & address(self.PassedText.valuePtr[1]))
-?     self.passedText.traceHex()
+?     self.stTmp.setValue(self.passedText.sub(1, choose(self.traceMaxChars < 1, self.passedText._dataEnd, self.traceMaxChars)))
+?     self.stTmp.traceHex()
 ?     self.stTmp.trace('[VitRegex.findPos] returning self.passedText to stPool. ' & |
 ?                       choose(self.passedText._dataEnd > 100, 'First 100 chars','Value') & |
-?                       ' = [' & self.passedText.sub(1,100) & ']  Matched Text = [' & self.matchedText & ']')
+?                       ' = [' & self.passedText.sub(1,100) & ']  Matched Text = [' & self.traceCut(self.matchedText) & ']')
       self.passedText &= self.returnStToPool(self.passedText)                          ! temp copy of text from an earlier search is no longer required
 ?     assert(self.passedText &= null)
     end
@@ -5094,7 +8354,7 @@ lowerText      &StringTheory
 
   ! If matchAll pre-built a lowerText, use it directly without owning it.
   ! Otherwise lowerText stays null, and those searches use vrFindNoCase on pText itself.
-  lowerText       &= self.lowerText                                                    ! alias - may be null
+  lowerText       &= self.lowerText                                                      ! alias - may be null
 
   !-----------------------------------------------------------------------------
   ! FAST PATH: PURE LITERAL PATTERN
@@ -5108,7 +8368,7 @@ lowerText      &StringTheory
 
     if self.literalPrefixNoCase
       ! Case-insensitive search
-      if lowerText &= null                                                             ! (matchAll lowers the text once for its whole loop)
+      if lowerText &= null                                                               ! (matchAll lowers the text once for its whole loop)
         x = vrFindNoCase(pText, pStart, self.literalPrefix.getValuePtr())
       else
         x = lowerText.findChars(self.literalPrefix.getValuePtr(), pStart)
@@ -5195,7 +8455,7 @@ lowerText      &StringTheory
     return pStart
   end
 
-  if self.patterns.tokenType = 'N' and ~self.patterns.tokenMultiLine and ~self.scanForAlternation(1)
+  if self.patterns.tokenType = 'N' and ~self.patterns.tokenMultiLine and ~self.hasTopAlternation
     ! Anchored pattern can *only* match at position 1
     ! note: that ^ always matches at position 1 of the text, *not* at the search
     !       start position.  IOW the pStart parameter tells VitRegex where to
@@ -5217,7 +8477,7 @@ lowerText      &StringTheory
       put(self.matchGroups)
       return matchStart
     end
-    self.initialiseMatchGroups()                                                       ! a failed attempt leaves no captures behind
+    self.initialiseMatchGroups()                                                         ! a failed attempt leaves no captures behind
     return 0
   end
 
@@ -5227,7 +8487,7 @@ lowerText      &StringTheory
   ! \A always anchors to position 1 regardless of multiline mode.
   ! If pStart <> 1 the match is impossible; no need to scan anything.
   !-----------------------------------------------------------------------------
-  if self.patterns.tokenType = 'P' and ~self.scanForAlternation(1)
+  if self.patterns.tokenType = 'P' and ~self.hasTopAlternation
     if pStart <> 1 then return 0.
     self.matchAttemptStart = 1
 ?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 2 (\A anchor - try match at position 1)')
@@ -5239,7 +8499,7 @@ lowerText      &StringTheory
       put(self.matchGroups)
       return matchStart
     end
-    self.initialiseMatchGroups()                                                       ! a failed attempt leaves no captures behind
+    self.initialiseMatchGroups()                                                         ! a failed attempt leaves no captures behind
     return 0
   end
 
@@ -5249,7 +8509,7 @@ lowerText      &StringTheory
   ! \G only ever matches at gAnchorPos (= pStart for this call).
   ! No need to scan the rest of the text.
   !-----------------------------------------------------------------------------
-  if self.patterns.tokenType = 'F' and ~self.scanForAlternation(1)
+  if self.patterns.tokenType = 'F' and ~self.hasTopAlternation
     self.matchAttemptStart = self.gAnchorPos
 ?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 3 (\G anchor - try match at gAnchorPos)')
     ! a match reached while the depth limit stood is not trusted
@@ -5260,9 +8520,13 @@ lowerText      &StringTheory
       put(self.matchGroups)
       return matchStart
     end
-    self.initialiseMatchGroups()                                                       ! a failed attempt leaves no captures behind
+    self.initialiseMatchGroups()                                                         ! a failed attempt leaves no captures behind
     return 0
   end
+
+  ! A pattern that can only end at the end of the text is not tried where a match would be too long: see analyseEndBound
+  firstTry = pStart
+  if self.mustEnd and self.literalPrefix._dataEnd then firstTry = self.endStart(pText, pStart, len, false).
 
   !-----------------------------------------------------------------------------
   ! OPTIMISATION: LITERAL PREFIX FAST-FORWARD
@@ -5278,7 +8542,7 @@ lowerText      &StringTheory
 ?   self.stTmp.trace('[VitRegex.findPos] Using literal prefix optimisation: "' & |
 ?                     self.literalPrefix.getValue() & '"' & choose(~self.literalPrefixNoCase,'',' (noCase)'))
 
-    searchPos = pStart
+    searchPos = firstTry
 
     loop
       !-------------------------------------------------------------------------
@@ -5298,6 +8562,11 @@ lowerText      &StringTheory
 
       ! No more occurrences of prefix found - no match possible
       if x = 0 then break.
+      if x = self.leadRepPos                                                             ! a place already known not to match: see analyseLeadRun
+        searchPos = self.leadSkip(pText, x) + 1
+        if searchPos > len then break.
+        cycle
+      end
 
 ?     self.stTmp.trace('[VitRegex.findPos] Found prefix at position ' & x)
 
@@ -5306,10 +8575,14 @@ lowerText      &StringTheory
       ! Must appear after x (the prefix start), so start scanning from
       ! x + prefix length to avoid false matches overlapping the prefix.
       !-------------------------------------------------------------------------
-      z = x + self.literalPrefix._dataEnd                                              ! start scanning after the prefix
+      z = x + self.literalPrefix._dataEnd                                                ! start scanning after the prefix
       if self.requiredToken.records() and self.ReqdTok1Pos < z
 ?       self.stTmp.trace('[VitRegex.findPos] Checking for ' & self.requiredToken.records() & ' Required tokens after prefix at ' & x)
         loop y = 1 to self.requiredToken.records()
+          ! The place kept for a token is the first one at or after the end of the token before it, and z only
+          ! moves forward. So a kept place that is not behind z is still the first one from z, and the places
+          ! of the tokens after it, which were found from it, hold as well: there is nothing to look for again.
+          if tokenPlace[y] >= z then break.
           self.requiredToken.setValueFromLine(y)
           if self.requiredTokenNoCase[y]
 ?           self.stTmp.trace('[VitRegex.findPos] Checking for required token "' & self.requiredToken.getValue() & |
@@ -5333,6 +8606,7 @@ lowerText      &StringTheory
             self.ReqdTok1Pos = 0                                                       ! reset pos of 1st required token as not all required tokens found
             return 0
           end
+          tokenPlace[y] = z
           if y = 1 then self.ReqdTok1Pos = z.                                          ! optimisation: store pos of 1st required token to save subsequent searching
                                                                                        ! for required tokens if they have already been found further down the haystack.
           z += self.requiredToken._dataEnd
@@ -5346,9 +8620,15 @@ lowerText      &StringTheory
       ! the repetitions are counted at each place, until one place has passed maxFlowSteps
       if self.flowSteps <= self.maxFlowSteps then self.flowSteps = 0.
       self.matchSteps = 0
+      self.nestedFallbacks = 0
+      fallbacks = self.limitFallbacks
+      self.flowMemoFrom = fallbacks
       self.matchAttemptStart = x
+      if self.maxSearchTime > 0 and self.timeIsUp() then break.
 ?     self.stTmp.trace('[VitRegex.findPos] tryMatch call 4 (literal prefix candidate position)')
       ! a match reached while the depth limit stood is not trusted
+      ! (this call may use what the attempts before it noted: see knownFail)
+      self.memoValid = true
       if self.tryMatch(pText, x, 1) and ~self.recursionExceeded
         matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
         get(self.matchGroups, 1)
@@ -5357,19 +8637,29 @@ lowerText      &StringTheory
 
 ?       self.stTmp.trace('[VitRegex.findPos] Success! Index: ' & matchStart & |
 ?              choose(self.matchGroups.startPos > self.matchGroups.endPos, ' Zero Width Match', |
-?                    ' Match: [' & pText[self.matchGroups.startPos : self.matchGroups.endPos] & ']'))
+?                    ' Match: [' & pText[self.matchGroups.startPos : self.traceEnd(self.matchGroups.startPos, self.matchGroups.endPos)] & ']'))
         result = matchStart
         break
       end
 
-      if self.recursionExceeded then break.                                            ! do not keep searching if exceeded recursion limit
+      if self.recursionExceeded then break.                                              ! do not keep searching if exceeded recursion limit
 
-      ! No match at this position - try next occurrence of prefix
+      ! No match at this position - try next occurrence of prefix, after the run of the repeated first token
+      ! that x stands in: no later character of that run can start a match (see analyseLeadRun)
+      if self.limitFallbacks <> fallbacks                                                ! this attempt met a limit and went on: its "no" is not certain, so nothing is
+        self.possessiveOpen = 0                                                          ! passed over, and the next attempt starts as a new search does
+        self.capTop = 0
+        self.lookbehindPatEnd = 0
+        self.lookbehindEnd = 0
+        self.initialiseMatchGroups()
+      elsif self.hasLeadRun and ~self.flowStepsExceeded
+        x = self.leadSkip(pText, x)
+      end
       searchPos = x + 1
       if searchPos > len then break.
     end
 
-    if ~result then self.initialiseMatchGroups().                                      ! a failed search leaves no captures behind
+    if ~result then self.initialiseMatchGroups().                                        ! a failed search leaves no captures behind
     return result
   end
 
@@ -5422,29 +8712,61 @@ lowerText      &StringTheory
   if self.minMatchLength
     maxStartPos = len - self.minMatchLength + 1
   else
-    maxStartPos = len + 1            ! allow one extra for zero-length matches
-                                     ! (patterns like a* or ^$ can match at position len + 1)
+    maxStartPos = len + 1                                                                ! allow one extra for zero-length matches
+                                                                                         ! (patterns like a* or ^$ can match at position len + 1)
   end
 
-  loop x = pStart to maxStartPos
+  ! A pattern that can only end at the end of the text is not tried where a match would be too long,
+  ! or would hold a character that no token takes: see analyseEndBound
+  if self.mustEnd then firstTry = self.endStart(pText, pStart, len, true).
+  behindLen = self.behindText._dataEnd
+
+  loop x = firstTry to maxStartPos
+    if x = self.leadRepPos then x = self.leadSkip(pText, x) ; cycle.                     ! a place already known not to match: see analyseLeadRun
+    !---------------------------------------------------------------------------
+    ! OPTIMISATION: FIXED TEXT BEFORE THE MATCH
+    ! The pattern starts with a lookbehind that ends with fixed text: only a place
+    ! right after that text is tried (see analyseBehindText). The text is looked
+    ! for from as far back as it could end before x, also before pStart.
+    !---------------------------------------------------------------------------
+    if behindLen
+      y = x - behindLen
+      if y < 1 then y = 1.
+      if ~self.behindTextNoCase
+        y = self.stTmp.findChars(self.behindText.getValuePtr(), y, , pText)
+      elsif lowerText &= null
+        y = vrFindNoCase(pText, y, self.behindText.getValuePtr())
+      else
+        y = lowerText.findChars(self.behindText.getValuePtr(), y)
+      end
+      if y = 0 then break.
+      x = y + behindLen
+      if x > maxStartPos then break.
+    end
     !---------------------------------------------------------------------------
     ! Skip positions where first character can't possibly match
     ! OPTIMISATION: FIRST CHARACTER SET CHECK
     !---------------------------------------------------------------------------
     if self.hasFirstCharSet and x <= len
-      z = val(pText[x])              ! Cache the character value
+      z = val(pText[x])                                                                  ! Cache the character value
       if ~band(val(self.firstCharSet[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
-        cycle                        ! This character can't start a match
+        cycle                                                                            ! This character can't start a match
       end
     end
 
-    self.kAnchorPos = 0              ! Reset \K for each attempt
+    self.kAnchorPos = 0                                                                  ! Reset \K for each attempt
     ! the repetitions are counted at each place, until one place has passed maxFlowSteps
     if self.flowSteps <= self.maxFlowSteps then self.flowSteps = 0.
     self.matchSteps = 0
+    self.nestedFallbacks = 0
+    fallbacks = self.limitFallbacks
+    self.flowMemoFrom = fallbacks
     self.matchAttemptStart = x
+    if self.maxSearchTime > 0 and self.timeIsUp() then break.
 ?   self.stTmp.trace('[VitRegex.findPos] tryMatch call 5 (exhaustive search position)')
     ! a match reached while the depth limit stood is not trusted
+    ! (this call may use what the attempts before it noted: see knownFail)
+    self.memoValid = true
     if self.TryMatch(pText, x, 1) and ~self.recursionExceeded
       ! Match found! Record the starting position
       matchStart = choose(self.kAnchorPos > 0, self.kAnchorPos, x)
@@ -5459,16 +8781,30 @@ lowerText      &StringTheory
 
 ?     self.stTmp.trace('[VitRegex.findPos] Success! Index: ' & matchStart & |
 ?            choose(self.matchGroups.startPos > self.matchGroups.endPos, ' Zero Width Match', |
-?                  ' Match: [' & pText[self.matchGroups.startPos : self.matchGroups.endPos] & ']' & |
-?                  ' matchedText = [' & self.matchedText & ']'))
+?                  ' Match: [' & pText[self.matchGroups.startPos : self.traceEnd(self.matchGroups.startPos, self.matchGroups.endPos)] & ']' & |
+?                  ' matchedText = [' & self.traceCut(self.matchedText) & ']'))
 
-      return matchStart                    ! Return position where match was found
+      return matchStart                                                                  ! Return position where match was found
     end
-    if self.recursionExceeded then break.  ! do not keep searching if exceeded recursion limit
+    if self.recursionExceeded then break.                                                ! do not keep searching if exceeded recursion limit
+
+    ! The first token repeats without limit: from here it could reach every place it can reach from a later
+    ! character of the same run, so those cannot match either. (Not when this attempt met a limit: then "no" is not
+    ! certain. A limit that an earlier attempt met, in this search or in an earlier one of the same matchAll, split
+    ! or replace, says nothing about this one.)
+    if self.limitFallbacks <> fallbacks                                                  ! this attempt met a limit and went on: nothing is passed over, and
+      self.possessiveOpen = 0                                                            ! the next attempt starts as a new search does
+      self.capTop = 0
+      self.lookbehindPatEnd = 0
+      self.lookbehindEnd = 0
+      self.initialiseMatchGroups()
+    elsif self.hasLeadRun and ~self.leadRunAfterText and ~self.flowStepsExceeded
+      x = self.leadSkip(pText, x)
+    end
   end
 
-  self.initialiseMatchGroups()             ! a failed search leaves no captures behind
-  return 0                                 ! No match found
+  self.initialiseMatchGroups()                                                           ! a failed search leaves no captures behind
+  return 0                                                                               ! No match found
 
 !===============================================================================
 ! VitRegex.matchPositions (overloads)
@@ -5482,6 +8818,12 @@ vitRegex.matchPositions  Procedure(StringTheory pSt, string pRegex, *long pStart
     pEnd = 0
     return ''
   end
+  if pSt &= null
+    vrNullText(self, 'findPos')
+    pStart = 0
+    pEnd = 0
+    return ''
+  end
   return self.matchPositions(pSt.getValuePtr(), pStart, pEnd)
 
 vitRegex.matchPositions  Procedure(StringTheory pSt, *string pRegex, *long pStart, *long pEnd)
@@ -5491,11 +8833,23 @@ vitRegex.matchPositions  Procedure(StringTheory pSt, *string pRegex, *long pStar
     pEnd = 0
     return ''
   end
+  if pSt &= null
+    vrNullText(self, 'findPos')
+    pStart = 0
+    pEnd = 0
+    return ''
+  end
   return self.matchPositions(pSt.getValuePtr(), pStart, pEnd)
 
 vitRegex.matchPositions  Procedure(StringTheory pSt, StringTheory pRegex, *long pStart, *long pEnd)
   code
-  if ~self.compileRegex(pRegex.getValuePtr())
+  if ~self.compileRegex(pRegex)
+    pStart = 0
+    pEnd = 0
+    return ''
+  end
+  if pSt &= null
+    vrNullText(self, 'findPos')
     pStart = 0
     pEnd = 0
     return ''
@@ -5504,6 +8858,12 @@ vitRegex.matchPositions  Procedure(StringTheory pSt, StringTheory pRegex, *long 
 
 vitRegex.matchPositions  Procedure(StringTheory pSt, *long pStart, *long pEnd)
   code
+  if pSt &= null
+    vrNullText(self, 'findPos')
+    pStart = 0
+    pEnd = 0
+    return ''
+  end
   return self.matchPositions(pSt.getValuePtr(), pStart, pEnd)
 
 vitRegex.matchPositions Procedure(string pText, *long pStart, *long pEnd)
@@ -5594,20 +8954,24 @@ vitRegex.matchPositions Procedure(*string pText, *long pStart, *long pEnd)
 vitRegex.match   Procedure(StringTheory pSt, string pRegex, long pStart) !,string
   code
   if ~self.compileRegex(pRegex) then return ''.
+  if pSt &= null then vrNullText(self, 'match') ; return ''.
   return self.match(pSt.getValuePtr(), pStart)
 
 vitRegex.match   Procedure(StringTheory pSt, *string pRegex, long pStart) !,string
   code
   if ~self.compileRegex(pRegex) then return ''.
+  if pSt &= null then vrNullText(self, 'match') ; return ''.
   return self.match(pSt.getValuePtr(), pStart)
 
 vitRegex.match   Procedure(StringTheory pSt, StringTheory pRegex, long pStart)
   code
-  if ~self.compileRegex(pRegex.getValuePtr()) then return ''.
+  if ~self.compileRegex(pRegex) then return ''.
+  if pSt &= null then vrNullText(self, 'match') ; return ''.
   return self.match(pSt.getValuePtr(), pStart)
 
 vitRegex.match   Procedure(StringTheory pSt, long pStart=1) ! use precompiled regex
   code
+  if pSt &= null then vrNullText(self, 'match') ; return ''.
   return self.match(pSt.getValuePtr(), pStart)
 
 vitRegex.match   Procedure(string pText, string pRegex, long pStart=1) !,string
@@ -5642,13 +9006,7 @@ vitRegex.match  Procedure(*string pText, long pStart=1)
 !===============================================================================
   code
 
-  if pStart < 1
-    self.lastError.setValue('[VitRegex.match] called with zero start position. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
-    self.lastError.trace()
-    self.matchedText &= null                                  ! the caller may just have replaced the text this pointed into,
-    self.initialiseMatchGroups()                              ! so the groups of the earlier match are gone too
-    return ''
-  end
+  if ~vrSearchOk(self, pStart, 'match') then return ''.       ! no pattern, or a start below 1: lastError says which
 
   ! Use existing findPos method to find the pattern
   if ~self.findPos(pText, pStart) then return ''.             ! No match found
@@ -5700,8 +9058,8 @@ vitRegex.matchAll              Procedure(StringTheory pText, long pStart=1, bool
 vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex) !,long,proc
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 4')
-  if ~self.compileRegex(pRegex.getValuePtr())
-    pText.freeLines()
+  if ~self.compileRegex(pRegex)
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText, 1,false,'')
@@ -5709,8 +9067,8 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex
 vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart) !,long,proc
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 5')
-  if ~self.compileRegex(pRegex.getValuePtr())
-    pText.freeLines()
+  if ~self.compileRegex(pRegex)
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText, pStart,false,'')
@@ -5718,8 +9076,8 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex
 vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart=1, bool pPositions) !,long,proc
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 6')
-  if ~self.compileRegex(pRegex.getValuePtr())
-    pText.freeLines()
+  if ~self.compileRegex(pRegex)
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText, pStart,pPositions,'')
@@ -5727,8 +9085,8 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex
 vitRegex.matchAllRegex         Procedure(StringTheory pText, StringTheory pRegex, long pStart=1, bool pPositions=false, string pGroup) !,long,proc
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 7')
-  if ~self.compileRegex(pRegex.getValuePtr())
-    pText.freeLines()
+  if ~self.compileRegex(pRegex)
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText, pStart,pPositions,pGroup)
@@ -5737,7 +9095,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, string pRegex) !,lo
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 8')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,1,false,'')
@@ -5746,7 +9104,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, string pRegex, long
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 9')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,false,'')
@@ -5755,7 +9113,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, string pRegex, long
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 10')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,pPositions,'')
@@ -5764,7 +9122,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, string pRegex, long
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 11')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,pPositions,pGroup)
@@ -5773,7 +9131,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, *string pRegex) !,l
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 12')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,1,false,'')
@@ -5782,7 +9140,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, *string pRegex, lon
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 13')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,false,'')
@@ -5791,7 +9149,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, *string pRegex, lon
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 14')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,pPositions,'')
@@ -5800,7 +9158,7 @@ vitRegex.matchAllRegex         Procedure(StringTheory pText, *string pRegex, lon
   code
 ? self.stTmp.trace('[VitRegex.matchAll] overload 15')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.matchAll(pText,pStart,pPositions,pGroup)
@@ -5832,46 +9190,55 @@ advanceTo        long,auto
 groupNumber      long,auto
 txt              &string     ! convenient pointer to pText value
 lowerTextBuilt   bool,auto   ! true if we built self.lowerText for the loop
-kEmpty           long        ! the place of an empty match taken after a \K step back
+kEmpty           long        ! the place of the last match, when that was an empty one (0 = it took text)
 depthHit         bool(false) ! a search of this call reached the depth limit
 flowHit          bool(false) ! a search of this call passed maxFlowSteps
+searched         bool(false) ! a search was made in this call
 y                long,auto
 namedGroup       bool(false) ! pGroup is a name, which several groups may share
   code
+  if pText &= null then vrNullText(self, 'matchAll') ; return 0.
   ! Clear any previous results
   pText.freeLines()
 ? self.stTmp.trace('[VitRegex.matchAll] ---- the real one -----')
 ? self.stTmp.trace('[VitRegex.matchAll] Regex: ' & self.compiledPattern.getValue())
-? self.stTmp.trace('[VitRegex.matchAll] Text: ' & pText.getValue())
+? self.stTmp.trace('[VitRegex.matchAll] Text: ' & pText.sub(1, choose(self.traceMaxChars < 1, pText._dataEnd, self.traceMaxChars)))
 ? self.stTmp.trace('[VitRegex.matchAll] Start: ' & pStart)
 ? self.stTmp.trace('[VitRegex.matchAll] Positions: ' & choose(~pPositions,'false','true'))
 
-  if pGroup = '0'
-    groupNumber = 1                                                            ! groupNumber passed in is 0-based, but matchGroups is 1-based
-  elsif pGroup
-    groupNumber = pGroup
-    if groupNumber = 0
-      groupNumber = self.getGroupIndex(pGroup)
+  if ~vrSearchOk(self, pStart, 'matchAll') then return 0.                               ! no pattern, or a start below 1: lastError says which
+
+  groupNumber = 0                                                                       ! group 0 = full match
+  if pGroup
+    groupNumber = self.getGroupIndex(pGroup)                                            ! a name comes first, as in getNamedGroup: it may start with a digit
+    if groupNumber
       namedGroup = true
+    elsif numeric(pGroup)
+      pGroup = left(pGroup)
+      loop y = 1 to len(clip(pGroup)) - 1
+        if pGroup[y] <> '0' then break.                                                 ! leading zeros do not count, as in getNamedGroup
+      end
+      x = len(clip(pGroup))
+      loop while x and pGroup[x] >= '0' and pGroup[x] <= '9'
+        x -= 1
+      end                                                                               ! x is 0 when there are digits only: 1.9 and +2 are not group numbers
+      groupNumber = -1
+      if ~x and len(clip(pGroup)) - y < 9 then groupNumber = pGroup.                    ! no more than 9 digits, so that the number fits a LONG
+    else
+      groupNumber = -1                                                                  ! no group has this name
     end
-    if groupNumber < 1 or groupNumber > self.groupCounter
-      return 0                                                                 ! dud grop name or number
+    if groupNumber < 0 or groupNumber > self.groupCounter
+      self.lastError.setValue('[VitRegex.matchAll] the pattern has no group with the name or number ' & clip(left(pGroup)))
+      self.lastError.trace()
+      return 0
     end
-!   groupNumber passed in is 0-based, but matchGroups is 1-based
-    groupNumber += 1                                                           ! Convert group number to queue (matchGroups) index
-  else
-    groupNumber = 1                                                            ! group 0 = full match
   end
+! groupNumber passed in is 0-based, but matchGroups is 1-based
+  groupNumber += 1                                                                      ! Convert group number to queue (matchGroups) index
 
 ? self.stTmp.trace('[VitRegex.matchAll] Requested Group: ' & groupNumber-1) ! show the actual requested 0-based group not the queue index
 
-  if pStart < 1
-    self.lastError.setValue('[VitRegex.matchAll] called with zero start position. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
-    self.lastError.trace()
-    return 0
-  end
-
-  txt &= pText.getValuePtr()                                                   ! pointer to pText value
+  txt &= pText.getValuePtr()                                                            ! pointer to pText value
 
   ! Pre-build lowercased text for noCase optimisations so findPos can reuse
   ! it across all iterations without rebuilding it each call.
@@ -5889,17 +9256,19 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
   !-----------------------------------------------------------------------------
   ! FIND ALL NON-OVERLAPPING MATCHES
   !-----------------------------------------------------------------------------
-  loop x = pStart to pText._DataEnd + 1                                     ! note: need + 1 due to zero width matches eg word boundary \b can match at +1
+  loop x = pStart to pText._DataEnd + 1                                          ! note: need + 1 due to zero width matches eg word boundary \b can match at +1
 ?   self.stTmp.trace('[VitRegex.matchAll] about to findPos at pos ' & x &   |
 ?                    choose(x <= pText._DataEnd, ' txt char = ' & pText.valuePtr[x], ' (end+1)'))
 
+    self.keepWarning = searched                                                  ! (from the second search on: a limit message of the first stays)
     x = self.findPos(txt, x)
+    searched = true
     if self.recursionExceeded then depthHit = true.
     if self.flowStepsExceeded then flowHit = true.
-    if ~x then break.                                                       ! No more matches found
+    if ~x then break.                                                            ! No more matches found
 
     ! Match found at position x
-    get(self.matchGroups, 1)                                                ! Get Group 0 (full match)
+    get(self.matchGroups, 1)                                                     ! Get Group 0 (full match)
     if errorcode()
       self.lastError.setValue('[VitRegex.matchAll] no match groups found. Error: ' & errorcode())
       self.lastError.trace()
@@ -5907,10 +9276,12 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
     end
 
     advanceTo = self.matchGroups.endPos
-    ! the same empty match again, after a \K step back: not taken twice, on from the next place
-    if advanceTo < x and x = kEmpty then cycle.
+    ! the same empty match again, after a \K step back: not taken twice, on from the next place. The same for an empty
+    ! match between a CR and its LF after one before the CR (but not when the CR itself was taken, before a \K)
+    if advanceTo < x and (x = kEmpty or (x = kEmpty + 1 and vrCrLfAt(pText, kEmpty) and (self.kAnchorPos < 1 or self.matchAttemptStart = x))) then cycle.
+    kEmpty = choose(advanceTo < x, x, 0)
 ?   self.stTmp.trace('[VitRegex.matchAll] x = ' & x & ' advanceTo = ' & advanceTo & |
-?                    choose(advanceTo < x, ' Zero Width Match', ' matched string = [' & pText.valuePtr[x : advanceTo] & ']'))
+?                    choose(advanceTo < x, ' Zero Width Match', ' matched string = [' & pText.valuePtr[x : self.traceEnd(x, advanceTo)] & ']'))
 
     ! Extract the requested group (or full match)
     if groupNumber > 1
@@ -5918,12 +9289,12 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
       get(self.matchGroups, groupNumber)
       if ~errorcode() and namedGroup and self.matchGroups.startPos = 0
         ! A name several groups share, and the first of them took no part: use a later one that did
-        loop y = groupNumber to records(self.groupNames)                                ! (group y is at place y + 1 in matchGroups)
+        loop y = groupNumber to records(self.groupNames)                         ! (group y is at place y + 1 in matchGroups)
           if self.groupNames.getLine(y) <> pGroup then cycle.
           get(self.matchGroups, y + 1)
           if ~errorcode() and self.matchGroups.startPos > 0 then break.
         end
-        if y > records(self.groupNames) then get(self.matchGroups, groupNumber).        ! none took part: the first, as before
+        if y > records(self.groupNames) then get(self.matchGroups, groupNumber). ! none took part: the first, as before
       end
       if errorcode()
 ?       self.stTmp.trace('[VitRegex.matchAll] matchgroup for group ' & groupNumber-1 & ' not found') ! note: show 0-based not 1-based queue index
@@ -5946,7 +9317,7 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
             self.lastError.setValue('[VitRegex.matchAll] invalid character range for group from ' & |
                  self.matchGroups.startPos & ' to ' & self.matchGroups.endPos)
             self.lastError.trace()
-            pText.addLine('')                                                           ! Add empty string as safe fallback
+            pText.addLine('')                                                    ! Add empty string as safe fallback
           end
         end
       end
@@ -5957,7 +9328,7 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
       else
         ! Zero-width match - advance by 1 to avoid infinite loop
         ! ...unless text was matched BEFORE a \K (foo\K): the next search starts right here, at the \K
-        if self.kAnchorPos > 0 and self.matchAttemptStart < x then kEmpty = x ; x -= 1.
+        if self.kAnchorPos > 0 and self.matchAttemptStart < x then x -= 1.
 ?       self.stTmp.trace('[VitRegex.matchAll] Zero-width match at ' & x & ' (groupNumber path)')
       end
 
@@ -5976,14 +9347,14 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
       ! Store the zero-width match position
       if pPositions
         pText.addLine(x)
-        pText.addLine(x - 1)                                                            ! Zero-width: end < start indicates zero-width (so start - 1)
+        pText.addLine(x - 1)                                                     ! Zero-width: end < start indicates zero-width (so start - 1)
       else
-        pText.addLine('')                                                               ! Zero-width: empty string
+        pText.addLine('')                                                        ! Zero-width: empty string
       end
       ! ...unless text was matched BEFORE a \K (foo\K): the next search starts right here, at the \K
-      if self.kAnchorPos > 0 and self.matchAttemptStart < x then kEmpty = x ; x -= 1.
+      if self.kAnchorPos > 0 and self.matchAttemptStart < x then x -= 1.
     end
-  end                                                                                   !loop
+  end                                                                            !loop
 
   ! what every search of this call met, not only the last
   self.recursionExceeded = depthHit
@@ -5996,7 +9367,7 @@ namedGroup       bool(false) ! pGroup is a name, which several groups may share
 
   ! Return count
   if pPositions
-    return pText.records() / 2                                                          ! Each match = 2 records (start, end)
+    return pText.records() / 2                                                   ! Each match = 2 records (start, end)
   else
     return pText.records()
   end
@@ -6008,7 +9379,7 @@ vitRegex.split Procedure(StringTheory pText, string pRegex, long pStart)
   code
 ? self.stTmp.trace('[VitRegex.split] overload 1')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.split(pText, pStart)
@@ -6017,7 +9388,7 @@ vitRegex.split Procedure(StringTheory pText, *string pRegex, long pStart)
   code
 ? self.stTmp.trace('[VitRegex.split] overload 2')
   if ~self.compileRegex(pRegex)
-    pText.freeLines()
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.split(pText, pStart)
@@ -6025,8 +9396,8 @@ vitRegex.split Procedure(StringTheory pText, *string pRegex, long pStart)
 vitRegex.split Procedure(StringTheory pText, StringTheory pRegex, long pStart=1)
   code
 ? self.stTmp.trace('[VitRegex.split] overload 3')
-  if ~self.compileRegex(pRegex.getValuePtr())
-    pText.freeLines()
+  if ~self.compileRegex(pRegex)
+    if not pText &= null then pText.freeLines().
     return 0
   end
   return self.split(pText, pStart)
@@ -6068,34 +9439,31 @@ matchEnd        long,auto
 txt             &string         ! convenient pointer to pText value
 lit             &string         ! convenient pointer to pure literal we split on
 lowerTextBuilt  bool,auto
-kEmpty          long            ! the place of an empty match taken after a \K step back
+kEmpty          long            ! the place of the last match, when that was an empty one (0 = it took text)
 depthHit        bool(false)     ! a search of this call reached the depth limit
 flowHit         bool(false)     ! a search of this call passed maxFlowSteps
+searched        bool(false)     ! a search was made in this call
   code
 ? self.stTmp.trace('[VitRegex.split] the real one - pStart = ' & pstart)
-  pText.freeLines()                                   ! Clear any previous results etc
-  if ~self.compilerRetCode then return 0.             ! the last compile failed: no pattern to split on (as matchAll and replace)
+  if pText &= null then vrNullText(self, 'split') ; return 0.
+  pText.freeLines()                                              ! Clear any previous results etc
+  if ~vrSearchOk(self, pStart, 'split') then return 0.           ! no pattern, or a start below 1: lastError says which
 
-  if pStart < 1
-    self.lastError.setValue('[VitRegex.split] called with zero start position. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.')
-    self.lastError.trace()
-    return 0
-  end
-
-  if pText._dataEnd < pStart                          ! for start position beyond end of text (including blank data), we give one empty line
+  if pText._dataEnd < pStart                                     ! for start position beyond end of text (including blank data), we give one empty line
     pText.addLine('')
     return 1
   end
 
   txt &= pText.getValuePtr()
 
-? self.stTmp.trace('[VitRegex.split] Text: [' & txt & ']')
-? pText.traceHex()
+? self.stTmp.trace('[VitRegex.split] Text: [' & self.traceCut(txt) & ']')
+? self.stTmp.setValue(self.traceCut(txt))
+? self.stTmp.traceHex()
 ? self.stTmp.trace('[VitRegex.split] Pattern: [' & self.compiledPattern.getValue() & ']')
 
   if self.isPureLiteral and ~self.literalPrefixNoCase
 ?   self.stTmp.trace('[VitRegex.split] using pure literal fast path from pStart=' & pStart)
-    lit &= self.literalPrefix.getValuePtr()           ! pointer to pure literal
+    lit &= self.literalPrefix.getValuePtr()                      ! pointer to pure literal
     if pStart = 1
       ! At position 1 we can use the faster built-in st.split directly
 ?     self.stTmp.trace('[VitRegex.split] calling st.split(''' & lit & ''')')
@@ -6193,13 +9561,15 @@ flowHit         bool(false)     ! a search of this call passed maxFlowSteps
   loop x = currentPos to pText._DataEnd + 1
 ?   self.stTmp.trace('[VitRegex.split] about to findPos at pos ' & x & choose(x <= pText._DataEnd, ' txt char = ' & pText.valuePtr[x], ' (end+1)'))
 
+    self.keepWarning = searched                       ! (from the second search on: a limit message of the first stays)
     x = self.findPos(txt, x)
+    searched = true
     if self.recursionExceeded then depthHit = true.
     if self.flowStepsExceeded then flowHit = true.
-    if ~x then break.         ! No more matches found
+    if ~x then break.                                 ! No more matches found
 
     ! Match found at position x
-    get(self.matchGroups, 1)  ! Get Group 0 (full match)
+    get(self.matchGroups, 1)                          ! Get Group 0 (full match)
     if errorcode()
       self.lastError.setValue('[VitRegex.split] no match groups found. Error: ' & errorcode())
       self.lastError.trace()
@@ -6208,11 +9578,13 @@ flowHit         bool(false)     ! a search of this call passed maxFlowSteps
 
     matchStart = x
     matchEnd = self.matchGroups.endPos
-    ! the same empty match again, after a \K step back: not taken twice, on from the next place
-    if matchEnd < matchStart and matchStart = kEmpty then cycle.
+    ! the same empty match again, after a \K step back: not taken twice, on from the next place. The same for an empty
+    ! match between a CR and its LF after one before the CR (but not when the CR itself was taken, before a \K)
+    if matchEnd < matchStart and (matchStart = kEmpty or (matchStart = kEmpty + 1 and vrCrLfAt(pText, kEmpty) and (self.kAnchorPos < 1 or self.matchAttemptStart = matchStart))) then cycle.
+    kEmpty = choose(matchEnd < matchStart, matchStart, 0)
 
 ?   self.stTmp.trace('[VitRegex.split] Match at ' & matchStart & ' to ' & matchEnd & |
-?                     choose(matchEnd < matchStart, ' Zero Width Match', ' matched: [' & pText.valuePtr[matchStart : matchEnd] & ']'))
+?                     choose(matchEnd < matchStart, ' Zero Width Match', ' matched: [' & pText.valuePtr[matchStart : self.traceEnd(matchStart, matchEnd)] & ']'))
 
     !-------------------------------------------------------------------------
     ! ADD TEXT BEFORE THIS MATCH
@@ -6231,10 +9603,10 @@ flowHit         bool(false)     ! a search of this call passed maxFlowSteps
     if matchEnd < matchStart
       ! Zero-width match - character at match position goes into next part
 ?     self.stTmp.trace('[VitRegex.split] Zero-width match detected at ' & matchStart)
-      x = matchStart          ! Loop will increment to matchStart+1
+      x = matchStart                                            ! Loop will increment to matchStart+1
       ! ...unless text was matched BEFORE a \K (o\K): the next search starts right here, at the \K
-      if self.kAnchorPos > 0 and self.matchAttemptStart < matchStart then x = matchStart - 1 ; kEmpty = matchStart.
-      currentPos = matchStart ! Character at this position goes into next part
+      if self.kAnchorPos > 0 and self.matchAttemptStart < matchStart then x = matchStart - 1.
+      currentPos = matchStart                                   ! Character at this position goes into next part
     else
       ! Normal match - continue after match end
       x = matchEnd
@@ -6290,7 +9662,7 @@ vitRegex.replace Procedure(StringTheory pText, *string pRegex, string pReplaceme
 vitRegex.replace Procedure(StringTheory pText, StringTheory pRegex, string pReplacement, long pStart=1)
   code
 ? self.stTmp.trace('[VitRegex.replace] overload 3')
-  if ~self.compileRegex(pRegex.getValuePtr()) then return 0.
+  if ~self.compileRegex(pRegex) then return 0.
   return self.replace(pText, pReplacement, pStart)
 
 !===============================================================================
@@ -6325,7 +9697,7 @@ tagType         long,auto                                                       
 len             long,auto
 sVal            string(4),over(len)
 firstMatch      bool,auto
-kEmpty          long                                                               ! the place of an empty match taken after a \K step back
+kEmpty          long                                                               ! the place of the last match, when that was an empty one (0 = it took text)
 lowerTextBuilt  bool,auto
 stOut           &StringTheory
 stTemplate      &StringTheory
@@ -6333,7 +9705,13 @@ c               string(1),auto
 b               byte,over(c)
 depthHit        bool(false)                                                        ! a search of this call reached the depth limit
 flowHit         bool(false)                                                        ! a search of this call passed maxFlowSteps
+gzippedWas      long,auto                                                          ! the settings of pText
+base64Was       long,auto
+encodingWas     long,auto
+endianWas       long,auto
+codePageWas     long,auto
   code
+  if pText &= null then vrNullText(self, 'findPos') ; return 0.
 ? self.stTmp.trace('[VitRegex.replace] regex=[' & self.compiledPattern.getValue() & '] replacement = [' & pReplacement & ']')
 ? self.stTmp.trace('[VitRegex.replace] about to call findPos to check at least one match')
 ? assert(self.lowerText &= null)   ! if it is not null then there is a bug where lowerText has not been disposed
@@ -6425,17 +9803,20 @@ flowHit         bool(false)                                                     
 
       of 123                                                               ! '{{' in ${{name}
         ! Check for ${{name} - Find closing }
-        nameEnd = i + 1                                                    ! point to {{
-        loop
-          nameEnd = self.stTmp.findByte(125, nameEnd+1,,pReplacement)      ! find '}'
-          if ~nameEnd then break.                                          ! No closing } found
-          if nameEnd = i + 2 then break.                                   ! ${{} has no name - not a tag, it stays as text
-          if pReplacement[nameEnd-1] = '\' then cycle.                     ! Escaped } - keep looking
+        nameEnd = i + 2
+        loop while nameEnd <= size(pReplacement)
+          case val(pReplacement[nameEnd])
+          of 0 to 32 orof 36 orof 92 orof 123 orof 125                     ! a blank, $ \ {{ } : not part of a name
+            break
+          end
+          nameEnd += 1
+        end
+        ! ${{} and ${{a b} are not tags and stay as text
+        if nameEnd > i + 2 and nameEnd <= size(pReplacement) and pReplacement[nameEnd] = '}'
           nameEnd -= 1
           isTag = true
           tagType = 2
-          break
-        end                                                                !loop
+        end
       end                                                                  ! case
     end
 
@@ -6479,23 +9860,26 @@ flowHit         bool(false)                                                     
   if pStart > 1 then stOut.append(pText.valuePtr[1 : pStart - 1]).         ! the text before pStart is kept as it is
   x = pStart
   firstMatch = true                                                        ! note: first match already found above
+  self.textHeld = true                                                     ! getNamedGroup need not ask whether the text is still there
   loop while x <= pText._dataend + 1
     if firstMatch
       firstMatch = false                                                   ! use pre-found first match - matchPos and matchGroups already set
     else
 ?     self.stTmp.trace('[VitRegex.replace] about to find next match using findPos from ' & x)
       ! Find next match
+      self.keepWarning = true                                              ! a limit message of an earlier search of this call stays
       matchPos = self.findPos(pText, x)
       if self.recursionExceeded then depthHit = true.
       if self.flowStepsExceeded then flowHit = true.
       if ~matchPos then break.                                             ! No more matches
     end
 
-    ! the same empty match again, after a \K step back: not taken twice, on from the next place
-    if matchPos = kEmpty
+    ! the same empty match again, after a \K step back: not taken twice, on from the next place. The same for an empty
+    ! match between a CR and its LF after one before the CR (but not when the CR itself was taken, before a \K)
+    if matchPos = kEmpty or (matchPos = kEmpty + 1 and vrCrLfAt(pText, kEmpty) and (self.kAnchorPos < 1 or self.matchAttemptStart = matchPos))
       get(self.matchGroups, 1)
       if self.matchGroups.endPos < matchPos
-        if matchPos <= pText._dataend then stOut.append(pText.valuePtr[matchPos]).
+        if matchPos <= pText._dataend then stOut.append(pText.valuePtr[x : matchPos]).
         x = matchPos + 1
         cycle
       end
@@ -6540,8 +9924,8 @@ flowHit         bool(false)                                                     
              self.matchGroups.endPos <= size(self.matchedText)    and      |
              self.matchGroups.endPos >= self.matchGroups.startPos          !  zero-width matches (end < start)
 ?           self.stTmp.trace('grpIdx = ' & grpIdx & ' startPos = ' & self.matchGroups.startPos & ' endPos = ' & self.matchGroups.endPos)
-?           self.stTmp.trace('about to append [' & self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos] & ']')
-?           self.stTmp.trace('address(self.matchedText) = ' & self.matchedText)
+?           self.stTmp.trace('about to append [' & self.matchedText[self.matchGroups.startPos : self.traceEnd(self.matchGroups.startPos, self.matchGroups.endPos)] & ']')
+?           self.stTmp.trace('address(self.matchedText) = ' & address(self.matchedText))
             stOut.append(self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos])
           end
         end
@@ -6564,7 +9948,6 @@ flowHit         bool(false)                                                     
       if self.kAnchorPos > 0 and self.matchAttemptStart < matchPos
         ! Text was matched BEFORE a \K (foo\K): go on from the \K, there is no character to step over
         x = matchPos
-        kEmpty = matchPos
       else
         ! Zero-width match - include the character at matchPos
         if matchPos <= pText._dataend
@@ -6572,12 +9955,15 @@ flowHit         bool(false)                                                     
         end
         x = matchPos + 1
       end
+      kEmpty = matchPos
     else
       ! Normal match - continue after match end
       x = self.matchGroups.endPos + 1
+      kEmpty = 0
     end
   end                                                                      !loop
 
+  self.textHeld = false
   ! what every search of this call met, not only the last
   self.recursionExceeded = depthHit
   self.flowStepsExceeded = flowHit
@@ -6593,7 +9979,17 @@ flowHit         bool(false)                                                     
   ! Replace original text with result
   self.matchedText &= null                                                 ! the text the groups point into is about to be replaced
   self.initialiseMatchGroups()
+  gzippedWas  = pText.gzipped                                              ! _stealValue takes the settings of stOut too: the caller's own are kept
+  base64Was   = pText.base64
+  encodingWas = pText.encoding
+  endianWas   = pText.endian
+  codePageWas = pText.codePage
   pText._stealValue(stOut)
+  pText.gzipped  = gzippedWas
+  pText.base64   = base64Was
+  pText.encoding = encodingWas
+  pText.endian   = endianWas
+  pText.codePage = codePageWas
   stOut &= self.returnStToPool(stOut)
 
   if lowerTextBuilt
@@ -6638,7 +10034,8 @@ flowHit         bool(false)                                                     
 vitRegex.tryMatch  Procedure(*string pText, long textPos, long patternPos=1, long patternEnd=0, long depth=0, long startMatchIdx=0, long textEnd=0) !, bool
 !===============================================================================
 len                long,auto
-matchCount         long      ! not auto
+matchCount         long                       ! not auto
+chainFails         long,auto                  ! Strategy 2: see greedyPhase
 scanPos            long,auto
 nextAlt            long,auto
 bracketPos         long,auto
@@ -6651,6 +10048,7 @@ qMax               long,auto
 oldStart           long,auto
 oldEnd             long,auto
 foundStackEntry    long,auto
+oldKAnchorPos      long,auto
 ! Strategy 2: the first and the last capturing group inside the group,
 !   the place in capArray below its saved captures, and how many longs
 !   one set of them takes (the opening-bracket arm uses none of the
@@ -6659,18 +10057,18 @@ capFirst           long,over(refIdx)
 capLast            long,over(refLen)
 capBase            long,over(lookbackPos)
 capW               long,over(foundStackEntry)
+lazyMax            long,over(oldKAnchorPos)   ! Strategy 2: the maximum of a lazy group
 nextPos            long,auto
 checkPos           long,auto
 x                  long,auto
 z                  long,auto
-oldKAnchorPos      long,auto
 assertionType      string(3),auto
 c                  string(1),auto
 b                  byte,over(c)
 cChar              string(1),auto
 bChar              byte,over(cChar)
 !----------------
-flags              byte(0)   ! packed booleans - see tM_* equates in inc file
+flags              byte(0)                    ! packed booleans - see tM_* equates in inc file
 ! flags byte replaces the following six bools so 24 bytes reduced to 1
 !matched            bool,auto
 !qIsLazy            bool,auto
@@ -6680,8 +10078,23 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 !isAtomicGroup      bool,auto
 !----------------
   code
-? self.stTmp.trace('[Vitregex.tryMatch] entering with TextPos: ' & textPos & ' PatternPos: ' & patternPos & |
+? self.stTmp.trace('[VitRegex.tryMatch] entering with TextPos: ' & textPos & ' PatternPos: ' & patternPos & |
 ?                  ' patternEnd = ' & patternEnd & ' depth = ' & depth & ' startMatchIdx = ' & startMatchIdx)
+
+  ! A program that calls tryMatch by itself may give another text each time: what an earlier call noted does not hold then
+  if depth = 0
+    if ~self.memoValid
+      self.flowMemoStamp += 1
+      self.flowMemoFrom = self.limitFallbacks
+    end
+    self.memoValid = false
+    self.callAt = 0
+  end
+
+startAgain                                                                              ! tryNextAlt comes back here, with patternPos on the next alternative
+  ! A limit was met: every call ends at once, until a repeated group that can be matched another way forgets it
+  ! (see limitFallback) or findPos gives no match. Nothing found while it stands could be trusted.
+  if self.recursionExceeded then return false.
 
   ! Guard against deep recursion - could be either innocent or malicious
   ! Note: user (programmer) can alter max depth allowed if desired
@@ -6693,12 +10106,18 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   end
 
   ! Guard against a search that takes too long at one place: the depth limit bounds how deep it goes, not how
-  ! much work it does, and a pattern such as (?:a|a){30}b can try a thousand million ways
+  ! much work it does, and a pattern such as (?:a|ab?){30}c can try a thousand million ways
   self.matchSteps += 1
   if self.matchSteps > self.maxMatchSteps
     self.recursionExceeded = true                                                       ! findPos gives no match and stops searching
     self.lastError.setValue('[VitRegex.tryMatch] maxMatchSteps passed at one place: the search was stopped, and a match may have been missed')
     return false
+  end
+
+  ! The limit over the whole call, when the program has set one: the clock is read once in 256 steps
+  if self.maxSearchTime > 0
+    self.timeSteps += 1
+    if ~band(self.timeSteps, 255) and self.timeIsUp() then return false.
   end
 
   len = size(pText)
@@ -6710,19 +10129,48 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   ! BASE case: Pattern completely matched
   !-----------------------------------------------------------------------------
   if patternPos > patternEnd
+    !---------------------------------------------------------------------------
+    ! THE END OF A RECURSION: the group that a (?1) called has matched (see the M arm)
+    !---------------------------------------------------------------------------
+    ! The innermost call that is open waits for the end of its group, and this is it. (The contents of a lookaround and of
+    ! an atomic or repeated group matched by itself have an end of their own, which is never that of a group they stand
+    ! in. Only X{n,}+ is matched up to its closing bracket, which may be the last token of the called group: while
+    ! that is done possessiveOpen is set.) The call is taken off, the captures are again what they were
+    ! before it, and the pattern goes on after the call. When that fails the call is open again, with the captures it
+    ! had, and the answer "no" goes back INTO the called group, which then tries its other ways.
+    !---------------------------------------------------------------------------
+    if self.callAt and ~self.possessiveOpen
+      if self.capArray.get(self.callAt + 5) = patternEnd
+        z       = self.callAt                                                           ! the call
+        capBase = self.capTop
+        x       = self.capCount * 3                                                     ! the captures, and where the groups that are open began
+        self.capArray.set(capBase + x, 0)                                               ! (room first: the memory may move)
+        vrMemCpy(address(self.capArray.intArraySt.valuePtr) + bshift(capBase, 2), self.capAddr, bshift(x, 2))
+        vrMemCpy(self.capAddr, address(self.capArray.intArraySt.valuePtr) + bshift(z + 6, 2), bshift(x, 2))
+        self.capTop         = capBase + x
+        self.callAt         = self.capArray.get(z)
+        self.possessiveOpen = self.capArray.get(z + 6)
+        if self.tryMatch(pText, textPos, self.capArray.get(z + 3) + 1, self.capArray.get(z + 4), depth+1, startMatchIdx + matchCount) then return true.
+        self.possessiveOpen = 0
+        self.callAt         = z
+        self.capTop         = capBase
+        vrMemCpy(self.capAddr, address(self.capArray.intArraySt.valuePtr) + bshift(capBase, 2), bshift(x, 2))
+        return false
+      end
+    end
+
     ! The contents of a lookbehind must end exactly where the lookbehind stands
     if self.lookbehindPatEnd and patternEnd = self.lookbehindPatEnd and textPos - 1 <> self.lookbehindEnd then return false.
 ?   self.stTmp.trace('[VitRegex.tryMatch] BASE case SUCCESS at textPos=' & textPos)
     ! Success! Record the end position of the full match
-    get(self.matchGroups, 1)                                                            ! Group 0
-    if errorcode()
-      clear(self.matchGroups)
-      self.matchGroups.endPos = textPos - 1
-      add(self.matchGroups)
-    else
-      self.matchGroups.endPos = textPos - 1
-      put(self.matchGroups)
-    end
+    x = textPos - 1
+    poke(self.capAddr + 4, x)                                                           ! Group 0
+    ! The captures are kept in memory while the search runs (two longs a group, the start of group n at
+    ! capAddr + 8 * n, its end 4 further on). At the end of the WHOLE pattern they go into matchGroups. Nothing
+    ! changes a capture after that: this "yes" is handed up by every call that waits, as its own answer.
+    ! (The end of a part - the contents of a lookaround, one repetition of a group - stops before lastToken;
+    ! only a possessive counted group that ends the pattern comes here early, and then once more at the end.)
+    if patternEnd = self.lastToken then self.storeMatchGroups().
 ?   self.stTmp.trace('[VitRegex.tryMatch] Group 0 endPos set to ' & (textPos-1))
     return true
   end
@@ -6730,6 +10178,27 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   ! Get current pattern token
   get(self.patterns, patternPos)
   c = self.patterns.tokenType
+  if ~band(flags, tM_chained) then nextAlt = self.patterns.altNext.                     ! where to go on if this token fails (kept from the first token while single tokens are matched one after another)
+  ! A list of alternatives that each begin with a literal, as cat|dog|cow (see analyseAltLists). Only an alternative
+  ! whose literal begins with the character that stands here can match: each of the others would fail at this, its
+  ! first token, and change nothing. So from the first alternative the search goes straight to the first one that
+  ! begins with this character (when there is none, every alternative has failed), and when this one fails later
+  ! it goes on to the next one that begins with the same character. (x and z are free here.)
+  if self.patterns.altSame and ~band(flags, tM_chained) and textPos > 0 and textPos <= len
+    z = val(pText[textPos])
+    if self.patterns.altTab
+      peek(address(self.altTabs.valuePtr) + self.patterns.altTab - 1 + bshift(z, 2), x)
+      if x = 0 or x > patternEnd then return false.
+      if x <> patternPos
+        patternPos = x
+        get(self.patterns, patternPos)
+      end
+    end
+    if z = val(self.patterns.value.valuePtr[1]) or (self.patterns.noCase and foldLower[z + 1] = self.patterns.value.valuePtr[1])
+      nextAlt = self.patterns.altSame
+      if nextAlt < 0 then nextAlt = 0.
+    end
+  end
 
   !-----------------------------------------------------------------------------
   ! HANDLE SPECIAL TOKEN TYPES
@@ -6751,6 +10220,29 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   of 81                                                                                 ! 'Q'
 ?   self.stTmp.trace('[VitRegex.tryMatch] Zero-Width Assertions ''Q''')
 
+    ! The test of a condition, (?(1)a|b): it has no contents (see newForms in compileRegex). setsAt is the number of the group
+    if self.patterns.value.valuePtr[1] = '?'
+      bracketPos = self.patterns.linkIndex
+      x = self.patterns.setsAt
+      z = 0
+      case val(self.patterns.value.valuePtr[2])
+      of 78                                                                             ! 'N': has the group matched?
+        if x < self.capCount then peek(self.capAddr + bshift(x, 3), z).
+        if ~z and self.patterns.value.valuePtr[3] <> '#'                                ! by name: another group of that name counts too
+          loop x = x + 1 to self.groupNames.records()
+            if self.groupNames.getLine(x) = self.patterns.value.valuePtr[3 : self.patterns.value._dataEnd] then peek(self.capAddr + bshift(x, 3), z).
+            if z then break.
+          end
+        end
+      of 82                                                                             ! 'R': are we in a recursion, of that group?
+        if self.callAt then z = choose(~x or self.capArray.get(self.callAt + 1) = x).
+      end                                                                               ! ('F' never)
+      if z
+        if self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+      end
+      goto tryNextAlt
+    end
+
     assertionType = choose(self.patterns.value._dataEnd=0,'',self.patterns.value.valuePtr[1 : self.patterns.value._dataEnd])
     bracketPos    = self.patterns.linkIndex
     oldKAnchorPos = self.kAnchorPos                                                     ! a \K inside an assertion does not move the reported start
@@ -6760,13 +10252,13 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     ! The captures of the capturing groups inside the assertion are saved first: a negative assertion keeps
     ! none, and a positive one keeps them only while what follows it matches. checkPos keeps their place,
     ! as capBase lies over lookbackPos, which the lookbehind below uses.
-    do capFind
+    do capFind                                                                          ! (it leaves the assertion's token read: the lookbehind reads its lengths)
+    checkPos = self.capTop                                                              ! (kept also when there is no group inside: what the contents save is given back below)
     if capFirst
       capBase = self.capTop
       do capSave
       checkPos = capBase
     end
-    get(self.patterns, patternPos)                                                      ! the assertion's token again (the lookbehind reads its lengths)
 
 ?   self.stTmp.trace('[VitRegex.tryMatch] Assertion Type: [' & assertionType & ']')
 
@@ -6783,7 +10275,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 ?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 2 (negative lookahead (?!) - test assertion body)')
       scanPos = self.limitFallbacks                                                     ! (scanPos is free here: only Strategy 2 uses it)
       if ~self.tryMatch(pText, textPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
-        if self.limitFallbacks = scanPos
+        if self.limitFallbacks = scanPos and ~self.recursionExceeded
           flags = bor(flags, tM_assertionOk)
         else
           do untrustedNo                                                                ! the contents met a limit: their "no" may be wrong
@@ -6793,7 +10285,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     !---------------------------------------------------------------------------
     ! LOOKBEHIND: (?<=...) and (?<!...)
     !---------------------------------------------------------------------------
-    of '<=' orof '<!'
+    of '<<=' orof '<<!'
       x = self.patterns.minLen
       z = choose(self.patterns.maxLen = -1, textPos - 1, self.patterns.maxLen)
 
@@ -6805,34 +10297,67 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! matching that ends short is given up and the next way is tried.
       self.lookbehindPatEnd = bracketPos - 1
       self.lookbehindEnd    = textPos - 1
+      nextPos = self.patterns.setsAt                                                    ! the table of its character sets (nextPos is free here)
 
+      ! The character before this place must be one that the contents can end with: if not, no start needs a try
+      if x and textPos > 1
+        if ~band(val(self.lbSets.valuePtr[nextPos + val(pText[textPos - 1])]), 4) then z = x - 1. ! (the loop below makes no pass)
+        ! The same for the characters before it, as far as the contents end with characters that are known
+        ! (qMin, qMax are free here: the place counted back, and its bit in the table)
+        qMax = 4
+        loop qMin = 2 to val(self.lbSets.valuePtr[nextPos + 256])
+          if qMin >= textPos or z < x then break.
+          qMax += qMax
+          if ~band(val(self.lbSets.valuePtr[nextPos + val(pText[textPos - qMin])]), qMax) then z = x - 1.
+        end
+      end
+
+      qMax = val(self.lbSets.valuePtr[nextPos + 257])                                   ! 1, 2: the contents begin with ^ or \A (qMax is free from here on)
       scanPos = self.limitFallbacks                                                     ! (as for (?! above)
       loop lookbackPos = textPos - x to textPos - z by -1
         if lookbackPos < 1
-?         self.stTmp.trace('[VitRegex.tryMatch] Break loop: lookbackPos < 1')
+?         self.stTmp.trace('[VitRegex.tryMatch] Break loop: lookbackPos << 1')
           break
+        end
+
+        ! A character that the contents cannot hold: a start here, or before it, cannot match.
+        ! A character that they can hold but cannot start with: a start here cannot match, because the first
+        ! character the contents take is the one at their start. It is passed over and the next start is
+        ! tried, so the starts that are tried keep their order and each gives what it gave.
+        if z > x and lookbackPos < textPos
+          cChar = self.lbSets.valuePtr[nextPos + val(pText[lookbackPos])]               ! (cChar is free here)
+          if ~band(bChar, 1) then break.
+          if ~band(bChar, 2) then cycle.
+        end
+
+        ! The contents begin with ^ or \A. At a start where that cannot hold the call would fail at its first
+        ! token, in every alternative, and leave nothing behind: it is not made. (1 = they hold at the first
+        ! character only; 2 = a multiline ^ is among them, which also holds after a line break and nowhere else.)
+        if qMax and lookbackPos > 1
+          if qMax = 1 then cycle.
+          if pText[lookbackPos - 1] <> '<13>' and pText[lookbackPos - 1] <> '<10>' then cycle.
         end
 
 ?       self.stTmp.trace('[VitRegex.tryMatch] Testing Lookbehind at TextPos: ' & lookbackPos)
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 3 (lookbehind - test candidate start position)')
         if self.tryMatch(pText, lookbackPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
-          ! Fetch the latest match group (Group 0 is the full match)
-          get(self.matchGroups, 1)
+          peek(self.capAddr + 4, qMin)                                                  ! where the contents ended: the end of Group 0 (qMin is free here)
 
           ! CRITICAL CHECK: The match must end EXACTLY at the current position (textPos - 1)
           ! If it ends earlier or later, it's not a valid lookbehind for *this* position.
-          if self.matchGroups.endPos = textPos - 1
+          if qMin = textPos - 1
             flags = bor(flags, tM_assertionOk)                                          ! assertionOk = true
-?           self.stTmp.trace('[VitRegex.tryMatch] Lookbehind SUCCESS at endPos: ' & self.matchGroups.endPos)
+?           self.stTmp.trace('[VitRegex.tryMatch] Lookbehind SUCCESS at endPos: ' & qMin)
             break
           else
-?           self.stTmp.trace('[VitRegex.tryMatch] Match found but wrong endPos: ' & self.matchGroups.endPos & ' Wanted: ' & (textPos - 1))
+?           self.stTmp.trace('[VitRegex.tryMatch] Match found but wrong endPos: ' & qMin & ' Wanted: ' & (textPos - 1))
           end
         end
+        if self.recursionExceeded then break.                                           ! a limit was met: every further call would end at once
       end
 
-      if assertionType = '<!'
-        if ~band(flags, tM_assertionOk) and self.limitFallbacks <> scanPos
+      if assertionType = '<<!'
+        if ~band(flags, tM_assertionOk) and (self.limitFallbacks <> scanPos or self.recursionExceeded)
           do untrustedNo                                                                ! (as for (?! above)
         else
           flags = bxor(flags, tM_assertionOk)                                           ! toggle assertionOk (invert for negative lookbehind)
@@ -6846,6 +10371,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     self.kAnchorPos       = oldKAnchorPos
     self.lookbehindPatEnd = oldStart
     self.lookbehindEnd    = oldEnd
+    ! The contents are done with, whatever they answered: what they saved is given back, so that an assertion
+    ! tried at many places of a long text does not take more memory at each of them. Only the set saved above
+    ! stays, when there is one.
+    self.capTop = checkPos
+    if capFirst then self.capTop += capW.
     if capFirst and (assertionType[1] = '!' or assertionType[2] = '!')                  ! a negative assertion keeps no capture
       capBase = checkPos
       z = 0
@@ -6864,11 +10394,99 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       capBase = checkPos
       z = 0
       do capPut
-      self.capTop = checkPos
     end
+    self.capTop = checkPos
     ! The assertion was not satisfied, or what follows it failed: the next alternative
     ! (there is one only if the assertion is the first token of this alternative)
-    do tryNextAlt
+    goto tryNextAlt
+
+  !-----------------------------------------------------------------------------
+  ! 'M' - RECURSION: the group setsAt is matched here, (?1) (?&name), or the whole pattern, (?R)
+  !-----------------------------------------------------------------------------
+  ! Its contents, the tokens capFirst to capLast, are matched with their last token as the end. The BASE case above goes on after the call when that
+  ! end is reached. What the group captures inside the call does not stay. The call is kept in capArray from callAt on:
+  !   +0 the call it was made in, +1 the group, +2 the place in the text, +3 this token, +4 the end of the pattern
+  !   here, +5 the last token of the group, +6 possessiveOpen (X{n,}+ around the call does not concern the
+  !   inside of it), then all the captures and the places where the open groups began (three longs a group), and last the
+  !   number of calls of this group that are open at this place of the text and count together, this one included,
+  !   then whether this call stands inside a lookaround or an atomic part of the group around it, and whether one of the
+  !   calls that count together does
+  !-----------------------------------------------------------------------------
+  of 77                                                                                 ! 'M'
+    x          = self.patterns.setsAt
+    bracketPos = self.patterns.capFirst
+    nextPos    = self.patterns.capLast
+    ! The same group called again and again at the same place, inside itself, as in (a|(?1)b) after the a has failed. Each of
+    ! these calls, when its group has matched, must take text before the one around it can end in another way. So more
+    ! of them than there are characters left give nothing that fewer do not give: this way fails, and the search goes on.
+    ! In a lookaround or an atomic part, as in ((?!(?1))|x), such an endless chain has no answer: the search stops with a message.
+    ! (A call stands in one when it is not matched up to the end of the group that was called last: qMin. qMax: one of the chain does.)
+    ! (With a backreference or a condition on a group in the pattern a call can go another way than the one around it, as other
+    ! groups have matched by then: then only the calls that began with the same captures count. A chain of calls that all
+    ! differ ends at maxRecursionDepth or maxMatchSteps, with their message. Only the nearest 64 calls are compared, or a long
+    ! chain would take very long. One further back is not counted: the chain is then only stopped later, never too soon.)
+    z        = self.callAt
+    refLen   = self.capCount * 3
+    checkPos = 1
+    refIdx   = false
+    qMin     = false
+    if z
+      if self.possessiveOpen or patternEnd <> self.capArray.get(z + 5) then qMin = true.
+    end
+    qMax    = qMin
+    scanPos = 0
+    loop while z
+      if self.capArray.get(z + 2) <> textPos then break.
+      if self.plainSearch = 2
+        scanPos += 1
+        if scanPos > 64 then break.
+      end
+      if self.capArray.get(z + 1) = x
+        refIdx = true
+        if self.plainSearch < 2 or vrMemCmp(address(self.capArray.intArraySt.valuePtr) + bshift(z + 8, 2), self.capAddr + 8, bshift(self.capCount - 1, 3)) = 0
+          if self.capArray.get(z + 9 + refLen) then qMax = true.
+          checkPos = self.capArray.get(z + 7 + refLen) + 1                              ! (Group 0 is left out of the comparison: its place is used for other things)
+          break
+        end
+      end
+      if self.capArray.get(z + 8 + refLen) then qMax = true.
+      self.matchSteps += 1
+      z = self.capArray.get(z)
+    end
+    if checkPos = 1 then qMax = false.                                                  ! (the first of a chain: where the whole chain stands does not matter)
+    if checkPos > 1 and checkPos > size(pText) - textPos + self.capCount + 3
+      if ~qMax then goto tryNextAlt.
+      self.recursionExceeded = true
+      self.matchSteps        = self.maxMatchSteps + 1                                   ! (a repeated group around this does not go on, see limitFallback)
+      self.lastError.setValue('[VitRegex.tryMatch] Endless recursion: a group calls itself at the same place inside a lookaround or an atomic part: the search was stopped')
+      return false
+    end
+    if refIdx
+      self.matchSteps += 200                                                            ! (two such calls in one group can go on in very many ways: maxMatchSteps comes sooner)
+    end
+    capBase = self.capTop
+    self.capArray.set(capBase + 10 + refLen, qMax)                                      ! (the last one first: room for all of it)
+    self.capArray.set(capBase + 9 + refLen, qMin)
+    self.capArray.set(capBase + 8 + refLen, checkPos)
+    self.capArray.set(capBase + 1, self.callAt)
+    self.capArray.set(capBase + 2, x)
+    self.capArray.set(capBase + 3, textPos)
+    self.capArray.set(capBase + 4, patternPos)
+    self.capArray.set(capBase + 5, patternEnd)
+    self.capArray.set(capBase + 6, nextPos)
+    self.capArray.set(capBase + 7, self.possessiveOpen)
+    vrMemCpy(address(self.capArray.intArraySt.valuePtr) + bshift(capBase + 7, 2), self.capAddr, bshift(refLen, 2))
+    self.capTop         = capBase + 10 + refLen
+    self.callAt         = capBase + 1
+    self.possessiveOpen = 0
+    scanPos = self.stackTop
+    if self.tryMatch(pText, textPos, bracketPos, nextPos, depth+1, startMatchIdx + matchCount) then return true.
+    self.stackTop       = scanPos
+    self.callAt         = self.capArray.get(capBase + 1)
+    self.possessiveOpen = self.capArray.get(capBase + 7)
+    vrMemCpy(self.capAddr, address(self.capArray.intArraySt.valuePtr) + bshift(capBase + 7, 2), bshift(refLen, 2))
+    self.capTop         = capBase
+    goto tryNextAlt
 
   !-----------------------------------------------------------------------------
   ! 'G' - GROUP HANDLING (Opening or Closing Parenthesis)
@@ -6881,7 +10499,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       !-------------------------------------------------------------------------
       ! OPENING BRACKET: (
       !-------------------------------------------------------------------------
-?     self.stTmp.trace('[Vitregex.tryMatch] Opening bracket - GroupID: ' & self.patterns.groupID & |
+?     self.stTmp.trace('[VitRegex.tryMatch] Opening bracket - GroupID: ' & self.patterns.groupID & |
 ?                        ' isAtomic: ' & self.patterns.isAtomic)
       thisGroupID = self.patterns.groupID
       flags = band(flags, bxor(tM_isAtomicGroup, 0FFh))                                 ! clear isAtomicGroup
@@ -6892,7 +10510,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
       ! Get quantifiers from the CLOSING bracket
       get(self.patterns, bracketPos)
-?     self.stTmp.trace('[Vitregex.tryMatch] Closing bracket quantifiers - Min: ' & self.patterns.quantMin & |
+?     self.stTmp.trace('[VitRegex.tryMatch] Closing bracket quantifiers - Min: ' & self.patterns.quantMin & |
 ?                        ' Max: ' & self.patterns.quantMax & ' isAtomic: ' & self.patterns.isAtomic)
       qMin = self.patterns.quantMin
       qMax = self.patterns.quantMax
@@ -6903,20 +10521,21 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       !-------------------------------------------------------------------------
       ! A POSSESSIVE COUNTED GROUP X{n,m}+ (n > 1) is (?>X{n,m}): the repetitions may backtrack into each other
       ! until the count is met, and only the finished match is kept. Strategy 2 below matches each repetition by
-      ! itself, which is right for (?>X){n,m} but misses (?:a|ab){2}+c on abac. So the group is matched here as the
-      ! greedy X{n,m}, up to its own closing bracket, the first way found is kept, and the rest of the pattern
-      ! follows with no way back into the group. (With n = 0 or 1 the two give the same result.)
+      ! itself, which is right for (?>X){n,m} but misses (?:a|ab){2}+c on abac. So the first n are matched here as X{n},
+      ! up to the closing bracket, and the first way found is kept. Once the count is met a repetition that fails only
+      ! ends the group, so the others are added one by one, with no depth used. The rest of the pattern follows with
+      ! no way back into the group. (With n = 0 or 1 Strategy 2 gives the same result.)
       !-------------------------------------------------------------------------
       if band(flags, tM_qIsAtomic) and ~band(flags, tM_isAtomicGroup) and qMin > 1
         if self.possessiveOpen = patternPos
-          flags = band(flags, bxor(tM_qIsAtomic, 0FFh))                                 ! (called from below: match it as the greedy group)
+          flags = band(flags, bxor(tM_qIsAtomic, 0FFh))                                 ! (called from below: match it as X{n})
+          qMax  = qMin
         else
           oldStart = 0
           oldEnd   = 0
-          if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-            get(self.matchGroups, thisGroupID + 1)
-            oldStart = self.matchGroups.startPos
-            oldEnd   = self.matchGroups.endPos
+          if thisGroupID > 0 and thisGroupID < self.capCount
+            peek(self.capAddr + bshift(thisGroupID, 3), oldStart)
+            peek(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
           end
           matchCount = 0
           do capFind
@@ -6925,11 +10544,39 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           scanPos = self.possessiveOpen                                                 ! (scanPos and nextPos are free here)
           self.possessiveOpen = patternPos
           nextPos = 0
+          self.lastRepStart = 0
+          nextAlt = self.lookbehindPatEnd                                               ! (nextAlt is free here)
+          if nextAlt then self.lookbehindPatEnd = -1.                                   ! the end of this group is not the end of the lookbehind it may stand in
           if self.tryMatch(pText, textPos, patternPos, bracketPos, depth+1, startMatchIdx)
-            get(self.matchGroups, 1)                                                    ! where the group ended
-            nextPos = self.matchGroups.endPos + 1
+            peek(self.capAddr + 4, nextPos)                                             ! where the group ended
+            nextPos += 1
+            if self.lastRepStart = nextPos then qMax = qMin.                            ! the n-th repetition matched nothing: that ends the group, as it ends X{n,m}
           end
           self.possessiveOpen = scanPos
+          if nextPos and qMax <> qMin and ~self.recursionExceeded
+            ! The repetitions past the count: checkPos counts them, and the state after the latest is saved as number 1
+            checkPos   = qMin
+            matchCount = 1
+            do capSave
+            loop while qMax = -1 or checkPos < qMax
+              scanPos = nextPos
+              if ~self.tryMatch(pText, scanPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx) then break.
+              peek(self.capAddr + 4, nextPos)
+              nextPos  += 1
+              checkPos += 1
+              if thisGroupID > 0 and thisGroupID < self.capCount
+                poke(self.capAddr + bshift(thisGroupID, 3), scanPos)
+                x = nextPos - 1
+                poke(self.capAddr + bshift(thisGroupID, 3) + 4, x)
+              end
+              do capSave
+              if nextPos = scanPos then break.                                          ! it matched nothing: more of them would change nothing
+            end
+            z = 1
+            do capPut                                                                   ! what the repetition that failed captured goes
+            matchCount = 0
+          end
+          self.lookbehindPatEnd = nextAlt
           if nextPos and ~self.recursionExceeded
             if self.tryMatch(pText, nextPos, bracketPos+1, patternEnd, depth+1, startMatchIdx) then return true.
           end
@@ -6937,7 +10584,9 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           do capPut                                                                     ! nothing is left behind by the attempt that failed
           self.capTop = capBase
           do restoreCapture
-          do tryNextAlt
+          get(self.patterns, patternPos)
+          nextAlt = self.patterns.altNext                                               ! (nextAlt was used for something else above)
+          goto tryNextAlt
         end
       end
 
@@ -6956,24 +10605,25 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! patternEnd through the group so inner and outer backtracking are
       ! handled together in a single recursive call.
       !-------------------------------------------------------------------------
-      if qMin <= 1 and qMax = 1 and ~band(flags, tM_atomicOrLazy)   ! ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
-        ! Push group state onto stack
-        clear(self.groupStack)
-        self.groupStack.groupID = thisGroupID
-        self.groupStack.startTextPos = textPos
-        self.groupStack.startPatternPos = patternPos
-        add(self.groupStack)
+      if qMin <= 1 and qMax = 1 and ~band(flags, tM_atomicOrLazy)                       ! ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+        ! The closing bracket must know where the group began, to record what it captured: the memory at openAddr holds that
+        ! place for each capturing group. What stood there is kept in nextPos (free in this strategy) and put
+        ! back when the call returns, whatever it answers. So while the contents of a group are being matched,
+        ! or matched again in another way after what follows failed, that memory holds the place of the opening
+        ! bracket that waits for them: every later opening of the same group (in another repetition of a group
+        ! around it) has returned by then and has put the earlier place back. A group that captures nothing
+        ! needs no place at all. No entry goes on the group stack.
+        if thisGroupID > 0 and thisGroupID < self.capCount
+          peek(self.openAddr + bshift(thisGroupID, 2), nextPos)
+          poke(self.openAddr + bshift(thisGroupID, 2), textPos)
+        end
 
         ! Jump into group content (skip opening bracket)
         flags = band(flags, bxor(tM_retVal, 0FFh))                  ! retVal = false
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 6 (strategy 1 - enter group content (flow-through))')
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
-        ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
-        get(self.groupStack, records(self.groupStack))
-        if ~errorcode() and self.groupStack.groupID = thisGroupID and self.groupStack.startPatternPos = patternPos
-            delete(self.groupStack)
-        end
+        if thisGroupID > 0 and thisGroupID < self.capCount then poke(self.openAddr + bshift(thisGroupID, 2), nextPos).
 
         if band(flags, tM_retVal) then return true.                 ! if retVal
 
@@ -6984,39 +10634,27 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           ! repetition still stands - (?:(a)?b)+ on 'abb' gives group 1 'a', as in PCRE2.
           oldStart = 0
           oldEnd   = 0
-          if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-            get(self.matchGroups, thisGroupID + 1)
-            oldStart = self.matchGroups.startPos
-            oldEnd   = self.matchGroups.endPos
+          if thisGroupID > 0 and thisGroupID < self.capCount
+            peek(self.capAddr + bshift(thisGroupID, 3), oldStart)
+            peek(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
           end
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 7 (strategy 1 optional group - try skipping group entirely)')
           do skipGroup
           do restoreCapture
           ! Both attempts failed - check outer alternation before giving up
-          do tryNextAlt
+          goto tryNextAlt
         end
 
         ! For qMin=qMax=1: check alternation and return immediately.
         ! Do *NOT* fall through to Strategy 2 - its greedy phase redundantly
         ! retries the group content, causing O(2^N) calls with N nested groups.
         !
-        ! TWO-STEP ALTERNATION SEARCH:
-        !
-        ! Step 1 - Pre-calculated sibling (no guard needed).
-        !   The token immediately before patternPos was processed by linkPatterns
-        !   Pass 3, which stored the next '|' at the SAME level in nextAltIndex.
-        !   e.g. group 5 (..) at token 12 inside group 4 ((..)|(.)):
-        !        token 11 nextAltIndex=16 (the '|' between (..) and (.))
-        !        textPos may be 2 here while matchAttemptStart=1, so the old
-        !        guard (textPos = matchAttemptStart) would incorrectly block this.
-        !
-        ! Step 2 - Linear-scan fallback (guarded).
-        !   If no pre-calculated sibling, getNextAlt linear scan may escape the
-        !   current group scope and find an outer '|'.  Only allow it when we
-        !   are still at the original attempt start position.
-        !   e.g. ^a(bc+|b[eh])g|.h$ : token before group is literal 'a' with
-        !        nextAltIndex=0; linear scan finds the outer '|' at a higher level.
-        do tryNextAlt
+        ! The next alternative is tried only when this group is the first token of its
+        ! alternative: nextAlt, read with the opening bracket, is then the '|' that ends it.
+        !   e.g. group 5 (..) inside group 4 ((..)|(.)): the '|' between (..) and (.)
+        !   e.g. ^a(bc+|b[eh])g|.h$ : the group is not the first token of its alternative,
+        !        so the outer '|' is left to the token 'a', which is.
+        goto tryNextAlt
 
       elsif qMin > 1 and qMax = qMin and ~band(flags, tM_atomicOrLazy)                  ! ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
         !-----------------------------------------------------------------------
@@ -7031,51 +10669,42 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
         ! e.g. X(.?){8,}Y on X1234567Y: Strategy 2 greedily consumes Y inside
         !      the group, leaving nothing for the literal Y continuation.
         ! Strategy 3 uses flow-through recursion (like Strategy 1) with a
-        ! remainingIters counter in the groupStack so the closing bracket
+        ! count of the repetitions still needed on the group stack so the closing bracket
         ! loops back for the required iterations, then tries the continuation.
         ! Every repetition costs recursion depth: if the depth limit is reached,
         ! the group is matched iteratively instead (Strategy 2), as Strategy 4 does.
         !-----------------------------------------------------------------------
-        clear(self.groupStack)
-        self.groupStack.groupID          = thisGroupID
-        self.groupStack.startTextPos     = textPos
-        self.groupStack.startPatternPos  = patternPos
-        self.groupStack.remainingIters   = qMin
-        add(self.groupStack)
+        self.pushGroup(thisGroupID, textPos, patternPos, qMin, 0, false)
+
+        oldStart = 0                                                                    ! the group's capture, for limitFallback
+        oldEnd   = 0
+        if thisGroupID > 0 and thisGroupID < self.capCount
+          peek(self.capAddr + bshift(thisGroupID, 3), oldStart)
+          peek(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
+        end
 
         ! Jump into first iteration content
         flags = band(flags, bxor(tM_retVal, 0FFh))                                      ! retVal = false
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 11 (strategy 3 - enter first required iteration (flow-through))')
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
-        ! Pop stack (cleanup) ONLY if closing bracket didn't already pop it
-        get(self.groupStack, records(self.groupStack))
-        if ~errorcode() and self.groupStack.groupID = thisGroupID and self.groupStack.startPatternPos = patternPos
-            delete(self.groupStack)
+        if band(flags, tM_retVal) then return true.                                     ! (its closing bracket has taken the entry off; in a recursion the one below may be of the same group)
+
+        ! Pop stack (cleanup)
+        if self.stackTop > 0
+          nextPos = self.stackAddr + self.stackTop * 24                                 ! the top entry (nextPos, x and z are free here)
+          peek(nextPos, x)                                                              ! its group
+          peek(nextPos + 8, z)                                                          ! its opening bracket
+          if x = thisGroupID and z = patternPos then self.stackTop -= 1.
         end
 
-        if band(flags, tM_retVal) then return true.                                     ! if retVal
         if ~self.recursionExceeded
           ! The next alternative (there is one only if this group is the first token of its alternative)
-          do tryNextAlt
+          goto tryNextAlt
         end
         ! The depth limit was reached: forget that, and match the group iteratively instead. When every repetition can
         ! match in one way only that gives the same answer; otherwise a match may be missed (see untrustedNo)
-        self.recursionExceeded = false
-        if self.matchSteps > self.maxMatchSteps
-          ! (maxMatchSteps was passed: the search is stopping, and lastError says so)
-        else
-          if ~self.isOneWayRepeat(patternPos, bracketPos)
-            self.limitFallbacks += 1                                                    ! (a negative lookaround checks this: see untrustedNo)
-          end
-          if self.flowStepsExceeded
-            self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
-          elsif self.isOneWayRepeat(patternPos, bracketPos)
-            self.lastError._dataEnd = 0                                                 ! the same answer: the depth message goes
-          else
-            self.lastError.setValue('[VitRegex.tryMatch] maxRecursionDepth reached in a repeated group: it was matched one repetition at a time, so a match may have been missed or a later one found instead')
-          end
-        end
+        do limitFallback
       end
 
       !-------------------------------------------------------------------------
@@ -7096,10 +10725,9 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! repetition that was given up leaves nothing behind in the group
       oldStart = 0
       oldEnd   = 0
-      if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-        get(self.matchGroups, thisGroupID + 1)
-        oldStart = self.matchGroups.startPos
-        oldEnd   = self.matchGroups.endPos
+      if thisGroupID > 0 and thisGroupID < self.capCount
+        peek(self.capAddr + bshift(thisGroupID, 3), oldStart)
+        peek(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
       end
 
       !-------------------------------------------------------------------------
@@ -7122,9 +10750,13 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! ways to fail. So the repetitions closed at one place of the text are counted (flowSteps), and
       ! past maxFlowSteps this strategy stands aside in the same way, for the rest of that search.
       !-------------------------------------------------------------------------
+      ! A greedy group of which every repetition can match in one way only (see isOneWayRepeat) has no other ways to
+      ! try: the iterative match gives the same answer, uses no depth for the repetitions and does the work once.
+      ! (A lazy group stays here: the iterative match would first read every repetition there is.)
       ! (an exact {n} that reached the depth limit in Strategy 3 goes straight to the iterative match)
       if ~band(flags, bor(tM_qIsAtomic, tM_isAtomicGroup)) and ~self.recursionExceeded and self.flowSteps <= self.maxFlowSteps and |
-         ~(qMin > 1 and qMax = qMin and ~band(flags, tM_atomicOrLazy))
+         ~(qMin > 1 and qMax = qMin and ~band(flags, tM_atomicOrLazy))                                                         and |
+         (band(flags, tM_qIsLazy) or ~self.isOneWayRepeat(patternPos, bracketPos))
 
         ! Lazy and allowed to be absent: the rest of the pattern is tried first, without the group
         if band(flags, tM_qIsLazy) and qMin = 0
@@ -7134,20 +10766,16 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
         if ~self.recursionExceeded
           ! The first repetition
-          clear(self.groupStack)
-          self.groupStack.groupID         = thisGroupID
-          self.groupStack.startTextPos    = textPos
-          self.groupStack.startPatternPos = patternPos
-          self.groupStack.iterDone        = 0
-          self.groupStack.flowThrough     = true
-          add(self.groupStack)
+          self.pushGroup(thisGroupID, textPos, patternPos, 0, 0, true)
 
           if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
 
           ! Pop the entry if the closing bracket did not
-          get(self.groupStack, records(self.groupStack))
-          if ~errorcode() and self.groupStack.flowThrough and self.groupStack.startPatternPos = patternPos
-            delete(self.groupStack)
+          if self.stackTop > 0
+            nextPos = self.stackAddr + self.stackTop * 24                               ! the top entry (nextPos, x and z are free here)
+            peek(nextPos + 20, x)                                                       ! matched by flow-through?
+            peek(nextPos + 8, z)                                                        ! its opening bracket
+            if x and z = patternPos then self.stackTop -= 1.
           end
 
           ! Greedy and allowed to be absent: last of all, the rest of the pattern without the group
@@ -7159,26 +10787,15 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
         if ~self.recursionExceeded
           ! Every way was tried
-          do tryNextAlt
+          goto tryNextAlt
         end
 
         ! The depth limit was reached: forget that, and match the group iteratively instead. When every repetition can
         ! match in one way only that gives the same answer; otherwise a match may be missed (see untrustedNo)
-        self.recursionExceeded = false
-        if self.matchSteps > self.maxMatchSteps
-          ! (maxMatchSteps was passed: the search is stopping, and lastError says so)
-        else
-          if ~self.isOneWayRepeat(patternPos, bracketPos)
-            self.limitFallbacks += 1                                                    ! (a negative lookaround checks this: see untrustedNo)
-          end
-          if self.flowStepsExceeded
-            self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
-          elsif self.isOneWayRepeat(patternPos, bracketPos)
-            self.lastError._dataEnd = 0                                                 ! the same answer: the depth message goes
-          else
-            self.lastError.setValue('[VitRegex.tryMatch] maxRecursionDepth reached in a repeated group: it was matched one repetition at a time, so a match may have been missed or a later one found instead')
-          end
-        end
+        do limitFallback
+      elsif self.flowSteps > self.maxFlowSteps and ~band(flags, bor(tM_qIsAtomic, tM_isAtomicGroup)) and qMax <> qMin
+        ! Past maxFlowSteps: matched one repetition at a time from the start. A "no" may be wrong then, as after a fallback
+        if ~self.isOneWayRepeat(patternPos, bracketPos) then self.limitFallbacks += 1.
       end
 
       !-------------------------------------------------------------------------
@@ -7191,6 +10808,12 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! that fails, gives back what it captured and leaves the start where it was
       do capFind
       capBase = self.capTop
+      ! A lazy group in a pattern with a call of a group: another repetition is made only when what follows has failed without it (it could
+      ! call itself without an end)
+      if self.plainSearch and band(flags, tM_qIsLazy)
+        lazyMax = qMax
+        qMax    = qMin
+      end
       do greedyPhase
 
       !-------------------------------------------------------------------------
@@ -7199,7 +10822,8 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! Try each match count from maximum down to minimum
       ! This implements greedy matching (prefer more matches)
       !-------------------------------------------------------------------------
-      if band(flags, tM_qIsLazy)                                                        ! if qIsLazy
+      if chainFails = 2 and band(flags, tM_qIsAtomic)                                   ! possessive: its one end is known to fail
+      elsif band(flags, tM_qIsLazy)                                                     ! if qIsLazy
          loop z = qMin to matchCount                                                    ! Lazy: try fewest first, work up
            do capPut                                                                    ! the state as after z repetitions
            ! Determine text position for this match count
@@ -7215,38 +10839,49 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
            ! Record what this group captured with this match count
            ! Note: We must set the groupId explicitly to prevent corruption
            !-----------------------------------------------------------------------
-           if thisGroupID > 0
-            if thisGroupID < records(self.matchGroups)
-              get(self.matchGroups, thisGroupID + 1)                                    ! Remember: Group N at position N+1
-              if ~errorcode()
-                if z > 0
-                  ! Group matched - set start and end positions
-                  if z = 1
-                     self.matchGroups.startPos = textPos
-                  else
-                     self.matchGroups.startPos = self.posArray.get(startMatchIdx + z - 1)
-                  end
-                  self.matchGroups.endPos = self.posArray.get(startMatchIdx + z) - 1
-                else
-                  ! The group took no part in this repetition: it keeps what it captured before
-                  self.matchGroups.startPos = oldStart
-                  self.matchGroups.endPos = oldEnd
-                end
-                put(self.matchGroups)
-              end
-            end
-          end
+           if thisGroupID > 0 and thisGroupID < self.capCount
+             if z > 0
+               ! Group matched - set start and end positions
+               if z = 1
+                 x = textPos
+               else
+                 x = self.posArray.get(startMatchIdx + z - 1)
+               end
+               poke(self.capAddr + bshift(thisGroupID, 3), x)
+               x = checkPos - 1
+               poke(self.capAddr + bshift(thisGroupID, 3) + 4, x)
+             else
+               ! The group took no part in this repetition: it keeps what it captured before
+               poke(self.capAddr + bshift(thisGroupID, 3), oldStart)
+               poke(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
+             end
+           end
 
           ! Try to match rest of pattern after this group
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 13 (strategy 2 lazy backtrack - try rest of pattern with z matches)')
           if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
 
           ! Possessive QUANTIFIER - no backtracking allowed
-          if band(flags, tM_qIsAtomic) then break.                                      ! if qIsAtomic
+          if band(flags, tM_qIsAtomic) or self.recursionExceeded then break.            ! (nor after a limit was met: every call would end at once)
+          if self.plainSearch and z = matchCount and (lazyMax = -1 or z < lazyMax)
+            if z = 1
+              scanPos = textPos
+            elsif z
+              scanPos = self.posArray.get(startMatchIdx + z - 1)
+            end
+            if z and scanPos = checkPos then break.                                     ! the latest matched nothing: more of them would change nothing
+            do capPut
+            scanPos = checkPos
+            qMax    = z + 1
+            do greedyReps                                                               ! (when it matches, matchCount and with it the end of this loop go up by one)
+          end
         end
       else
         ! not lazy (greedy)
 ?       self.stTmp.trace('not lazy (greedy) matchcount = ' & matchCount & ' qMin = ' & qmin)
+        if self.possessiveOpen = patternPos and matchCount > 1                          ! the first n of a possessive X{n,m}+, matched one by one after a limit:
+          self.lastRepStart = self.posArray.get(startMatchIdx + matchCount - 1)         ! where the n-th began
+        end
         loop z = matchCount to qMin by -1                                               ! Greedy: try most first, work down
           do capPut                                                                     ! the state as after z repetitions
           if z = 0
@@ -7254,48 +10889,55 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           else
             checkPos = self.posArray.get(startMatchIdx + z)
           end
-          if thisGroupID > 0
-            if thisGroupID < records(self.matchGroups)
-              get(self.matchGroups, thisGroupID + 1)
-              if ~errorcode()
-                if z > 0
-                  if z = 1
-                    self.matchGroups.startPos = textPos
-                  else
-                    self.matchGroups.startPos = self.posArray.get(startMatchIdx + z - 1)
-                  end
-                  self.matchGroups.endPos = self.posArray.get(startMatchIdx + z) - 1
-                else
-                  self.matchGroups.startPos = oldStart                                  ! took no part: keeps what it captured before
-                  self.matchGroups.endPos = oldEnd
-                end
-                put(self.matchGroups)
+          if thisGroupID > 0 and thisGroupID < self.capCount
+            if z > 0
+              if z = 1
+                x = textPos
+              else
+                x = self.posArray.get(startMatchIdx + z - 1)
               end
+              poke(self.capAddr + bshift(thisGroupID, 3), x)
+              x = checkPos - 1
+              poke(self.capAddr + bshift(thisGroupID, 3) + 4, x)
+            else
+              poke(self.capAddr + bshift(thisGroupID, 3), oldStart)                     ! took no part: keeps what it captured before
+              poke(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
             end
           end
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 14 (strategy 2 greedy backtrack - try rest of pattern with z matches)')
           if self.tryMatch(pText, checkPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
-          if band(flags, tM_qIsAtomic) then break.                                      ! if qIsAtomic
+          if band(flags, tM_qIsAtomic) or self.recursionExceeded then break.            ! if qIsAtomic, or a limit was met: every call would end at once
+        end
+      end
+
+      ! Every end was tried and failed: note them for the starts that follow (the nearest last, so that they stay)
+      if chainFails and ~self.recursionExceeded and matchCount > 0
+        self.chainStamp = self.flowMemoStamp
+        x = qMin
+        if x < 1 then x = 1.
+        if matchCount > 256                                                             ! many: some of the far ones too
+          loop z = matchCount to x by -(bshift(matchCount, -9) + 1)
+            if ~self.knownFail(bracketPos, self.posArray.get(startMatchIdx + z), patternEnd, -2, true) then break.
+          end
+        end
+        z = matchCount
+        if z > x + 255 then z = x + 255.
+        loop z = z to x by -1
+          if ~self.knownFail(bracketPos, self.posArray.get(startMatchIdx + z), patternEnd, -1, true) then break.
         end
       end
 
       ! All attempts failed - try alternation
-      ! Two situations warrant trying a sibling alternation:
-      !
-      ! 1. matchCount < qMin: group never met its minimum repetitions.
+      ! The next alternative is tried when this group is the first token of its alternative,
+      ! whether the group never met its minimum or met it and what follows failed:
       !    e.g. ((z)+|a)* on 'zabcde' - inner (z)+ fails at textPos=2, must try '|a'.
-      !    textPos != matchAttemptStart in these nested calls so the old guard
-      !    (textPos = matchAttemptStart) blocked this case incorrectly.
-      !
-      ! 2. textPos = matchAttemptStart: group met minimum but the overall match from
-      !    this starting position failed. Try the top-level sibling branch.
       !    e.g. (?>a+?)b|aaaaab on 'aaaaab' - atomic group matches 1 'a', 'b' fails,
       !    matchCount=1 >= qMin=1 but we still need to try '|aaaaab' at pos=1.
       z = 0
       do capPut                                                                         ! the groups inside and the \K start as they were before the group
       self.capTop = capBase
       do restoreCapture                                                                 ! nothing is left behind by the attempts that failed
-      do tryNextAlt
+      goto tryNextAlt
 
     elsif self.patterns.value._DataEnd = 1 and self.patterns.value.valuePtr[1] = ')'
       !-------------------------------------------------------------------------
@@ -7304,18 +10946,50 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       ! This is reached when using Strategy 1 (flow-through recursion)
       ! We need to record the group capture and continue
       !-------------------------------------------------------------------------
-?     self.stTmp.trace('[Vitregex.tryMatch] CLOSING BRACKET at pattern ' & patternPos & |
-?                        ' textPos=' & textPos & ' stackRecords=' & records(self.groupStack))
+?     self.stTmp.trace('[VitRegex.tryMatch] CLOSING BRACKET at pattern ' & patternPos & |
+?                        ' textPos=' & textPos & ' stackRecords=' & self.stackTop)
 
-      if records(self.groupStack) > 0
-        get(self.groupStack, records(self.groupStack))
-        thisGroupID = self.groupStack.groupID
+      !-------------------------------------------------------------------------
+      ! STRATEGY 1: the group matched once, or the optional group, is complete
+      !-------------------------------------------------------------------------
+      ! Only Strategy 1 comes to a closing bracket with this quantifier (an atomic or possessive group is
+      ! matched up to the token before its closing bracket, and a lazy one has its mark here). Its opening
+      ! bracket waits in a call above this one and has left at openAddr where the group began.
+      !-------------------------------------------------------------------------
+      if self.patterns.quantMax = 1 and self.patterns.quantMin <= 1 and ~self.patterns.isLazy and ~self.patterns.isAtomic
+        thisGroupID = self.patterns.closeGroupID
+        if thisGroupID <= 0 or thisGroupID >= self.capCount
+          ! The group captures nothing: there is nothing to record here and nothing to put back if what
+          ! follows fails, so the rest of the pattern is matched in this call. It counts as one more level
+          ! of depth, as a call would, so that maxRecursionDepth acts at the same place.
+          patternPos += 1
+          depth      += 1
+          textEnd     = 0
+          goto startAgain
+        end
+        z = self.capAddr + bshift(thisGroupID, 3)                                       ! where the group's capture is kept (z and x are free here)
+        peek(z, oldStart)                                                               ! saved for the way back
+        peek(z + 4, oldEnd)
+        peek(self.openAddr + bshift(thisGroupID, 2), x)                                 ! where the group began
+        poke(z, x)
+        x = textPos - 1
+        poke(z + 4, x)
+?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 19a (closing bracket of a group matched once - try continuation)')
+        if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+        do restoreCapture                                                               ! what follows failed: the group holds what it held before
+        return false
+      end
+
+      if self.stackTop > 0
+        nextPos = self.stackAddr + self.stackTop * 24                                   ! the top entry of the group stack (nextPos is free at a closing bracket)
+        peek(nextPos, thisGroupID)
 
         ! Store stack values for potential restore on backtrack
-        z = self.groupStack.startTextPos
-        foundStackEntry = self.groupStack.startPatternPos
+        peek(nextPos + 4, z)
+        peek(nextPos + 8, foundStackEntry)
 
-        if self.groupStack.flowThrough
+        peek(nextPos + 20, x)                                                           ! matched by flow-through?
+        if x
           !---------------------------------------------------------------------
           ! STRATEGY 4: one more repetition of a repeated group is complete
           !---------------------------------------------------------------------
@@ -7333,44 +11007,47 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
             return false
           end
 
-          checkPos = self.groupStack.iterDone + 1                                       ! repetitions complete, this one included
+          peek(nextPos + 16, checkPos)
+          checkPos += 1                                                                 ! repetitions complete, this one included
           get(self.patterns, patternPos)                                                ! the quantifier is on this closing bracket
           qMin = self.patterns.quantMin
           qMax = self.patterns.quantMax
           scanPos = choose(~self.patterns.isLazy, 1, 2)                                 ! tried first: 1 = another repetition, 2 = the rest of the pattern
 
-          oldStart = 0
-          oldEnd   = 0
-          if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-            get(self.matchGroups, thisGroupID + 1)
-            oldStart = self.matchGroups.startPos                                        ! saved for the way back
-            oldEnd   = self.matchGroups.endPos
-            self.matchGroups.startPos = z                                               ! the group holds its latest repetition
-            self.matchGroups.endPos   = textPos - 1
-            self.matchGroups.groupId  = thisGroupID
-            put(self.matchGroups)
+          ! The same place, reached again with the same work left to do, fails again: see knownFail. (Only after a
+          ! number of repetitions: a search that ends sooner gains nothing by it.)
+          if self.flowSteps > 64 and ~textEnd
+            if self.knownFail(patternPos, textPos, patternEnd, choose(qMax = -1 and checkPos > qMin, qMin, checkPos), false) then return false.
           end
 
-          delete(self.groupStack)                                                       ! pop: this repetition is closed
+          oldStart = 0
+          oldEnd   = 0
+          if thisGroupID > 0 and thisGroupID < self.capCount
+            nextPos = self.capAddr + bshift(thisGroupID, 3)
+            peek(nextPos, oldStart)                                                     ! saved for the way back
+            peek(nextPos + 4, oldEnd)
+            poke(nextPos, z)                                                            ! the group holds its latest repetition
+            x = textPos - 1
+            poke(nextPos + 4, x)
+          end
+
+          self.stackTop -= 1                                                            ! pop: this repetition is closed
 
           loop x = 1 to 2
             if scanPos = 1
               ! Another repetition - unless the maximum is reached, or this repetition matched nothing
               ! and the minimum is met (more repetitions of nothing would change nothing)
               if (qMax = -1 or checkPos < qMax) and ~(textPos = z and checkPos >= qMin)
-                clear(self.groupStack)
-                self.groupStack.groupID         = thisGroupID
-                self.groupStack.startTextPos    = textPos
-                self.groupStack.startPatternPos = foundStackEntry
-                self.groupStack.iterDone        = checkPos
-                self.groupStack.flowThrough     = true
-                add(self.groupStack)
+                self.pushGroup(thisGroupID, textPos, foundStackEntry, 0, checkPos, true)
 
                 if self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
 
-                get(self.groupStack, records(self.groupStack))
-                if ~errorcode() and self.groupStack.flowThrough and self.groupStack.startPatternPos = foundStackEntry and self.groupStack.iterDone = checkPos
-                  delete(self.groupStack)
+                if self.stackTop > 0                                                    ! pop the entry if the closing bracket did not (refIdx, refLen and lookbackPos are free here)
+                  nextPos = self.stackAddr + self.stackTop * 24
+                  peek(nextPos + 20, refIdx)
+                  peek(nextPos + 8, refLen)
+                  peek(nextPos + 16, lookbackPos)
+                  if refIdx and refLen = foundStackEntry and lookbackPos = checkPos then self.stackTop -= 1.
                 end
               end
             elsif checkPos >= qMin
@@ -7381,39 +11058,35 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
             scanPos = 3 - scanPos
           end
 
+          ! Noted only when both ways were really tried (not after a repetition of nothing) and no limit was met
+          if self.flowSteps > 64 and ~textEnd and ~self.recursionExceeded and (textPos <> z or checkPos < qMin)
+            self.knownFail(patternPos, textPos, patternEnd, choose(qMax = -1 and checkPos > qMin, qMin, checkPos), true)
+          end
+
           ! Both failed: put the capture and the stack entry back as they were
           do restoreCapture
-          clear(self.groupStack)
-          self.groupStack.groupID         = thisGroupID
-          self.groupStack.startTextPos    = z
-          self.groupStack.startPatternPos = foundStackEntry
-          self.groupStack.iterDone        = checkPos - 1
-          self.groupStack.flowThrough     = true
-          add(self.groupStack)
+          self.pushGroup(thisGroupID, z, foundStackEntry, 0, checkPos - 1, true)
           return false
         end
 
         !-----------------------------------------------------------------------
         ! SAVE AND UPDATE GROUP CAPTURE
         !-----------------------------------------------------------------------
-        if thisGroupID > 0
-           if thisGroupID < records(self.matchGroups)
-             get(self.matchGroups, thisGroupID + 1)
-             ! Save old values for backtracking
-             oldStart = self.matchGroups.startPos
-             oldEnd   = self.matchGroups.endPos
+        if thisGroupID > 0 and thisGroupID < self.capCount
+          x = self.capAddr + bshift(thisGroupID, 3)
+          ! Save old values for backtracking
+          peek(x, oldStart)
+          peek(x + 4, oldEnd)
 
-             ! Record new capture
-             self.matchGroups.startPos = z
-             self.matchGroups.endPos   = textPos - 1
-             self.matchGroups.groupId = thisGroupID
-             put(self.matchGroups)
-           end
+          ! Record new capture
+          poke(x, z)
+          checkPos = textPos - 1
+          poke(x + 4, checkPos)
         end
 
         ! Pop the stack (group successfully matched)
-        delete(self.groupStack)
-        refLen = self.groupStack.remainingIters                                         ! (refLen is not used by a closing bracket: it keeps this entry's count to put back below)
+        peek(nextPos + 12, refLen)                                                      ! (refLen is not used by a closing bracket: it keeps this entry's count to put back below)
+        self.stackTop -= 1
 
         !-----------------------------------------------------------------------
         ! Strategy 3: Exact repetition {n} - loop back for next iteration
@@ -7425,53 +11098,39 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
         ! which causes the caller (previous closing bracket or opening bracket)
         ! to try an inner alternation - exactly as Strategy 1 does for {1}.
         !-----------------------------------------------------------------------
-        if self.groupStack.remainingIters > 1
+        if refLen > 1
           ! checkPos = itersLeft (reuse local; z already holds startTextPos from above)
-          checkPos = self.groupStack.remainingIters
-          clear(self.groupStack)
-          self.groupStack.groupID         = thisGroupID
-          self.groupStack.startTextPos    = textPos
-          self.groupStack.startPatternPos = foundStackEntry
-          self.groupStack.remainingIters  = checkPos - 1
-          add(self.groupStack)
+          checkPos = refLen
+          self.pushGroup(thisGroupID, textPos, foundStackEntry, checkPos - 1, 0, false)
 
           flags = band(flags, bxor(tM_retVal, 0FFh))                                    ! retVal = false
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 16 (strategy 3 closing bracket - recurse for next required iteration)')
           if self.tryMatch(pText, textPos, foundStackEntry+1, patternEnd, depth+1, startMatchIdx + matchCount) then flags = bor(flags, tM_retVal).
 
+          if band(flags, tM_retVal) then return true.                                   ! (see Strategy 3 at the opening bracket)
+
           ! Pop stack after the iteration attempt
-          get(self.groupStack, records(self.groupStack))
-          if ~errorcode() and self.groupStack.groupID = thisGroupID and self.groupStack.startPatternPos = foundStackEntry
-            delete(self.groupStack)
+          if self.stackTop > 0
+            nextPos = self.stackAddr + self.stackTop * 24                               ! the top entry (x and lookbackPos are free here)
+            peek(nextPos, x)
+            peek(nextPos + 8, lookbackPos)
+            if x = thisGroupID and lookbackPos = foundStackEntry then self.stackTop -= 1.
           end
 
-          if band(flags, tM_retVal) then return true.                                   ! if retVal
 
           ! Next iteration failed - restore capture and return false so the
           ! caller (previous closing bracket) can try inner alternation.
-          if thisGroupID > 0
-            if thisGroupID < records(self.matchGroups)
-              get(self.matchGroups, thisGroupID + 1)
-              if ~errorcode()
-                self.matchGroups.startPos = oldStart
-                self.matchGroups.endPos   = oldEnd
-                put(self.matchGroups)
-              end
-            end
-          end
+          do restoreCapture
           ! Restore stack entry (z = startTextPos, foundStackEntry = openBracket pos)
-          clear(self.groupStack)
-          self.groupStack.groupID         = thisGroupID
-          self.groupStack.startTextPos    = z
-          self.groupStack.startPatternPos = foundStackEntry
-          self.groupStack.remainingIters  = checkPos                                    ! original remaining count
-          add(self.groupStack)
+          self.pushGroup(thisGroupID, z, foundStackEntry, checkPos, 0, false)           ! original remaining count
           return false
         end
 
         ! Last required iteration complete. Reload self.patterns at the closing bracket - recursive calls
         ! have changed it.
         get(self.patterns, patternPos)
+
+        if self.possessiveOpen = foundStackEntry then self.lastRepStart = z.            ! the first n of a possessive X{n,m}+ end here: where the n-th began
 
         ! Exact repetition {n}: try continuation directly
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 19 (strategy 3 exact {{n} - try continuation after all required iterations)')
@@ -7482,23 +11141,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
         !-----------------------------------------------------------------------
         ! BACKTRACKING: Restore state after failure
         !-----------------------------------------------------------------------
-        ! Restore stack entry - from a clean buffer: the continuation tried above has used the shared buffer
-        clear(self.groupStack)
-        self.groupStack.groupID = thisGroupID
-        self.groupStack.startTextPos = z
-        self.groupStack.startPatternPos = foundStackEntry
-        self.groupStack.remainingIters = refLen
-        add(self.groupStack)
+        ! Restore stack entry
+        self.pushGroup(thisGroupID, z, foundStackEntry, refLen, 0, false)
 
         ! Restore match group entry
-        if thisGroupID > 0
-          if thisGroupID < records(self.matchGroups)
-            get(self.matchGroups, thisGroupID + 1)
-            self.matchGroups.startPos = oldStart
-            self.matchGroups.endPos   = oldEnd
-            put(self.matchGroups)
-          end
-        end
+        do restoreCapture
 
         return false                                                                    ! Failed
       end
@@ -7522,22 +11169,18 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
   of 82                                                                                 ! 'R'
 ?   self.stTmp.trace('[VitRegex.tryMatch] 2. Handle Backreferences \1 ... \9 or \10 or \11 etc')
 
-    ! Convert group number to queue index
-    ! Group N is stored at matchGroups[N+1]
-    refIdx = self.patterns.value.getValue() + 1
+    ! Group N is stored at place N+1: refIdx is that place, oldStart and oldEnd are what the group holds
+    do capRef
 
-    if refIdx <= records(self.matchGroups)
-      get(self.matchGroups, refIdx)
+    if refIdx <= self.capCount
 
       ! Check if the referenced group actually matched. A capture is checked against the whole text, not len:
       ! inside a lookbehind len stops where the lookbehind stands, and a lookahead before it may have captured
       ! text past that place, as in a(?=(b))(?<=\1)b.
-      if errorcode() or self.matchGroups.startPos < 1                                   |
-                     or self.matchGroups.endPos > size(pText)                           |
-                     or self.matchGroups.endPos < self.matchGroups.startPos
+      if oldStart < 1 or oldEnd > size(pText) or oldEnd < oldStart
         refLen = 0                                                                      ! Group didn't match - backreference matches empty string
       else
-        reflen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+        reflen = oldEnd - oldStart + 1
       end
 
       if refLen = 0
@@ -7547,24 +11190,27 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       else
         ! Compare current text with the captured group text
 ?       self.stTmp.trace('[VitRegex.tryMatch] backrefs: matchtext size = ' & size(self.matchedText) & |
-?         ' startPos = ' & self.matchGroups.startPos & ' endPos = ' & self.matchGroups.endPos & |
-?         ' value = ' & sub(self.matchedText,self.matchGroups.startPos, refLen))
-?       self.stTmp.trace('[VitRegex.tryMatch] backrefs: text size = ' & len & ' textPos = ' & textPos & ' startPos = ' & self.matchGroups.startPos)
+?         ' startPos = ' & oldStart & ' endPos = ' & oldEnd & |
+?         ' value = ' & sub(self.matchedText,oldStart, refLen))
+?       self.stTmp.trace('[VitRegex.tryMatch] backrefs: text size = ' & len & ' textPos = ' & textPos & ' startPos = ' & oldStart)
         ! Must match exactly what the group captured
-        if textPos + refLen - 1 <= len
+        ! When the end of the text must come straight after it, as in (\w+)\1$, that is looked at first: it costs
+        ! nothing, and the compare can be long
+        if textPos + refLen - 1 <= len and                                              |
+           (~self.patterns.endNext or textEnd or patternPos >= patternEnd or self.isEndOrFinalBreak(pText, textPos + refLen, size(pText)))
           flags = band(flags, bxor(tM_matched, 0FFh))                                   ! matched = false
 
           if self.patterns.noCase
             ! Case-insensitive memory compare
             if vrFoldCmp(address(pText) + textPos - 1,                                  |
-                         address(self.matchedText) + self.matchGroups.startPos - 1,     |
+                         address(self.matchedText) + oldStart - 1,                      |
                          refLen) = 0
               flags = bor(flags, tM_matched)                                            ! matched = true
             end
           else
             ! Case-sensitive memory compare
             if vrMemCmp(address(pText) + textPos - 1,                                   |
-                        address(self.matchedText) + self.matchGroups.startPos - 1,      |
+                        address(self.matchedText) + oldStart - 1,                       |
                         refLen) = 0
               flags = bor(flags, tM_matched)                                            ! matched = true
             end
@@ -7579,7 +11225,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     end
 
     ! Backreference failed - try alternation
-    do tryNextAlt
+    goto tryNextAlt
 
   !-----------------------------------------------------------------------------
   ! 'O' - ALTERNATION (|)
@@ -7643,14 +11289,13 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     ! A backreference to an empty capture, or to a group that took no part, matches empty any number of times
     ! (also at the end of the text, where the loops below stop before they look at it)
     if b = 82
-      refIdx = self.patterns.value.getValue() + 1
-      if refIdx > records(self.matchGroups) then do tryNextAlt.                         ! no such group: never matches, even with ? or *
-      if refIdx <= records(self.matchGroups)
-        get(self.matchGroups, refIdx)
-        if errorcode() or self.matchGroups.startPos < 1 or self.matchGroups.endPos < self.matchGroups.startPos
+      do capRef
+      if refIdx > self.capCount then goto tryNextAlt.                                   ! no such group: never matches, even with ? or *
+      if refIdx <= self.capCount
+        if oldStart < 1 or oldEnd < oldStart
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 24c (quantified backreference to an empty capture - continue)')
           if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
-          do tryNextAlt
+          goto tryNextAlt
         end
       end
     end
@@ -7686,12 +11331,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
             checkPos = textPos + (matchCount * z)
           of 82                                                                         ! 'R'
             ! Backreference case
-            refIdx = self.patterns.value.getValue() + 1
-            get(self.matchGroups, refIdx)
-            if errorcode() or self.matchGroups.startPos < 1
+            do capRef
+            if oldStart < 1
               refLen = 0
             else
-              refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+              refLen = oldEnd - oldStart + 1
             end
             if refLen < 0 then refLen = 0.
             checkPos = textPos + (matchCount * refLen)
@@ -7707,17 +11351,27 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
 ?         self.stTmp.trace('[VitRegex.LAZY] matchCount=' & matchCount & ' checkPos=' & checkPos & ' trying rest')
 ?         self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 25 (lazy quantifier - try rest of pattern with current match count)')
-          if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
+          ! (the same look at what follows as in the back-off loop of the greedy match below)
+          if self.patterns.nextSetKnown and (checkPos > len or ~band(val(self.patterns.nextSet[bshift(val(pText[checkPos]), -3) + 1]), bshift(1, band(val(pText[checkPos]), 7)))) and |
+             patternPos + self.patterns.nextSetKnown <= patternEnd and depth + self.patterns.nextSetKnown <= self.maxRecursionDepth                                               and |
+             self.matchSteps + self.patterns.nextSetKnown <= self.maxMatchSteps and ~self.recursionExceeded
+            self.matchSteps += self.patterns.nextSetKnown
+            if self.maxSearchTime > 0                                                   ! (this loop can go on for the whole text without a call)
+              self.timeSteps += 1
+              if ~band(self.timeSteps, 255) and self.timeIsUp() then break.
+            end
+          elsif self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
 ?           self.stTmp.trace('[VitRegex.LAZY] SUCCESS!')
             return true                                                                 ! Success with minimal matches
+          else
+?           self.stTmp.trace('[VitRegex.LAZY] rest did not match so trying more')
+            get(self.patterns, patternPos)                                              ! restore queue buffer
           end
-?         self.stTmp.trace('[VitRegex.LAZY] rest did not match so trying more')
-          get(self.patterns, patternPos)                                                ! restore queue buffer
         end
 
         ! Can't match rest - try matching one more of this token
 ?       self.stTmp.trace('[VitRegex.LAZY] Before break check: qMax=' & qMax & ' matchCount=' & matchCount & ' scanPos=' & scanPos & ' len=' & len)
-        if (qMax <> -1 and matchCount >= qMax) or scanPos > len then break.
+        if (qMax <> -1 and matchCount >= qMax) or scanPos > len or self.recursionExceeded then break. ! (a limit was met: every call would end at once)
 ?       self.stTmp.trace('[VitRegex.LAZY] Passed break check, trying to match one more char')
 
         ! Inline CheckChar (optimisations for common cases)
@@ -7856,17 +11510,15 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           end
 
         of 82                                                                           ! 'R' - Backreference (LAZY version)
-          refIdx = self.patterns.value.getValue() + 1
-          if refIdx > records(self.matchGroups)
+          do capRef
+          if refIdx > self.capCount
             break
           end
 
-          get(self.matchGroups, refIdx)
-
-          if errorcode() or self.matchGroups.startPos < 1
+          if oldStart < 1
             refLen = 0
           else
-            refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+            refLen = oldEnd - oldStart + 1
           end
 
           if refLen < 1
@@ -7878,11 +11530,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           if scanPos + refLen - 1 > len then break.
 
           if self.patterns.noCase
-            if vrFoldCmp(address(self.matchedText)+self.matchGroups.startPos-1, address(pText)+scanPos-1,refLen)
+            if vrFoldCmp(address(self.matchedText)+oldStart-1, address(pText)+scanPos-1,refLen)
              ! note memicmp returns 0 for match so non-zero means buffers differ
               break
             end
-          elsif vrMemCmp(address(self.matchedText)+self.matchGroups.startPos-1, address(pText)+scanPos-1,refLen)
+          elsif vrMemCmp(address(self.matchedText)+oldStart-1, address(pText)+scanPos-1,refLen)
             ! note memcmp returns 0 for match so non-zero means buffers differ
             break
           end
@@ -8052,18 +11704,16 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           end
 
         of 82                                                                           ! 'R' - Backreference
-          refIdx = self.patterns.value.getValue() + 1
-          if refIdx > records(self.matchGroups)
+          do capRef
+          if refIdx > self.capCount
             break                                                                       ! Invalid reference
           end
 
-          get(self.matchGroups, refIdx)
-
           ! Calculate captured group length
-          if errorcode() or self.matchGroups.startPos < 1
+          if oldStart < 1
             refLen = 0
           else
-            refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+            refLen = oldEnd - oldStart + 1
           end
 
           ! Handle empty backreference
@@ -8079,14 +11729,14 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
           ! Compare captured text with current position using memcmp
           if self.patterns.noCase
-            if vrFoldCmp(address(self.matchedText) + self.matchGroups.startPos - 1,     |
+            if vrFoldCmp(address(self.matchedText) + oldStart - 1,                      |
                          address(pText) + scanPos - 1,                                  |
                          refLen)
               ! note memicmp returns 0 for match so non-zero means buffers differ
               break
             end
           else
-            if vrMemCmp(address(self.matchedText) + self.matchGroups.startPos - 1,      |
+            if vrMemCmp(address(self.matchedText) + oldStart - 1,                       |
                         address(pText) + scanPos - 1,                                   |
                         refLen)
               ! note memcmp returns 0 for match so non-zero means buffers differ
@@ -8108,10 +11758,13 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       end
 
 ?     self.stTmp.trace('[VitRegex.tryMatch] backtracking with matchCount = ' & matchCount)
+      if self.patterns.endNext = 2 and ~textEnd and ~self.lookbehindPatEnd and patternPos + 3 <= patternEnd
+        z = bshift(size(pText) - textPos + 1, -1)                                       ! (X+)\1$: with more the copy would pass the end of the text (see sameTwiceToEnd)
+        if matchCount > z then matchCount = z.
+      end
+      if matchCount > 10000 and self.maxSearchTime > 0 and self.timeIsUp() then goto tryNextAlt. ! (a long run costs time by itself)
       ! Try each match count from max down to min (backtracking)
       loop while matchCount >= qMin
-        get(self.patterns, patternPos)                                                  !  restore after previous tryMatch
-
         ! Calculate correct check position based on Token Type and Count
         case val(c)
         of 76                                                                           ! 'L'
@@ -8120,12 +11773,11 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
           checkPos = textPos + (matchCount * z)
         of 82                                                                           ! 'R'
           ! note: Backreferences consume refLen characters per match, not 1 character!
-          refIdx = self.patterns.value.getValue() + 1
-          get(self.matchGroups, refIdx)
-          if errorcode() or self.matchGroups.startPos < 1
+          do capRef
+          if oldStart < 1
             refLen = 0
           else
-            refLen = self.matchGroups.endPos - self.matchGroups.startPos + 1
+            refLen = oldEnd - oldStart + 1
           end
           if refLen < 0 then refLen = 0.
           checkPos = textPos + (matchCount * refLen)
@@ -8143,7 +11795,36 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
         ! Recursive Call
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 26 (greedy quantifier backtrack - try rest of pattern with current match count)')
-        if self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+        ! When the token after this one is a single one that must take a character at once (nextSetKnown) and the
+        ! character here is not one it can begin with, or the text has ended, the call below would only come back
+        ! with "no": that token fails at its first look, and as it is not the first token of an alternative there
+        ! is nothing else for it to try. So the call is left out. It still counts as a step, and where the call
+        ! would meet a limit it is made, so the limits act exactly as with the call.
+        ! That token may stand further on, as the = in \w+\s*= and in (\w+)= : behind single tokens that may be
+        ! absent and behind brackets that the matcher passes without a choice of its own (see analyseNextTokens).
+        ! With a character that none of them can take each only hands on to the next, and all that they note on
+        ! the way is put back when the last one fails, so nothing is lost with the call. nextSetKnown is the
+        ! number of tokens up to that token: each of them would be one step and one level deeper.
+        ! In (\w+)\1$ the group and its copy must fill the text to its end, so only a count that does so is tried (see
+        ! sameTwiceToEnd): with any other the backreference or the $ would only say "no".
+        if self.patterns.endNext = 2 and ~textEnd and ~self.lookbehindPatEnd and patternPos + 3 <= patternEnd and |
+           ~self.isEndOrFinalBreak(pText, textPos + 2 * matchCount, size(pText))
+          if textPos + 2 * matchCount < size(pText) - 1 then break.                     ! no smaller count can reach the end either
+        elsif self.patterns.nextSetKnown and (checkPos > len or ~band(val(self.patterns.nextSet[bshift(val(pText[checkPos]), -3) + 1]), bshift(1, band(val(pText[checkPos]), 7)))) and |
+           patternPos + self.patterns.nextSetKnown <= patternEnd and depth + self.patterns.nextSetKnown <= self.maxRecursionDepth                                                  and |
+           self.matchSteps + self.patterns.nextSetKnown <= self.maxMatchSteps and ~self.recursionExceeded
+          self.matchSteps += self.patterns.nextSetKnown
+          if self.maxSearchTime > 0                                                     ! (this loop can go on for the whole text without a call)
+            self.timeSteps += 1
+            if ~band(self.timeSteps, 255) and self.timeIsUp() then break.
+          end
+        elsif self.tryMatch(pText, checkPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount)
+          return true
+        elsif self.recursionExceeded                                                    ! a limit was met: every further call would end at once
+          break
+        else
+          get(self.patterns, patternPos)                                                ! this token again: the call has moved the queue's buffer
+        end
 
         if band(flags, tM_qIsAtomic) then break.                                        ! if qIsAtomic
         matchCount -= 1
@@ -8152,7 +11833,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
 
     ! Quantified match failed - try alternation
     if matchCount < 0 then matchCount = 0.                                              ! the back-off loop above ends at qMin - 1, which is -1 for * and ?
-    do tryNextAlt
+    goto tryNextAlt
   end
 
   !-----------------------------------------------------------------------------
@@ -8229,7 +11910,8 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       end
     else
       ! In middle - boundary if word char status changes
-      if self.isWordChar(pText[textPos]) <> self.isWordChar(pText[textPos-1])
+      if choose(band(val(wordCharBitmap[bshift(val(pText[textPos]), -3) + 1]), bshift(1, band(val(pText[textPos]), 7)))) <> | ! (the test of isWordChar for each side, written out here: this is the place that is asked most)
+         choose(band(val(wordCharBitmap[bshift(val(pText[textPos-1]), -3) + 1]), bshift(1, band(val(pText[textPos-1]), 7))))
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 34 (\b in middle - word char status changes)')
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
@@ -8256,7 +11938,8 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
     else
-      if self.isWordChar(pText[textPos]) = self.isWordChar(pText[textPos-1])
+      if choose(band(val(wordCharBitmap[bshift(val(pText[textPos]), -3) + 1]), bshift(1, band(val(pText[textPos]), 7)))) = | ! (the test of isWordChar for each side, written out here: this is the place that is asked most)
+         choose(band(val(wordCharBitmap[bshift(val(pText[textPos-1]), -3) + 1]), bshift(1, band(val(pText[textPos-1]), 7))))
 ?       self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 38 (\B in middle - word char status same both sides)')
         if self.tryMatch(pText, textPos, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
       end
@@ -8349,7 +12032,7 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     z = self.checkLineBreak(pText, textPos, len)
     if z > 0
 ?     self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 44 (\R line break matched - continue after line break)')
-      if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+      goto plainMatched
     end
 
   of 76                                                                                 ! 'L' literal
@@ -8358,7 +12041,6 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
       if z < 1                                                                          ! should never happen - just being safe
         self.lastError.setValue('[VitRegex.tryMatch] Unexpected empty pattern value')
         self.lastError.trace()
-?       stop(self.lastError.getValue())  ! yell out because this should never happen
         return false
       end
 
@@ -8366,15 +12048,103 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
         if self.patterns.noCase
           if vrFoldCmp(address(self.patterns.value.valuePtr), address(pText)+textPos-1, z) = 0
 ?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 45 (literal matched noCase - continue after literal)')
-            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+            goto plainMatched
           end
         else
           if vrMemCmp(address(self.patterns.value.valuePtr), address(pText)+textPos-1, z) = 0
 ?           self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 46 (literal matched case-sensitive - continue after literal)')
-            if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+            goto plainMatched
           end
         end
       end
+    end
+
+  !-----------------------------------------------------------------------------
+  ! A CLASS, \d \w \s \h \v \D \W \S OR THE DOT: one character
+  !-----------------------------------------------------------------------------
+  ! The same tests as in the loops of the quantifiers above and in checkChar
+  !-----------------------------------------------------------------------------
+  of 67                                                                                 ! 'C' - Character class
+    if textPos > 0 and textPos <= len
+      z = val(pText[textPos])
+      if band(val(self.patterns.bitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7))) then goto plainOne.
+    end
+
+  of 68                                                                                 ! 'D' - \d
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 48 to 57
+        goto plainOne
+      end
+    end
+
+  of 87                                                                                 ! 'W' - \w
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 97 to 122 orof 65 to 90 orof 48 to 57 orof 95
+        goto plainOne
+      end
+    end
+
+  of 65                                                                                 ! 'A' - Any character
+    if textPos > 0 and textPos <= len
+      if self.patterns.tokenDotAll then goto plainOne.
+      case val(pText[textPos])
+      of 13 orof 10
+        goto tryNextAlt
+      end
+      goto plainOne
+    end
+
+  of 83                                                                                 ! 'S' - \s
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 32 orof 9 orof 13 orof 10
+        goto plainOne
+      end
+    end
+
+  of 72                                                                                 ! 'H' - \h
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 32 orof 9 orof 160
+        goto plainOne
+      end
+    end
+
+  of 73                                                                                 ! 'I' - \v
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 10 to 13
+        goto plainOne
+      end
+    end
+
+  of 88                                                                                 ! 'X' - \D (non-digit)
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 48 to 57
+        goto tryNextAlt
+      end
+      goto plainOne
+    end
+
+  of 89                                                                                 ! 'Y' - \W (non-word)
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 97 to 122 orof 65 to 90 orof 48 to 57 orof 95
+        goto tryNextAlt
+      end
+      goto plainOne
+    end
+
+  of 90                                                                                 ! 'Z' - \S (non-whitespace)
+    if textPos > 0 and textPos <= len
+      case val(pText[textPos])
+      of 32 orof 9 orof 13 orof 10
+        goto tryNextAlt
+      end
+      goto plainOne
     end
   else
     ! fallback to checkChar character matching for character classes, escape sequences, etc.
@@ -8386,8 +12156,52 @@ flags              byte(0)   ! packed booleans - see tM_* equates in inc file
     end
   end
 
+  goto tryNextAlt
+
+  !-----------------------------------------------------------------------------
+  ! A SINGLE TOKEN HAS MATCHED: the token after it
+  !-----------------------------------------------------------------------------
+  ! When the token after this one is also a single token without a quantifier that takes text (nextPlain), it is
+  ! matched in this call and not in a call of its own: \d\d\d\d-\d\d takes two calls, not eight. The answer is the
+  ! same, because such a token is never the first of an alternative, so when it or what follows it fails there is
+  ! nothing to put back and nothing else to try at its place: the "no" only travels back to the token this call
+  ! began with. That token's place is kept at the first step (scanPos and checkPos are free: only single tokens
+  ! are matched between here and the next call), and tryNextAlt goes back to it before it looks for the next
+  ! alternative. Each step counts one deeper and one step more, as the call would, and where the call would meet
+  ! a limit the call is made, so the limits act at the same token as with a call for every token.
+plainOne                                                                                ! the token took one character
+  z = 1
+plainMatched                                                                            ! the token took z characters
+  if self.patterns.nextPlain and patternPos < patternEnd and depth < self.maxRecursionDepth and self.matchSteps < self.maxMatchSteps and ~textEnd
+    if ~band(flags, tM_chained)
+      flags    = bor(flags, tM_chained)
+      scanPos  = textPos
+      checkPos = patternPos
+    end
+    textPos    += z
+    patternPos += 1
+    depth      += 1
+    goto startAgain
+  end
+? self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 48 (single token matched - continue after it)')
+  if self.tryMatch(pText, textPos + z, patternPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
+
   ! All match attempts failed - try alternation if available
-  do tryNextAlt
+tryNextAlt                                                                              ! the end of every failure: go on to the next alternative, if this token may
+  if band(flags, tM_chained)                                                            ! single tokens were matched one after another: back to the one this call began with
+    depth     -= (patternPos - checkPos)
+    patternPos = checkPos
+    textPos    = scanPos
+  end
+  if nextAlt > patternEnd then nextAlt = 0.                                             ! nextAlt: the | that ends this token's alternative, read with the token (0 unless it is the first of its alternative)
+? self.stTmp.trace('[VitRegex.tryMatch] token failed - try alternation, nextAlt = ' & nextAlt)
+  if ~nextAlt then return false.
+  ! Start again rather than call tryMatch one level deeper: a list of any number of alternatives then takes one level
+  patternPos = nextAlt + 1
+  startMatchIdx += matchCount
+  matchCount = 0
+  flags = 0
+  goto startAgain
 
 !-------------------------------------------------------------------------------
 ! Routines of tryMatch (they use its local data)
@@ -8398,21 +12212,70 @@ realTextLen  routine                                  ! the anchors look at the 
     if textEnd > 0 and textEnd < len then len = textEnd.
   end
 
-tryNextAlt  routine                                   ! the end of every failure: go on to the next alternative, if this token may
-  nextAlt = self.getBranchAlt(patternPos, patternEnd) ! (0 unless this token is the first of its alternative)
-? self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 48 (token failed - try alternation) nextAlt = ' & nextAlt)
-  if nextAlt then return self.tryMatch(pText, textPos, nextAlt + 1, patternEnd, depth+1, startMatchIdx + matchCount).
-  return false
-
 untrustedNo  routine                                  ! the contents of a negative lookaround met the depth or flow limit and gave "no":
+  if self.recursionExceeded then exit.                ! (the limit itself still stands, and lastError says which)
   self.recursionExceeded = true                       ! that "no" may be wrong, so the search gives no match, as at the depth limit
   self.lastError.setValue('[VitRegex.tryMatch] The contents of a negative lookahead or lookbehind reached maxRecursionDepth or maxFlowSteps, so their "no match" cannot be trusted: the search gives no match')
   self.lastError.trace()
 
+limitFallback  routine                                           ! the depth or flow limit was reached inside a repeated group (Strategies 3 and 4)
+  if self.matchSteps > self.maxMatchSteps or self.searchTimedOut ! maxMatchSteps or maxSearchTime was passed: the search is stopping, and lastError says so
+    do restoreCapture
+    return false
+  end
+  ! Many counted groups may be open at once, each inside a repetition of the same outer group, as in (?:(?:\d\.){3};)+
+  ! If each of them tried the rest again the work would double with every one. So after a few of them the outer
+  ! group is left to do it: one repetition at a time it needs little depth.
+  ! An outer group with an exact count {n} is taken as well. When its repetitions can match in one way only the answer
+  ! is the same, so it takes over as early as a repeated group does. Otherwise it could miss a match that the groups
+  ! inside still find, so they go on by themselves until the search has used a hundredth of maxMatchSteps at one place.
+  ! From then on, for the rest of the search, it takes over early too: every later place would use as many steps again.
+  self.nestedFallbacks += 1
+  if self.nestedFallbacks > 8
+    loop x = self.stackTop to 1 by -1                  ! (nextPos, z, checkPos and scanPos are free here)
+      nextPos = self.stackAddr + x * 24
+      peek(nextPos + 8, z)                             ! the opening bracket of the entry
+      if z >= patternPos and ~self.callAt then cycle.  ! (in a recursion every entry on the stack is a group around this one, wherever it stands in the pattern)
+      peek(nextPos + 20, checkPos)                     ! matched by flow-through?
+      peek(nextPos + 12, scanPos)                      ! the repetitions an exact count still needs
+      if ~checkPos and ~scanPos then cycle.            ! a group matched once has no other way to match
+      get(self.patterns, z)
+      if self.patterns.linkIndex > bracketPos or self.callAt
+        if ~checkPos
+          if self.matchSteps > self.maxMatchSteps / 100 then self.slowSearch = true.
+          if ~self.slowSearch and ~self.isOneWayRepeat(z, self.patterns.linkIndex) then cycle.
+        end
+        do restoreCapture
+        return false                                   ! (recursionExceeded still stands: the outer group sees it)
+      end
+    end
+  end
+  self.recursionExceeded = false                       ! forget the limit: this group is now matched one repetition at a time
+  if ~self.isOneWayRepeat(patternPos, bracketPos)
+    self.limitFallbacks += 1                           ! (a negative lookaround checks this: see untrustedNo)
+    if ~self.limitWarned then self.limitWarned = 1.
+  end
+  if self.flowStepsExceeded then self.limitWarned = 2.
+  ! lastError holds the message of the limit just met. It goes when the answer is the same in any case, but a
+  ! warning that an earlier group of this search left stays.
+  case self.limitWarned
+  of 0
+    self.lastError._dataEnd = 0
+  of 1
+    self.lastError.setValue('[VitRegex.tryMatch] maxRecursionDepth reached in a repeated group: it was matched one repetition at a time, so a match may have been missed or a later one found instead')
+  else
+    self.lastError.setValue('[VitRegex.tryMatch] maxFlowSteps passed at one place: from there repeated groups are matched one repetition at a time, and a match may have been missed')
+  end
+
 greedyPhase  routine                                  ! Strategy 2, phase 1: the group as many times as possible, each repetition by itself
   scanPos = textPos
   matchCount = 0
+  chainFails = 0                                      ! 1 = failures of this group may be noted (see knownFail), 2 = an end known to fail was reached
+  if qMax = -1 and ~band(flags, tM_qIsLazy) and patternEnd = self.lastToken and self.noBackref then chainFails = 1.
   do capSave                                          ! the state before the first repetition
+  do greedyReps
+
+greedyReps  routine                                   ! ... the repetitions, from scanPos on, until there are qMax of them or one fails
   loop
     ! Check if we've hit the maximum
     if qMax <> -1 and matchCount >= qMax then break.
@@ -8420,18 +12283,17 @@ greedyPhase  routine                                  ! Strategy 2, phase 1: the
     ! Try to match the group content in isolation
 ?   self.stTmp.trace('[VitRegex.tryMatch] recursive tryMatch call 12 (strategy 2 greedy phase - match group content in isolation)')
     if self.tryMatch(pText, scanPos, patternPos+1, bracketPos-1, depth+1, startMatchIdx + matchCount)
-      get(self.matchGroups, 1)                        ! Get where this group match ended
-      nextPos = self.matchGroups.endPos + 1
+      peek(self.capAddr + 4, nextPos)                 ! Get where this group match ended
+      nextPos += 1
       ! Store this match position
       matchCount += 1
       self.posArray.set(startMatchIdx + matchCount, nextPos)
       ! The group's own capture is this repetition, so that a backreference to it in the next one sees it
       ! (phase 2 and restoreCapture set it again afterwards)
-      if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-        get(self.matchGroups, thisGroupID + 1)
-        self.matchGroups.startPos = scanPos
-        self.matchGroups.endPos   = nextPos - 1
-        put(self.matchGroups)
+      if thisGroupID > 0 and thisGroupID < self.capCount
+        poke(self.capAddr + bshift(thisGroupID, 3), scanPos)
+        x = nextPos - 1
+        poke(self.capAddr + bshift(thisGroupID, 3) + 4, x)
       end
       do capSave                                      ! and after each
 
@@ -8448,6 +12310,15 @@ greedyPhase  routine                                  ! Strategy 2, phase 1: the
       !   (a*)*   on 'x': qMin=0, breaks after 1st zero-width (matchCount=1 >= 0)
       if nextPos = scanPos and matchCount >= qMin then break.
 
+      ! From this end on every number of repetitions is known to fail: only those before it are left to try
+      if chainFails and self.chainStamp = self.flowMemoStamp
+        if self.knownFail(bracketPos, nextPos, patternEnd, -1, false) or self.knownFail(bracketPos, nextPos, patternEnd, -2, false)
+          chainFails = 2
+          matchCount -= 1
+          break
+        end
+      end
+
       scanPos = nextPos
     else
       break                                           ! Can't match any more
@@ -8455,54 +12326,87 @@ greedyPhase  routine                                  ! Strategy 2, phase 1: the
   end
 
 restoreCapture  routine                               ! the group's capture as it was when this call began with the group
-  if thisGroupID > 0 and thisGroupID < records(self.matchGroups)
-    get(self.matchGroups, thisGroupID + 1)
-    self.matchGroups.startPos = oldStart
-    self.matchGroups.endPos   = oldEnd
-    put(self.matchGroups)
+  if thisGroupID > 0 and thisGroupID < self.capCount
+    poke(self.capAddr + bshift(thisGroupID, 3), oldStart)
+    poke(self.capAddr + bshift(thisGroupID, 3) + 4, oldEnd)
   end
 
-skipGroup  routine ! the rest of the pattern, with the group left out
+capRef  routine                  ! the group a backreference stands for: refIdx = its place (the group number + 1), oldStart and oldEnd = what
+  refIdx   = self.backrefIndex() ! it holds now (0 and 0 when there is no such group). oldStart and oldEnd are free where a token is matched.
+  oldStart = 0
+  oldEnd   = 0
+  if refIdx >= 1 and refIdx <= self.capCount
+    peek(self.capAddr + bshift(refIdx - 1, 3), oldStart)
+    peek(self.capAddr + bshift(refIdx - 1, 3) + 4, oldEnd)
+  end
+
+skipGroup  routine               ! the rest of the pattern, with the group left out
   if self.tryMatch(pText, textPos, bracketPos+1, patternEnd, depth+1, startMatchIdx + matchCount) then return true.
 
 capFind  routine                                      ! the capturing groups inside the group or assertion (numbered one after another),
-  capFirst = 0                                        ! and capW, the longs one saved set takes: where \K put the start, two a group
-  loop x = patternPos + 1 to bracketPos - 1
-    get(self.patterns, x)
-    if self.patterns.groupID then capFirst = self.patterns.groupID ; break.
-  end
+  get(self.patterns, patternPos)                      ! and capW, the longs one saved set takes: where \K put the start, two a group.
+  capFirst = self.patterns.capFirst                   ! The first and the last are kept on the opening token (see linkPatterns),
+  capLast  = self.patterns.capLast                    ! which is left as the token read
   capW = 1
-  if capFirst
-    loop x = bracketPos - 1 to patternPos + 1 by -1
-      get(self.patterns, x)
-      if self.patterns.groupID then capLast = self.patterns.groupID ; break.
-    end
-    capW += (capLast - capFirst + 1) * 2
-  end
+  if capFirst then capW += (capLast - capFirst + 1) * 2.
 
-capSave  routine                                      ! where \K put the start and the captures of the groups inside, as they stand after matchCount repetitions
+capSave  routine                                                      ! where \K put the start and the captures of the groups inside, as they stand after matchCount repetitions
+  if capFirst                                                         ! (the captures of the groups inside lie one after another in memory: one copy takes them all)
+    self.capArray.set(capBase + (matchCount + 1) * capW, 0)           ! room for the whole set - the array may move, so its address is taken after this
+    x = capLast
+    if x >= self.capCount then x = self.capCount - 1.
+    if x >= capFirst then vrMemCpy(address(self.capArray.intArraySt.valuePtr) + bshift(capBase + matchCount * capW + 1, 2), self.capAddr + bshift(capFirst, 3), bshift(x - capFirst + 1, 3)).
+  end
   self.capArray.set(capBase + matchCount * capW + 1, self.kAnchorPos)
-  if capFirst
-    loop x = capFirst to capLast
-      if x >= records(self.matchGroups) then break.
-      get(self.matchGroups, x + 1)
-      self.capArray.set(capBase + matchCount * capW + (x - capFirst) * 2 + 2, self.matchGroups.startPos)
-      self.capArray.set(capBase + matchCount * capW + (x - capFirst) * 2 + 3, self.matchGroups.endPos)
-    end
-  end
-  self.capTop = capBase + (matchCount + 1) * capW     ! a call made from here saves above them
+  self.capTop = capBase + (matchCount + 1) * capW                     ! a call made from here saves above them
 
-capPut  routine                                       ! the same put back as they stood after z repetitions
+capPut  routine                                                       ! the same put back as they stood after z repetitions (a set that capSave has saved)
   self.kAnchorPos = self.capArray.get(capBase + z * capW + 1)
   if capFirst
-    loop x = capFirst to capLast
-      if x >= records(self.matchGroups) then break.
-      get(self.matchGroups, x + 1)
-      self.matchGroups.startPos = self.capArray.get(capBase + z * capW + (x - capFirst) * 2 + 2)
-      self.matchGroups.endPos   = self.capArray.get(capBase + z * capW + (x - capFirst) * 2 + 3)
-      put(self.matchGroups)
-    end
+    x = capLast
+    if x >= self.capCount then x = self.capCount - 1.
+    if x >= capFirst then vrMemCpy(self.capAddr + bshift(capFirst, 3), address(self.capArray.intArraySt.valuePtr) + bshift(capBase + z * capW + 1, 2), bshift(x - capFirst + 1, 3)).
   end
+
+!===============================================================================
+! VitRegex.timeIsUp - has this call taken longer than maxSearchTime?
+!===============================================================================
+! Asked only when maxSearchTime is above 0: at each place that is tried, once in 256 steps of tryMatch, and after a long
+! run of one token. When the
+! time is up the search stops as it does when maxMatchSteps is passed.
+!===============================================================================
+vitRegex.timeIsUp Procedure() !,bool
+!===============================================================================
+passed  long,auto
+  code
+  passed = vrTickCount() - self.searchStart ! thousandths of a second: not clock(), which starts again at midnight and can be set
+  if passed / 10 < self.maxSearchTime then return false.
+  self.searchTimedOut    = true
+  self.recursionExceeded = true             ! findPos gives no match and stops searching
+  self.lastError.setValue('[VitRegex.findPos] maxSearchTime passed: the search was stopped, and a match may have been missed')
+  self.lastError.trace()
+  return true
+
+!===============================================================================
+! VitRegex.traceCut - the text for a trace line of the debug version
+!===============================================================================
+! RETURNS the text, or its first traceMaxChars characters when traceMaxChars is above 0.
+!===============================================================================
+vitRegex.traceCut Procedure(*string pText)  !,string
+!===============================================================================
+  code
+  if size(pText) < 1 then return ''.
+  if self.traceMaxChars > 0 and size(pText) > self.traceMaxChars then return pText[1 : self.traceMaxChars].
+  return pText
+
+!===============================================================================
+! VitRegex.traceEnd - the last place of a matched text to show in a trace line: traceMaxChars characters at most
+!===============================================================================
+vitRegex.traceEnd Procedure(long pFrom, long pTo) !,long
+!===============================================================================
+  code
+  if self.traceMaxChars > 0 and pTo - pFrom >= self.traceMaxChars then return pFrom + self.traceMaxChars - 1.
+  return pTo
 
 !===============================================================================
 ! VitRegex.isEndOrFinalBreak - is this the end of the text, or just before a line end that ends it?
@@ -8744,8 +12648,8 @@ vitRegex.checkLineBreak Procedure(*string pText, long pPos, long pLen) !,long
 
   case val(pText[pPos])
   of 13                                                                ! \r (CR)
-    if pPos < pLen and pText[pPos+1] = '<10>'                          ! \r\n
-      return 2
+    if pPos < size(pText) and pText[pPos+1] = '<10>'                   ! \r\n
+      return choose(pPos < pLen, 2, 0)                                 ! (0: a lookbehind that ends between the two: they are one line break, not split)
     else
       return 1
     end
@@ -8785,16 +12689,18 @@ x long,auto
   code
 ? self.stTmp.trace('[VitRegex.getGroupIndex] Looking for Name: [' & pName & ']')
 
+  if ~pName then return 0. ! no name (a group without one has a blank line in groupNames)
+
   ! Scan the groupNames to find which ID belongs to this name
   loop x = 1 to records(self.groupNames)
     if self.groupNames.getLine(x) = pName
 ?     self.stTmp.trace('[VitRegex.getGroupIndex] Match found at ' & x)
-      return x    ! Return the group number (which equals the line number)
+      return x             ! Return the group number (which equals the line number)
     end
   end
 
 ? self.stTmp.trace('[VitRegex.getGroupIndex] No match found. Returning 0.')
-  return 0        ! Not found
+  return 0                 ! Not found
 
 !===============================================================================
 ! VitRegex.getGroup - Get Captured Text by Group Number
@@ -8820,13 +12726,45 @@ vitRegex.getGroup Procedure(long pIndex)
   get(self.matchGroups, pIndex)
 
   ! Check if group actually matched
-  if errorcode() or self.matchGroups.startPos < 1                       |
-                 or self.matchGroups.endPos < self.matchGroups.startPos |
+  if errorcode() or self.matchGroups.startPos < 1                           |
+                 or self.matchGroups.endPos < self.matchGroups.startPos     |
                  or self.matchGroups.endPos > size(self.matchedText)
-    return ''                                                           ! Group didn't match or is invalid
+    return ''                                                               ! Group didn't match or is invalid
+  elsif ~self.textThere(self.matchGroups.startPos, self.matchGroups.endPos)
+    return ''                                                               ! the text was freed after the search
   else
     return self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos]
   end
+
+!===============================================================================
+! VitRegex.textThere - can these places of the text searched last still be read?
+!===============================================================================
+! The groups are kept as places in the text, not as copies. When the program frees or disposes a long text after the
+! search, its memory goes back to Windows, and reading it would end the program with an access violation. So Windows is
+! asked to read it first: that fails without ending the program, and takes no longer in a long text than in a short one.
+! (The memory of a short text stays with the program: then other characters may stand there.)
+! RETURNS false, with a message in lastError, when the text is gone.
+!===============================================================================
+vitRegex.textThere Procedure(long pFrom, long pTo) !,bool
+!===============================================================================
+place   ulong,auto
+last    ulong,auto
+one     byte,auto                                  ! the character read
+  code
+  if self.textHeld then return true.                              ! replace asks, in the middle of its work: the text cannot have gone
+  if pFrom > 0 and pTo >= pFrom and pTo <= size(self.matchedText)
+    place = address(self.matchedText) + pFrom - 1
+    last  = address(self.matchedText) + pTo - 1
+    loop                                                          ! one character in each page of memory (4096 bytes), and the last one
+      if ~vrReadMemory(-1, place, address(one), 1, 0) then break. ! (-1 = this program)
+      if place = last then return true.
+      place += 4096
+      if place > last then place = last.
+    end
+  end
+  self.lastError.setValue('[VitRegex.getGroup] the text that was searched is no longer there: it was freed or changed after the search. Read the groups before that')
+  self.lastError.trace()
+  return false
 
 !===============================================================================
 ! VitRegex.getNamedGroup (overloads)
@@ -8837,6 +12775,7 @@ vitRegex.getNamedGroup  Procedure(string pName)
 
 vitRegex.getNamedGroup  Procedure(StringTheory pName)
   code
+  if pName &= null then return ''.
   return self.getNamedGroup(pName.getValuePtr())
 
 !===============================================================================
@@ -8845,7 +12784,7 @@ vitRegex.getNamedGroup  Procedure(StringTheory pName)
 ! RETURNS the text captured by a named group.
 !
 ! NOTE: In alternation, multiple groups with the same name can exist.
-! This RETURNS the FIRST non-empty match found.
+! This RETURNS the first of them that took part in the match (its text may be empty).
 !
 ! RETURNS: Captured text, or '' if group didn't match or doesn't exist
 !===============================================================================
@@ -8853,6 +12792,7 @@ vitRegex.getNamedGroup Procedure(*string pName)
 !===============================================================================
 x     long,auto
 y     long,auto
+named bool(false) ! a group has this name
   code
 ? self.stTmp.trace('[VitRegex.getNamedGroup] Looking for Name: [' & pName & ']')
   if ~pName then return ''.                                                        ! no name (the unnamed groups have blank lines in groupNames)
@@ -8862,20 +12802,27 @@ y     long,auto
     if self.groupNames.getLine(x) <> pName then cycle.
 
     ! Found a group with this name - check if it participated in the match
+    named = true
     loop y = 1 to records(self.matchGroups)
       get(self.matchGroups, y)
       if self.matchGroups.groupId <> x then cycle.
       if self.matchGroups.startPos < 1 then cycle.                                 ! Didn't participate
       if self.matchGroups.endPos < self.matchGroups.startPos then return ''.       ! Zero-width (valid empty string)
 ?     self.stTmp.trace('[VitRegex.getNamedGroup] SUCCESS - Found capture in groupId ' & x & ' pos ' & self.matchGroups.startPos & '-' & self.matchGroups.endPos)
+      if ~self.textThere(self.matchGroups.startPos, self.matchGroups.endPos) then return ''. ! the text was freed after the search
       return self.matchedText[self.matchGroups.startPos : self.matchGroups.endPos] ! Return the captured text
     end
   end
 
+  if named then return ''.                                                         ! the name is there, and none of its groups took part
+
   ! some regex engines allow ${1} for group 1: a name of digits only is a group number, and ${0} the whole match,
   ! as $0 is. No more than 9 digits, so that the number fits a LONG (a longer one is no group).
   y = len(clip(pName))
-  if y <= 9
+  loop x = 1 to y - 1
+    if pName[x] <> '0' then break.                                                 ! leading zeros do not count
+  end
+  if y - x < 9
     loop x = 1 to y
       if val(pName[x]) < 48 or val(pName[x]) > 57 then break.                      ! not a digit (1.5, +1 and the like are no group number)
     end
@@ -8898,17 +12845,24 @@ y     long,auto
 !   pSt - StringTheory to store the debug output
 !   pTrace - If true, send output to trace log
 !   pLog - If true, save output to file
-!   pFileName - Optional filename (default: 'RegexDebug <<timestamp>>.txt')
+!   pFileName - Optional start of the filename: the date and time come after it (default: 'RegexDebug')
+!               With a drive (C:\logs\rx) or a server (\\server\logs\rx) it is used as it is, else it is
+!               taken from the current folder
 !===============================================================================
 vitRegex.debugInfo Procedure(StringTheory pSt, bool pTrace=true, bool pLog=true, <string pFileName>)
 !===============================================================================
 x       long,auto
 qMax    string(10),auto
   code
-  pSt.setValue('Compiled Regex: ' & self.compiledPattern.getValue() & '<13,10,13,10>')
+  if pSt &= null then return.
+  pSt.setValue('Compiled Regex: ' & self.compiledPattern.getValue() & '<13,10>')
+  if ~self.compiledPattern._dataEnd then pSt.append('No pattern is compiled: compileRegex was not called, or it failed<13,10>').
+  pSt.append('lastError: ' & self.lastError.getValue() & '<13,10>')
+  pSt.append('recursionExceeded: ' & choose(~self.recursionExceeded, 'No', 'Yes') & '   flowStepsExceeded: ' & choose(~self.flowStepsExceeded, 'No', 'Yes') & |
+              '   searchTimedOut: ' & choose(~self.searchTimedOut, 'No', 'Yes') & '<13,10,13,10>')
 
-  pSt.append('Idx     Type    GrpID    Value             Name              Quant         Lazy  Atomic<13,10>')
-  pSt.append(all('-', 87) & '<13,10>')
+  pSt.append('Idx     Type    GrpID    Value             Name              Quant         Lazy  Atomic  Modes<13,10>')
+  pSt.append(all('-', 94) & '<13,10>')
 
   ! Dump all pattern tokens
   loop x = 1 to records(self.patterns)
@@ -8936,7 +12890,8 @@ qMax    string(10),auto
 
     pSt.append(' | ' & self.pad(self.patterns.quantMin & ',' & qMax, 12) & ' | ' & |
                choose(~self.patterns.isLazy,  'No ','Yes') & ' | '               & |
-               choose(self.patterns.isAtomic, 'Yes', 'No') & '<13,10>')
+               choose(~self.patterns.isAtomic, 'No ', 'Yes') & '  | '            & |
+               choose(~self.patterns.noCase, '', 'i') & choose(~self.patterns.tokenDotAll, '', 's') & choose(~self.patterns.tokenMultiLine, '', 'm') & '<13,10>')
   end
 
   ! Dump match groups info
@@ -8964,7 +12919,7 @@ qMax    string(10),auto
     end
 
     ! Show group name
-    if self.matchGroups.groupID = 0
+    if x = 1 or ~self.groupNames.getLine(self.matchGroups.groupID)
       if x = 1
         pSt.append('group 0 is the full match string and has no name')
       else
@@ -8975,8 +12930,8 @@ qMax    string(10),auto
     end
 
     ! Show captured value
-    pSt.append(' from pos ' & self.matchGroups.startPos & ' to ' & self.matchGroups.endPos & ' value = [' & |
-          choose(self.matchGroups.startPos > 0 and self.matchGroups.endPos >= self.matchGroups.startPos,    |
+    pSt.append(' from pos ' & self.matchGroups.startPos & ' to ' & self.matchGroups.endPos & ' value = [' &                                                                     |
+          choose(self.matchGroups.startPos > 0 and self.matchGroups.endPos >= self.matchGroups.startPos and self.textThere(self.matchGroups.startPos, self.matchGroups.endPos), |
           sub(self.matchedText, self.matchGroups.startPos, self.matchGroups.endPos - self.matchGroups.startPos + 1),'') & ']<13,10>')
   end
 
@@ -8995,7 +12950,7 @@ qMax    string(10),auto
     if omitted(pFileName) or ~pFileName
       pSt.saveFile('.\RegexDebug ' & self.timeStamp() & '.txt')
     else
-      pSt.saveFile('.\' & clip(left(pFileName)) & self.timeStamp() & '.txt')
+      pSt.saveFile(choose(pSt.findByte(58,,, pFileName) or sub(left(pFileName), 1, 2) = '\\', '', '.\') & clip(left(pFileName)) & self.timeStamp() & '.txt') ! <colon>
     end
   end
 
@@ -9011,6 +12966,7 @@ qMax    string(10),auto
 !===============================================================================
 vitRegex.pad Procedure(StringTheory pSt, long pLen)
   code
+  if pSt &= null then return all(' ',pLen).
   return self.pad(pSt.getValuePtr(),pLen)
 
 vitRegex.pad Procedure(string pText, long pLen)
@@ -9066,13 +13022,15 @@ st  &StringTheory
 ! VitRegex.returnStToPool - Return StringTheory to Pool
 !===============================================================================
 ! RETURNS a StringTheory object to the pool for reuse.
-! The object is not disposed - it's kept for future use.
+! The object is not disposed - it's kept for future use. Only a large buffer (it held a whole text) is given back:
+! otherwise, pattern after pattern, one object of the pool after another would grow to the size of the text.
 !===============================================================================
 vitRegex.returnStToPool  Procedure(StringTheory pSt)
   code
   if not pSt &= null
     pSt._dataEnd = 0 ! effectively st.free()
     pSt.freeLines()
+    if size(pSt.valuePtr) > 65536 then pSt.free(false, true).
     self.stPool.st &= pSt
     add(self.stPool)
   end
@@ -9139,7 +13097,7 @@ ret  long                                                                       
   if (not self.intArraySt &= null) and pIdx > 0 and pIdx <= bshift(self.intArraySt._dataEnd,-2) ! valid position requested?
     peek(address(self.intArraySt.valuePtr)+bshift(pIdx-1,2), ret)
 ?   self.intArraySt.trace('[VitDynaLong.get] requested index ' & pIdx & ' which had a value of ' & ret)
-? else
+? elsif not self.intArraySt &= null                                                       ! (nothing was stored yet: there is no object to trace with)
 ?   self.intArraySt.trace('[VitDynaLong.get] requested INVALID index ' & pIdx)
   end
   return ret

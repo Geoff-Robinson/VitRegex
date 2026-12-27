@@ -664,7 +664,7 @@
 
 ? st.trace('----------------------------> Test 12 - Duplicate named groups in alternation')
   st.setValue('abc')
-  regex.compileRegex('(?<<x>a)|(?<x>b)')
+  regex.compileRegex('(?<<x>a)|(?<<x>b)')
   matchPos = regex.findPos(st)
   if regex.getNamedGroup('x') = 'a' then passCount += 1 else errCount += 1; LogIt('12 Failed'); stop('12 Failed') end
 
@@ -4959,15 +4959,15 @@
     stop('LB Test 8 Failed')
   end
 
-? st.trace('---- LB Test 9: Lookbehind with backreference inside lookbehind (should be supported or fail gracefully) ----')
+? st.trace('---- LB Test 9: Lookbehind with backreference inside lookbehind (a group captured inside the lookbehind) ----')
   st.setValue('aaababaac')
   matchPos = regex.findPos(st, '(?<<=a(b)a)ac', 1)   ! (?<<=a(b)a)ac  - doubled '<<' and '{{' not used here
-  ! This is a complex case; engine may not support backrefs in lookbehind. We accept either no crash or defined behaviour.
-  if matchPos >= 0
+  ! 'ac' at 8 is the only one with 'aba' before it; group 1 is the b of that 'aba'
+  if matchPos = 8 and regex.getGroup(0) = 'ac' and regex.getGroup(1) = 'b'
     passCount += 1
   else
     errCount += 1
-    LogIt('LB Test 9 Failed: engine crashed or returned invalid result for backref-in-lookbehind')
+    LogIt('LB Test 9 Failed: Expected pos=8 match=[ac] group 1=[b], Actual pos=[' & matchPos & '] match=[' & regex.getGroup(0) & '] group 1=[' & regex.getGroup(1) & ']')
     stop('LB Test 9 Failed')
   end
 
@@ -9199,7 +9199,7 @@
 ? st.trace('----------------------------> test negative lookbehind 02 (chained)')
   st.setValue('USD100 EUR200')
   ! Chaining lookbehinds: Not preceded by USD, AND not preceded by another digit
-  regex.Replace(st, '(?<<!USD)(?<!\d)\d+', 'X',1)
+  regex.Replace(st, '(?<<!USD)(?<<!\d)\d+', 'X',1)
   if st.getValue() = 'USD100 EURX'
     passCount += 1
   else
@@ -10200,7 +10200,7 @@
 ? st.trace('----------------------------> test negative lookbehind 02 (chained)')
   st.setValue('USD100 EUR200')
   ! Chaining lookbehinds: Not preceded by USD, AND not preceded by another digit
-  regex.Replace(st, '(?<<!USD)(?<!\d)\d+', 'X', 1)
+  regex.Replace(st, '(?<<!USD)(?<<!\d)\d+', 'X', 1)
   if st.getValue() = 'USD100 EURX'
     passCount += 1
   else
@@ -10873,7 +10873,7 @@
   !-----------------------------------------------------------------------------
   st.setValue('\xZZ')
   Regex.lastError.free()
-  if ~Regex.compileRegex(st.getValuePtr()) or Regex.lastError.getValue() = ''
+  if ~Regex.compileRegex(st.getValuePtr()) and instring('Invalid hex escape \xZZ', Regex.lastError.getValue(), 1, 1)
     passCount += 1
   else
     errcount += 1
@@ -11778,6 +11778,9 @@
         LogIt('Test 7 Failed: Substitution result: ' & ST.GetValue())
         message('Test 7 Failed: Substitution result: ' & ST.GetValue())
      end
+  else
+    errCount += 1
+    LogIt('Test 7 Failed: nothing was replaced: ' & regex.lastError.getValue())
   end
 
 
@@ -11849,6 +11852,9 @@
       LogIt('Test 20A Failed: Greedy match should succeed with pos 1.')
       errCount += 1
     end
+  else
+    errCount += 1
+    LogIt('Test 20A Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 ! stop('done 20A - errcount='& errcount & ' passcount1 = ' & passcount)
 
@@ -11865,6 +11871,9 @@
       LogIt('Match Pos: ' & matchPos)
       errCount += 1
     end
+  else
+    errCount += 1
+    LogIt('Test 20B Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 ! stop('done 20B - errcount='& errcount & ' passcount1 = ' & passcount)
 
@@ -11879,6 +11888,9 @@
       LogIt('Test aaab 1 Failed: match should succeed with pos 1.')
       errCount += 1
     end
+  else
+    errCount += 1
+    LogIt('Test aaab 1 Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 ! stop('done aaab test 1 - errcount='& errcount & ' passcount1 = ' & passcount)
 
@@ -11891,6 +11903,9 @@
       LogIt('Test aaab 2 Failed: match should succeed with pos 1.')
       errCount += 1
     end
+  else
+    errCount += 1
+    LogIt('Test aaab 2 Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 ! stop('done aaab test 2 - errcount='& errcount & ' passcount1 = ' & passcount)
 
@@ -11943,6 +11958,9 @@
       LogIt('Test 19B Failed: Should not have matched.')
       LogIt('Match Position: ' & matchPos)
     end
+  else
+    errCount += 1
+    LogIt('Test 19B Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
   !------------------------------------------------------------------
@@ -11998,25 +12016,17 @@
 
   ! B. Replace Empty string (Complex Edge Case)
   ! -------------------------------------------
-  ! Some engines match empty strings between every character.
-  ! Your engine might not support this fully yet, but it shouldn't crash/hang.
-  ! Regex: (empty)
-  ! Text: AB
-  ! Expected behavior varies, but it must finish.
+  ! An empty pattern is refused: nothing is replaced, the text stays
+  ! as it was and lastError says why.
 
   ST.SetValue('A')
-  ! Regex matches an empty string at position 1 (before A) and 2 (after A)?
-  ! Let's just test that it terminates.
-
   matches = Regex.Replace(ST, '', '-', 1)
-  ! If logic is perfect, result might be "-A-" or similar.
-  ! If loop is broken, it hangs here.
 
-  if matches >= 0
-      ! Just checking for termination
+  if matches = 0 and ST.GetValue() = 'A' and instring('Empty Regex', Regex.lastError.getValue(), 1, 1)
      passCount += 1
   else
-     LogIt('Test 17b Failed: Logic error on empty pattern.')
+     errcount += 1
+     LogIt('Test 17b Failed: an empty pattern must be refused. Replaced: ' & matches & ' text: ' & ST.GetValue() & ' ' & Regex.lastError.getValue())
   end
 
  !stop('test 17b done - errcount1 = '&errcount)
@@ -12158,6 +12168,9 @@
         errcount += 1
         LogIt('Test 16c Failed: Optional at EOL failed.')
      end
+  else
+    errCount += 1
+    LogIt('Test 16c Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
  !stop('16 done - errcount1 = ' & errcount)
 
@@ -12212,6 +12225,9 @@
         errcount += 1
         LogIt('Test 14d Failed: incorrect positions')
      end
+  else
+    errCount += 1
+    LogIt('Test 14d Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
   ! Test Specific Group Extraction (pGroupNumber = 1)
@@ -12227,6 +12243,9 @@
         errcount += 1
         LogIt('Test 14d Failed: Expected 123, got ' & ST.getLine(1))
      end
+  else
+    errCount += 1
+    LogIt('Test 14d Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
 
@@ -12257,6 +12276,9 @@
           LogIt('line ' & x & ' = ' & st.getLine(x))
         end
      end
+  else
+    errCount += 1
+    LogIt('Test 14a Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
   ST.SetValue('ID:123, ID:456, ID:789')
@@ -12273,6 +12295,9 @@
           LogIt(st.getLine(x))
         end
      end
+  else
+    errCount += 1
+    LogIt('Test 14b Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
      ! 2. Test Positions Mode (pPositions = true)
@@ -12460,6 +12485,9 @@
      else
         passCount += 1 ! Success: It correctly failed to match
      end
+  else
+    errCount += 1
+    LogIt('Test 9d Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
   ST.SetValue('A B') ! Horizontal separator
@@ -12471,6 +12499,9 @@
      else
         passCount += 1 ! Success: It correctly failed to match
      end
+  else
+    errCount += 1
+    LogIt('Test 9d Failed: the pattern was refused: ' & regex.lastError.getValue())
   end
 
 !------------------------------------------------------------------
@@ -12630,6 +12661,9 @@
         LogIt('Test 7 Failed: Substitution result: ' & ST.GetValue())
         message('Test 7 Failed: Substitution result: ' & ST.GetValue())
      end
+  else
+    errCount += 1
+    LogIt('Test 7 Failed: nothing was replaced: ' & regex.lastError.getValue())
   end
 
   !------------------------------------------------------------------
@@ -12638,15 +12672,12 @@
   ST.SetValue('User: admin, Rank: 1')
   ! Match Rank only if preceded by "Rank: "
   if Regex.CompileRegex('(?<<=Rank: )\d+')
-     if Regex.findPos(ST)
-        if Regex.GetGroup(1) = '1'
-!           message('Test 8 Passed: Lookbehind (?<<=) worked')
+     if Regex.findPos(ST) = 20 and Regex.GetGroup(0) = '1'
           passCount += 1
-        end
      else
        errcount += 1
-        LogIt('Test 8 Failed: Lookbehind did not find match')
-        message('Test 8 Failed: Lookbehind did not find match')
+        LogIt('Test 8 Failed: Lookbehind did not find 1 at position 20')
+        message('Test 8 Failed: Lookbehind did not find 1 at position 20')
      end
   else
     errcount += 1
@@ -13643,11 +13674,11 @@
 
   !--- unsupported group form
   x = regex.compileRegex('(?P<<n>a)')
-  if x = false
+  if x = true
      passCount += 1
   else
      errCount += 1
-     LogIt('1.19 unsupported group form a Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     LogIt('1.19 unsupported group form a Failed: ' & 'expected compileRegex=[1], got [' & x & ']')
      stop('1.19 unsupported group form a Failed')
   end
 
@@ -13670,11 +13701,11 @@
   end
 
   x = regex.compileRegex('(?R)')
-  if x = false
+  if x = true
      passCount += 1
   else
      errCount += 1
-     LogIt('1.19 unsupported group form d Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     LogIt('1.19 unsupported group form d Failed: ' & 'expected compileRegex=[1], got [' & x & ']')
      stop('1.19 unsupported group form d Failed')
   end
 
@@ -13688,11 +13719,11 @@
   end
 
   x = regex.compileRegex('(?''n''a)')
-  if x = false
+  if x = true
      passCount += 1
   else
      errCount += 1
-     LogIt('1.19 unsupported group form f Failed: ' & 'expected compileRegex=[0], got [' & x & ']')
+     LogIt('1.19 unsupported group form f Failed: ' & 'expected compileRegex=[1], got [' & x & ']')
      stop('1.19 unsupported group form f Failed')
   end
 
@@ -17010,7 +17041,7 @@
   st.setValue(all('a', 3600))
   st1.setValue('^(?!')
   loop i = 1 to 3600
-    st1.append('(?:a)')
+    st1.append('(?:a|b)')
   end
   st1.append(')')
   matchPos = regex.findPos(st, st1, 1)
@@ -17100,8 +17131,10 @@
 
 
   !--- 1.20: flowStepsExceeded says when a search passed maxFlowSteps - for matchAll and replace, over every search they made
+  i = regex.maxFlowSteps                           ! put back after these tests
+  regex.maxFlowSteps = 50
   st.setValue(all('a', 30) & 'x')
-  matchPos = regex.findPos(st, '(a+)+$', 1)
+  matchPos = regex.findPos(st, '(a+)+(?=$)', 1)
   if matchPos = 0 and regex.flowStepsExceeded = true and instring('maxFlowSteps', regex.lastError.getValue(), 1, 1)
      passCount += 1
   else
@@ -17140,6 +17173,7 @@
      LogIt('1.20 flow flag d Failed: expected count=[1] flowStepsExceeded=[1], got count=[' & count & '] flowStepsExceeded=[' & regex.flowStepsExceeded & ']')
      stop('1.20 flow flag d Failed')
   end
+  regex.maxFlowSteps = i
 
 ! <<< version 1.20 tests end
 
@@ -17387,20 +17421,20 @@
 
 ? st.trace('----------------------------> 1.21 review: 12. Unsupported escapes outside a class compile as plain letters')
   m = regex.compileRegex('\p{{L}+')
-  if m = false
+  if m and regex.findPos('12ab') = 3
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & '12.1' & ' ' & '\p{{L}+ -> compile error' & ' Failed: ' & 'compiled, lastError = [' & regex.lastError.getValue() & ']')
+     LogIt('1.21 review ' & '12.1' & ' ' & '\p{{L}+ finds letters' & ' Failed: ' & 'compiled, lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & '12.1' & ' Failed')
   end
 
   m = regex.compileRegex('\Qa.b\E')
-  if m = false
+  if m and regex.findPos('axba.b') = 4
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & '12.2' & ' ' & '\Qa.b\E -> compile error (or supported)' & ' Failed: ' & 'compiled, lastError = [' & regex.lastError.getValue() & ']')
+     LogIt('1.21 review ' & '12.2' & ' ' & '\Qa.b\E finds a.b only' & ' Failed: ' & 'compiled, lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & '12.2' & ' Failed')
   end
 
@@ -17520,14 +17554,14 @@
      LogIt('1.21 review ' & 'E3' & ' ' & '^(?:(?!(?:a|ab)+c).)+ on ab x60 c -> no match, or recursionExceeded set' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & 'E3' & ' Failed')
   end
-  ! control: the depth fallback that FINDS a match is still trusted
+  ! the same group outside a lookahead: at this depth there is no match, and lastError says that one may have been missed
   regex.compileRegex('^(?:a|ab)+c')
   matchPos = regex.findPos(stTmp2)
-  if matchPos = 0 or matchPos = 1
+  if matchPos = 0 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'E3b' & ' ' & '^(?:a|ab)+c on ab x60 c, depth 50 -> no wrong match (control)' & ' Failed: ' & 'findPos = ' & matchPos)
+     LogIt('1.21 review ' & 'E3b' & ' ' & '^(?:a|ab)+c on ab x60 c, depth 50 -> no match, and lastError says that the limit was reached' & ' Failed: ' & 'findPos = ' & matchPos & ' lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & 'E3b' & ' Failed')
   end
   regex.maxRecursionDepth = n
@@ -17710,11 +17744,11 @@
      stop('1.21 review ' & 'E9c' & ' Failed')
   end
   m = regex.compileRegex('[\p{{L}]')
-  if m = false
+  if m and regex.findPos('12ab') = 3
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'E9g' & ' ' & '[\p{{L}] -> compile error' & ' Failed: ' & 'compileRegex returned ' & m)
+     LogIt('1.21 review ' & 'E9g' & ' ' & '[\p{{L}] finds letters' & ' Failed: ' & 'compileRegex returned ' & m)
      stop('1.21 review ' & 'E9g' & ' Failed')
   end
   m = regex.compileRegex('[a\q-z]')
@@ -17945,14 +17979,14 @@
 ? st.trace('----------------------------> 1.21 review: C. From the deep dive of 1.21 (test numbers are its finding numbers)')
 
   i = regex.maxFlowSteps                           ! put back after this test
-  regex.maxFlowSteps = 1000
+  regex.maxFlowSteps = 50
   st.setValue(all('a', 22) & 'xbbbd')
   matchPos = regex.findPos(st, '(?:a+)+$|(?!(?:b)+c)b', 1)
   if matchPos = 24
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'C2.1' & ' ' & 'maxFlowSteps 1000: (?:a+)+$|(?!(?:b)+c)b on a*22 x bbbd -> 24' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
+     LogIt('1.21 review ' & 'C2.1' & ' ' & 'maxFlowSteps 50: (?:a+)+$|(?!(?:b)+c)b on a*22 x bbbd -> 24' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & 'C2.1' & ' Failed')
   end
   matchPos = regex.findPos(st, '(?:a+)+$|b(?<<!(?:a)+x)', 1)
@@ -17969,7 +18003,7 @@
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'C2.3' & ' ' & 'maxFlowSteps 1000: a limit reached INSIDE the lookaround is still not trusted: ^(?!(?:a+)+x) -> no match' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     LogIt('1.21 review ' & 'C2.3' & ' ' & 'maxFlowSteps 50: a limit reached INSIDE the lookaround is still not trusted: ^(?!(?:a+)+x) -> no match' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
      stop('1.21 review ' & 'C2.3' & ' Failed')
   end
   regex.maxFlowSteps = i
@@ -18180,12 +18214,12 @@
   ! a limit on the work at one place (maxMatchSteps), lowered here so the test is quick
   regex.maxMatchSteps = 100000
   st.setValue('b' & all('a', 22) & 'c')
-  matchPos = regex.findPos(st, '(?:a|a){{22}b', 1)
+  matchPos = regex.findPos(st, '(?:a|ab?){{22}b', 1)
   if matchPos = 0 and regex.recursionExceeded and instring('maxMatchSteps', regex.lastError.getValue(), 1, 1)
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'C3.1' & ' ' & 'maxMatchSteps 100000: (?:a|a){{22}b on b a*22 c -> no match, recursionExceeded set, lastError says maxMatchSteps' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
+     LogIt('1.21 review ' & 'C3.1' & ' ' & 'maxMatchSteps 100000: (?:a|ab?){{22}b on b a*22 c -> no match, recursionExceeded set, lastError says maxMatchSteps' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded & ' lastError = [' & regex.lastError.getValue() & ']')
      stop('1.21 review ' & 'C3.1' & ' Failed')
   end
   st.setValue('b' & all('a', 22) & 'b')
@@ -18198,12 +18232,12 @@
      stop('1.21 review ' & 'C3.3' & ' Failed')
   end
   st.setValue('b' & all('a', 10) & 'b')
-  matchPos = regex.findPos(st, '(?:a|a){{10}b', 1)
+  matchPos = regex.findPos(st, '(?:a|ab?){{10}b', 1)
   if matchPos = 2 and ~regex.recursionExceeded
      passCount += 1
   else
      errCount += 1
-     LogIt('1.21 review ' & 'C3.2' & ' ' & 'maxMatchSteps 100000: (?:a|a){{10}b on b a*10 b -> 2, no flag (control)' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
+     LogIt('1.21 review ' & 'C3.2' & ' ' & 'maxMatchSteps 100000: (?:a|ab?){{10}b on b a*10 b -> 2, no flag (control)' & ' Failed: ' & 'findPos = ' & matchPos & ' recursionExceeded = ' & regex.recursionExceeded)
      stop('1.21 review ' & 'C3.2' & ' Failed')
   end
   regex.maxMatchSteps = 10000000
@@ -18359,11 +18393,12121 @@
   end
 ! <<< version 1.21 tests end
 
+! >>> version 1.22 tests start
+!===============================================================================
+! VERSION 1.22 TESTS
+!===============================================================================
+? st.trace('----------------------------> 1.22: possessive groups inside a lookbehind')
+  st.setValue('aabc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=(?:a|ab){{2}+)c', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 1.1 (?<<=(?:a|ab){{2}+)c on aabc -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('123x')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=^(?:\d|\d\d){{2}+)x', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 1.2 (?<<=^(?:\d|\d\d){{2}+)x on 123x -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('123x')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<!^(?:\d|\d\d){{2}+)x', matchPos, matchEnd))
+  if matchPos = 4 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 1.3 (?<<!^(?:\d|\d\d){{2}+)x on 123x -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a possessive count of 2 or more on a long text')
+  st.setValue('ab' & all('c', 4000))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:a|ab|c){{2,}+$', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 4002 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 2.1 ^(?:a|ab|c){{2,}+$ on ab and 4000 c -> 1 to 4002 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabc' & all('a', 4000) & 'c')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'x(?:a|ab|bc){{2,}+c', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 4005 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 2.2 x(?:a|ab|bc){{2,}+c on xabc, 4000 a, c -> 1 to 4005 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abbc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(a)|(b)){{2,3}+(c)?', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 2.3 (?:(a)|(b)){{2,3}+(c)? on abbc -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a negative lookahead or lookbehind on a long text')
+  st.setValue(all('ab', 3000))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?!(?:a|b)+c)', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 3.1 ^(?!(?:a|b)+c) on 1500 times ab -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('ab', 3000) & 'c')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?!(?:a|b)+c)', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 3.2 ^(?!(?:a|b)+c) on 1500 times ab, c -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('"' & all('abcdefgh', 4000))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?!"(?:[^"\\]|\\.)*"$).', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 3.3 ^(?!"(?:[^"\\]|\\.)*"$). on a quote and 4000 letters -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 1164) & 'ddddd!')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:a|bc)*d(?>\w\w\w\w!|\w)(?:\w){{2}d', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 3.4 ^(?:a|bc)*d(?>\w\w\w\w!|\w)(?:\w){{2}d on 1164 a and ddddd! -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 1164) & 'ddddd!')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:a|bc)*(?!\w\w\w\w\w!)(?:\w|-){{2}', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1165
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 3.5 ^(?:a|bc)*(?!\w\w\w\w\w!)(?:\w|-){{2} on 1164 a and ddddd! -> 1 to 1165 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a counted group inside a repeated group, on a long text')
+  st.setValue(all('a', 1175))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:[a-z]|(?:\d\d){{2})+$', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1175
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 4.1 ^(?:[a-z]|(?:\d\d){{2})+$ on 1175 a -> 1 to 1175 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('abcd ', 1500))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:\w|\s|(?:\r\n){{2})+$', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1500
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 4.2 ^(?:\w|\s|(?:\r\n){{2})+$ on 300 times abcd and a blank -> 1 to 1500 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('10.20.30.40;', 3600) & '!')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(?:\d{{1,3}\.){{3}\d{{1,3};)+!', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3601
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 4.3 (?:(?:\d{{1,3}\.){{3}\d{{1,3};)+! on 300 addresses and ! -> 1 to 3601 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('7', 1200))
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^(?:\w|\d){{1200}$', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1200
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 4.4 ^(?:\w|\d){{1200}$ on 1200 times 7 -> 1 to 1200 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a warning is kept by matchAll')
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 120) & 'c abc abc')
+  count = regex.matchAllRegex(st, '(?:a|ab)+c', 1, true)
+  if count = 3 and instring('maxRecursionDepth', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 5.1 depth 50: matchAll (?:a|ab)+c on 60 times ab, c abc abc -> lastError says that the limit was reached Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.maxRecursionDepth = n
+  st.setValue('abc abc')
+  count = regex.matchAllRegex(st, '(?:a|ab)+c', 1, true)
+  if count = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 5.2 the next search clears the message Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: names of groups')
+  st.setValue('ab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<n>a){{0}(?<<n>b)', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.1 (?<<n>a){{0}(?<<n>b) on ab -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('''abc''')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(?<<q>")|(?<<q>''))\w+\k<<q>', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.2 (?:(?<<q>")|(?<<q>''))\w+\k<<q> on ''abc'' -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('''abc"')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(?<<q>")|(?<<q>''))\w+\k<<q>', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.3 (?:(?<<q>")|(?<<q>''))\w+\k<<q> on ''abc" -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('''abc''')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<q>")\w+\k<<q>|(?<<q>'')\w+\k<<q>', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.4 (?<<q>")\w+\k<<q>|(?<<q>'')\w+\k<<q> on ''abc'' -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbbc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(?<<n>a)|(?<<n>b))\k<<n>{{2}c', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.5 (?:(?<<n>a)|(?<<n>b))\k<<n>{{2}c on bbbc -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bxc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:(?<<n>a)|(?<<n>b))x(?!\k<<n>)c', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.6 (?:(?<<n>a)|(?<<n>b))x(?!\k<<n>)c on bxc -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abb')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<n>a){{0}(?<<n>b)\k<<n>', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.7 (?<<n>a){{0}(?<<n>b)\k<<n> on abb -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  count = regex.replace(st, '(b)', '[${{0000000001}]', 1)
+  if st.getValue() = 'a[b]c'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.8 replace (b) by [${{0000000001}] Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(?<<2a>x)(?<<1a>y)', 1, false, '2a')
+  if count = 2 and st.getLine(1) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.9 matchAll of group 2a: a name may start with a digit Failed: ' & count & ' ' & st.getLine(1))
+     do TestFailed
+  end
+  regex.compileRegex('(a)(?<<n>b)')
+  if regex.getGroupIndex('') = 0 and regex.getGroupIndex('n') = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 6.10 getGroupIndex of an empty name is 0 Failed: ' & regex.getGroupIndex(''))
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a comment between a character and its quantifier')
+  st.setValue('abbb')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'ab(?#c)*', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 7.1 ab(?#c)* on abbb -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'ab(?#c){{2}', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 7.2 ab(?#c){{2} on abab -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('color')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'colou(?#optional)?r', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 7.3 colou(?#optional)?r on color -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: character classes')
+  st.setValue('Mary Smith')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '^[ -[:alpha:]]+$', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 10
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.1 ^[ -[:alpha:]]+$ on Mary Smith -> 1 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x=5')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[+-[:digit:]]', matchPos, matchEnd))
+  if matchPos = 3 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.2 [+-[:digit:]] on x=5 -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('my_name-1')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[_-[:alnum:]]+', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 9
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.3 [_-[:alnum:]]+ on my_name-1 -> 1 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x+5-')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[\x2b-[:digit:]]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.4 [\x2b-[:digit:]]+ on x+5- -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x+5-[')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[+-[]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.5 [+-[]+ on x+5-[ -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bB1')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?i)[[:^upper:]]', matchPos, matchEnd))
+  if matchPos = 3 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.6 (?i)[[:^upper:]] on bB1 -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bB1')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?i)[[:^lower:]]', matchPos, matchEnd))
+  if matchPos = 3 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.7 (?i)[[:^lower:]] on bB1 -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('1b')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?i)[^[:^upper:]]', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.8 (?i)[^[:^upper:]] on 1b -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('Bb')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:^upper:]]', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.9 [[:^upper:]] on Bb -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  m = regex.compileRegex('[[:digit :]]')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 8.10 a blank after a POSIX name is refused Failed: ' & m)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a CR LF is one line break in a lookbehind')
+  st.setValue('<13,10>')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=\R)\n', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 9.1 (?<<=\R)\n on CR LF -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('<13,10>')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<!\R)\n', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 9.2 (?<<!\R)\n on CR LF -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<13,10>b')
+  count = regex.replace(st, '(?<<=\R)', '> ', 1)
+  if st.getValue() = 'a<13,10>> b'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 9.3 replace (?<<=\R) by >  Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: very large counts')
+  st.setValue('c')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:[ab]{{65536}){{65535}|(?<<!c)\z', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 10.1 (?:[ab]{{65536}){{65535}|(?<<!c)\z on c -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xaab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=x(?:a{{0,65536}){{0,65536})b', matchPos, matchEnd))
+  if matchPos = 4 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 10.2 (?<<=x(?:a{{0,65536}){{0,65536})b on xaab -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xaab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<!x(?:a{{0,65536}){{0,65536})b', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 10.3 (?<<!x(?:a{{0,65536}){{0,65536})b on xaab -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: text that only looks like a tag in a replacement')
+  st.setValue('a')
+  count = regex.replace(st, '(?<<n>a)', '${{ $1 ${{n}!', 1)
+  if st.getValue() = '${{ a a!'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 11.1 replace (?<<n>a) by ${{ $1 ${{n}! Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+  st.setValue('xaby')
+  count = regex.replace(st, '(?<<n>a)(b)', '`${{a b}` $1', 1)
+  if st.getValue() = 'x`${{a b}` ay'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 11.2 replace (?<<n>a)(b) by `${{a b}` $1 Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+  st.setValue('xa')
+  count = regex.replace(st, '(?<<n>a)', '[${{1.5}]', 1)
+  if st.getValue() = 'x[]'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 11.3 replace (?<<n>a) by [${{1.5}] Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a long list of alternatives')
+  stPattern.setValue('^(?:w1')
+  loop i = 2 to 3600
+    stPattern.append('|w' & i)
+  end
+  stPattern.append(')$')
+  st.setValue('w3590')
+  regex.compileRegex(stPattern)
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 12.1 a list of 3600 words finds the 3590th Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a pattern with nothing to match')
+  matchPos = regex.findPos('abc', '(?i-x)', 1)
+  if matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 12.2 (?i-x) finds the empty text at 1 Failed: ' & matchPos)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: the limit flags and messages speak of the last search')
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 40
+  st.setValue(all('ab', 600))
+  matchPos = regex.findPos(st, '^(?!(?:a|ab)+d)', 1)
+  m = regex.recursionExceeded
+  matchPos = regex.findPos(st, 0)
+  x = regex.recursionExceeded
+  matchPos = regex.findPos(st, 1)
+  regex.maxRecursionDepth = n
+  if m and ~x
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 13.1 a refused start clears the flag Failed: ' & m & ' ' & x)
+     do TestFailed
+  end
+  regex.compileRegex('a')
+  st.setValue('b a')
+  matchPos = regex.findPos(st, 0)
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 13.2 the message about start 0 goes with the next search Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a pattern that starts with an unlimited repetition')
+  st.setValue('abc def ghi7')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\w+\d', matchPos, matchEnd))
+  if matchPos = 9 and matchEnd = 12
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.1 \w+\d on abc def ghi7 -> 9 to 12 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc x')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\w{{3,}\d|x', matchPos, matchEnd))
+  if matchPos = 5 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.2 \w{{3,}\d|x on abc x -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa<10>c1b')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '.*?[0-9]b', matchPos, matchEnd))
+  if matchPos = 5 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.3 .*?[0-9]b on aaa LF c1b -> 5 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc-X')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\w*X', matchPos, matchEnd))
+  if matchPos = 5 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.4 \w*X on abc-X -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a  b  ')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\s+$', matchPos, matchEnd))
+  if matchPos = 5 and matchEnd = 6
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.5 \s+$ on a  b   -> 5 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 20000))
+  startTime = clock()
+  matchPos = regex.findPos(st, '\w+\d', 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 14.6 \w+\d on 20000 letters is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a quantifier straight after {{0}')
+  m = regex.compileRegex('a{{0}{{2}')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 15.1 a{{0}{{2} is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('(a{{0}{{2})')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 15.2 (a{{0}{{2}) is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('x|a{{0}{{2}')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 15.3 x|a{{0}{{2} is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('bb')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'a{{0}b{{2}', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 15.4 a{{0}b{{2} on bb -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x{{2}')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '{{2}', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 15.5 {{2} on x{{2} -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a blank or a comment before the + or ? of a quantifier')
+  st.setValue('aaa')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?x) a + + a', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.1 (?x) a + + a on aaa -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?x) a + ?', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.2 (?x) a + ? on aaa -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'a+(?#c)+a', matchPos, matchEnd))
+  if matchPos = 0 and matchEnd = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.3 a+(?#c)+a on aaa -> no match Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'a{{1,3}(?#c)?', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.4 a{{1,3}(?#c)? on aaa -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?x) (?:a|b) {{1,2} ? c', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.5 (?x) (?:a|b) {{1,2} ? c on abc -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  m = regex.compileRegex('(?x) a+ # many<13,10> + a')
+  matchPos = regex.findPos('aaa', 1)
+  if m and matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.6 a # comment between a+ and its + Failed: ' & m & ' ' & matchPos)
+     do TestFailed
+  end
+  m = regex.compileRegex('(?x) a {{2} {{3}')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 16.7 (?x) a {{2} {{3} is refused Failed: ' & m)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a hyphen after a set, POSIX names')
+  st.setValue('.5-/.')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[\d--/]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.1 [\d--/]+ on .5-/. -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('.a-/.')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:alpha:]--/]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.2 [[:alpha:]--/]+ on .a-/. -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x -a')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[\s-a]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.3 [\s-a]+ on x -a -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x.-/')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[a-c--/]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.4 [a-c--/]+ on x.-/ -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  m = regex.compileRegex('[[.a.]]')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.5 [[.a.]] is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('[^x[=a=]]')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.6 [^x[=a=]] is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('x[.')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[.]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.7 [[.]+ on x[. -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x[=')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[=]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.8 [[=]+ on x[= -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x[.a')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[\[.a.]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.9 [\[.a.]+ on x[.a -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab<1,127>c')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:cntrl:]]+', matchPos, matchEnd))
+  if matchPos = 3 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.10 [[:cntrl:]]+ on ab 01 7F c -> 3 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(' a~<127>')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:graph:]]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.11 [[:graph:]]+ on blank a~ 7F -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('<31>a ~<127>')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:print:]]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.12 [[:print:]]+ on 1F a blank ~ 7F -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('<128,1>a<127,129>')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:ascii:]]+', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.13 [[:ascii:]]+ on 80 01 a 7F 81 -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab<10,233>c')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '[[:^print:]]+', matchPos, matchEnd))
+  if matchPos = 3 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 17.14 [[:^print:]]+ on ab LF E9 c -> 3 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: backslash 0 before a digit')
+  m = regex.compileRegex('\012')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 18.1 \012 is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('[\012]')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 18.2 [\012] is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('[a\00]')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 18.3 [a\00] is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('a<0>b')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, 'a\0b', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 18.4 a\0b on a 00 b -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('<0>1')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\x001', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 18.5 \x001 on 00 1 -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: lookbehinds of any length')
+  st.setValue('ab=12')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=\w+=)\d+', matchPos, matchEnd))
+  if matchPos = 4 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.1 (?<<=\w+=)\d+ on ab=12 -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('nam:x name:  bob')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=name:\s*)\w+', matchPos, matchEnd))
+  if matchPos = 14 and matchEnd = 16
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.2 (?<<=name:\s*)\w+ on nam:x name:  bob -> 14 to 16 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bx aBbx')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?i)(?<<=AB+)x', matchPos, matchEnd))
+  if matchPos = 7 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.3 (?i)(?<<=AB+)x on bx aBbx -> 7 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('cd abcd')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=(?:ab|c){{2,})d', matchPos, matchEnd))
+  if matchPos = 7 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.4 (?<<=(?:ab|c){{2,})d on cd abcd -> 7 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a=1 =2')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<!\w=)\b\d', matchPos, matchEnd))
+  if matchPos = 6 and matchEnd = 6
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.5 (?<<!\w=)\b\d on a=1 =2 -> 6 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abx aax')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=(\w)\1+)x', matchPos, matchEnd))
+  if matchPos = 7 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.6 (?<<=(\w)\1+)x on abx aax -> 7 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xa<13,10,13,10>a')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=\R+)a', matchPos, matchEnd))
+  if matchPos = 7 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.7 (?<<=\R+)a on xa CR LF CR LF a -> 7 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a1,2')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<=^|,)\d', matchPos, matchEnd))
+  if matchPos = 4 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.8 (?<<=^|,)\d on a1,2 -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax abx bx')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?<<!a+b?)x', matchPos, matchEnd))
+  if matchPos = 9 and matchEnd = 9
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.9 (?<<!a+b?)x on ax abx bx -> 9 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('lorem ipsum dolor sit amet, ', 5000))
+  regex.compileRegex('(?<<=\w+=)\d+')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.10 (?<<=\w+=)\d+ on 5000 characters of plain text is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('lorem ipsum dolor sit amet, ', 5000))
+  regex.compileRegex('(?<<=name:\s*)\d+')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.11 (?<<=name:\s*)\d+ on 5000 characters of plain text is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('b', 5000) & 'x')
+  regex.compileRegex('(?<<=[ab]+c)x')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 19.12 (?<<=[ab]+c)x on 5000 b and x is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: counted and possessive groups')
+  st.setValue('bbb')
+  m = regex.compileRegex('b(\1b|){{2,3}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.1 b(\1b|){{2,3}+ on bbb -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbb')
+  m = regex.compileRegex('b(\1b|){{2,}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.2 b(\1b|){{2,}+ on bbb -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbb')
+  m = regex.compileRegex('^b(\1b|){{2,}+b$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.3 ^b(\1b|){{2,}+b$ on bbb -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbb')
+  m = regex.compileRegex('b(?:(\1b|)){{2,3}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.4 b(?:(\1b|)){{2,3}+ on bbb -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ba')
+  m = regex.compileRegex('(\1(?=\w)[ab]||(?>)[^a]?){{2,4}+\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.5 (\1(?=\w)[ab]||(?>)[^a]?){{2,4}+\1 on ba -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 8
+  st.setValue('bbbabaaba')
+  m = regex.compileRegex('(a|b)(\1\2|){{2,}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = 'b' and regex.getGroup(2) = '' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.6 (a|b)(\1\2|){{2,}+ on bbbabaaba -> 1 to 2, maxRecursionDepth 8 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 8
+  x = regex.maxFlowSteps
+  regex.maxFlowSteps = 20
+  st.setValue('abcaBb')
+  m = regex.compileRegex('(?i)((\1)\w|){{2,}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  regex.maxFlowSteps = x
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = '' and regex.getGroup(2) = '' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.7 (?i)((\1)\w|){{2,}+ on abcaBb -> 1 to 1, maxRecursionDepth 8, maxFlowSteps 20 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abab')
+  m = regex.compileRegex('(a|b){{2,3}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.8 (a|b){{2,3}+ on abab -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abac')
+  m = regex.compileRegex('(?:a|ab){{2,3}+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.9 (?:a|ab){{2,3}+c on abac -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(a|){{2,5}+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.10 (a|){{2,5}+b on aab -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a.b.c.;', 2240) & '!')
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:[a-z]\.){{3};){{320}!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 2241 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.11 ^(?:(?:[a-z]\.){{3};){{320}! on a.b.c.;a.b.c.;a.b.c.;a.b... (2241 characters) -> 1 to 2241 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a.b.c.;', 2240) & '!')
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:[a-z]\.){{3};){{320}+!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 2241 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.12 ^(?:(?:[a-z]\.){{3};){{320}+! on a.b.c.;a.b.c.;a.b.c.;a.b... (2241 characters) -> 1 to 2241 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('12345678-', 2700))
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:\d\d){{4}-){{300}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 2700 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.13 ^(?:(?:\d\d){{4}-){{300}$ on 12345678-12345678-123456... (2700 characters) -> 1 to 2700 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('12,34,56,78,<10>', 3250))
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:\d\d,){{4}\n){{250}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 3250 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.14 ^(?:(?:\d\d,){{4}\n){{250}$ on 12,34,56,78, LF 12,34,56,78... (3250 characters) -> 1 to 3250 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab', 7200))
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:ab){{2}){{1800}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 7200 and regex.lastError.getValue() = '' and timeTaken < 2000
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.15 ^(?:(?:ab){{2}){{1800}$ on abababababababababababab... (7200 characters) -> 1 to 7200 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a.b.c.;a.b.c.;x', 4500) & '!')
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:(?:[a-z]\.){{3};){{2}x){{300}!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 4501 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.16 ^(?:(?:(?:[a-z]\.){{3};){{2}x){{300}! on a.b.c.;a.b.c.;xa.b.c.;a.... (4501 characters) -> 1 to 4501 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('12,34,56,78,<10>', 3900))
+  startTime = clock()
+  m = regex.compileRegex('^(?=((?:(?:\d\d,){{4}\n){{300}))\1$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 3900 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.17 ^(?=((?:(?:\d\d,){{4}\n){{300}))\1$ on 12,34,56,78, LF 12,34,56,78... (3900 characters) -> 1 to 3900 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a.b.c.;', 2240) & '!')
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:[a-z]\.){{3}(?:;|;;)){{320}!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 2241 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1) and timeTaken < 2000
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.18 ^(?:(?:[a-z]\.){{3}(?:;|;;)){{320}! on a.b.c.;a.b.c.;a.b.c.;a.b... (2241 characters) -> 1 to 2241 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 60
+  st.setValue('D.C.E.;;B.C.E.;;A.E.D.;C.D.A.;;C.C.D.;;E.D.A.;;D.D.C.;B.C.E.;B.B.C.;;A.E.B.;D.A.B.;;')
+  m = regex.compileRegex('(?i)^(?:(?:[a-z]\.){{3}(?:;|;;)){{10}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 76 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.19 (?i)^(?:(?:[a-z]\.){{3}(?:;|;;)){{10} on D.C.E.;;B.C.E.;;A.E.D.;C... (84 characters) -> 1 to 76, maxRecursionDepth 60 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a.b.c.;', 2233) & 'a.b.c;!')
+  startTime = clock()
+  m = regex.compileRegex('^(?:(?:[a-z]\.){{3};){{320}!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 20.20 ^(?:(?:[a-z]\.){{3};){{320}! on a.b.c.;a.b.c.;a.b.c.;a.b... (2240 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: repeated groups that can match in one way only')
+  st.setValue(all('ab,', 3510))
+  startTime = clock()
+  m = regex.compileRegex('^(?:\w+,)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 3510 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.1 ^(?:\w+,)+$ on ab,ab,ab,ab,ab,ab,ab,ab,... (3510 characters) -> 1 to 3510 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('12,34<10>', 7200))
+  startTime = clock()
+  m = regex.compileRegex('^(?:\d+,\d+\n)+\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 7200 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.2 ^(?:\d+,\d+\n)+\z on 12,34 LF 12,34 LF 12,34 LF 12,34 LF ... (7200 characters) -> 1 to 7200 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a1', 800))
+  m = regex.compileRegex('^(?:(\d)|([a-z]))+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 800 and regex.getGroup(1) = '1' and regex.getGroup(2) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.3 ^(?:(\d)|([a-z]))+$ on a1a1a1a1a1a1a1a1a1a1a1a1... (800 characters) -> 1 to 800 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('ab1', 2400))
+  startTime = clock()
+  m = regex.compileRegex('^(?:(\d)|[a-z])+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 2400 and regex.getGroup(1) = '1' and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.4 ^(?:(\d)|[a-z])+$ on ab1ab1ab1ab1ab1ab1ab1ab1... (2400 characters) -> 1 to 2400 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab,', 3510))
+  startTime = clock()
+  m = regex.compileRegex('^(?:(\w+),)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 3510 and regex.getGroup(1) = 'ab' and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.5 ^(?:(\w+),)+$ on ab,ab,ab,ab,ab,ab,ab,ab,... (3510 characters) -> 1 to 3510 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab,', 12000) & '-')
+  startTime = clock()
+  m = regex.compileRegex('^(?!(?:\w+,)+!)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.6 ^(?!(?:\w+,)+!) on ab,ab,ab,ab,ab,ab,ab,ab,... (12001 characters) -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a1', 4000) & '-')
+  startTime = clock()
+  m = regex.compileRegex('^(?!(?:(\d)|([a-z]))+$)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 0 and regex.getGroup(1) = '' and regex.getGroup(2) = '' and regex.lastError.getValue() = '' and timeTaken < 2000
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.7 ^(?!(?:(\d)|([a-z]))+$) on a1a1a1a1a1a1a1a1a1a1a1a1... (4001 characters) -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab\"', 6000))
+  startTime = clock()
+  m = regex.compileRegex('^(?:[^"\\]++|\\.)*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 6000 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.8 ^(?:[^"\\]++|\\.)*$ on ab\"ab\"ab\"ab\"ab\"ab\"... (6000 characters) -> 1 to 6000 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('abc<10>', 6800))
+  startTime = clock()
+  m = regex.compileRegex('^(?:[^\n]*\n)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 6800 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.9 ^(?:[^\n]*\n)+$ on abc LF abc LF abc LF abc LF abc LF abc LF ... (6800 characters) -> 1 to 6800 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(',abcx')
+  m = regex.compileRegex('(?:,\w+)+\wx')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.10 (?:,\w+)+\wx on ,abcx -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab_c_')
+  m = regex.compileRegex('^(?:\w+_)+c_$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.11 ^(?:\w+_)+c_$ on ab_c_ -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aA,aaa,')
+  m = regex.compileRegex('(?i)^(?:a+A,)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.12 (?i)^(?:a+A,)+$ on aA,aaa, -> 1 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<10>b<10>')
+  m = regex.compileRegex('(?s)^(?:.*\n)+b\n$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.13 (?s)^(?:.*\n)+b\n$ on a LF b LF  -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaab')
+  m = regex.compileRegex('^(?:a+(?:b|a))+b$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.14 ^(?:a+(?:b|a))+b$ on aaab -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abad')
+  m = regex.compileRegex('^(?:(a+)b|(a)d)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.15 ^(?:(a+)b|(a)d)+$ on abad -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('y1y')
+  m = regex.compileRegex('^(?:\d*y|[a-z])+1y$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.16 ^(?:\d*y|[a-z])+1y$ on y1y -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc,bc,')
+  m = regex.compileRegex('^(?:(\w+){{2},)+bc,$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.17 ^(?:(\w+){{2},)+bc,$ on abc,bc, -> 1 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab,cd,ef,')
+  m = regex.compileRegex('^(?:(\w+),)+(\w+),$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 9 and regex.getGroup(1) = 'cd' and regex.getGroup(2) = 'ef' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.18 ^(?:(\w+),)+(\w+),$ on ab,cd,ef, -> 1 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab,cd,cd')
+  m = regex.compileRegex('(?:(\w+),)+\1$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 8 and regex.getGroup(1) = 'cd' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.19 (?:(\w+),)+\1$ on ab,cd,cd -> 1 to 8 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('"a"b"x')
+  m = regex.compileRegex('"((?:[^"\\]|\\.)*)"x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.getGroup(1) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 21.20 "((?:[^"\\]|\\.)*)"x on "a"b"x -> 3 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: a pattern that starts with a repetition, more')
+  st.setValue('xab-ab')
+  m = regex.compileRegex('(\w+)-\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.getGroup(1) = 'ab' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.1 (\w+)-\1 on xab-ab -> 2 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab!X')
+  m = regex.compileRegex('(?:\w+|b.)X')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.2 (?:\w+|b.)X on ab!X -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a1b2X')
+  m = regex.compileRegex('(?>\w+?\d)X')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.3 (?>\w+?\d)X on a1b2X -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab1')
+  m = regex.compileRegex('(?:\w+?){{1}+1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.4 (?:\w+?){{1}+1 on ab1 -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab1')
+  m = regex.compileRegex('\B\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.5 \B\w+\d on ab1 -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('b <10> a')
+  m = regex.compileRegex('(?m)^\s+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.6 (?m)^\s+a on b  LF  a -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?:\w+-)*b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.7 (?:\w+-)*b on ab -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaaaa1')
+  m = regex.compileRegex('(?:aa)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.8 (?:aa)+\d on aaaaa1 -> 2 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 4000))
+  startTime = clock()
+  m = regex.compileRegex('a+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.9 a+\d on aaaaaaaaaaaaaaaaaaaaaaaa... (4000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a', 4000))
+  startTime = clock()
+  m = regex.compileRegex('(\w+)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.10 (\w+)\d on aaaaaaaaaaaaaaaaaaaaaaaa... (4000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a', 4000) & ' x =')
+  startTime = clock()
+  m = regex.compileRegex('(?<<name>[a-z]+)\s*=')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 4002 and matchEnd = 4004 and regex.getGroup(1) = 'x' and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.11 (?<<name>[a-z]+)\s*= on aaaaaaaaaaaaaaaaaaaaaaaa... (4004 characters) -> 4002 to 4004 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a', 4000))
+  startTime = clock()
+  m = regex.compileRegex('\s*\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.12 \s*\w+\d on aaaaaaaaaaaaaaaaaaaaaaaa... (4000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('<13,10>', 4000) & 'a')
+  startTime = clock()
+  m = regex.compileRegex('\R+\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.13 \R+\z on  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF  CR  LF ... (4001 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab', 4000))
+  startTime = clock()
+  m = regex.compileRegex('(?:ab)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.14 (?:ab)+\d on abababababababababababab... (4000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('lorem ipsum dolor ', 3960))
+  startTime = clock()
+  m = regex.compileRegex('(?:[a-z]+ )+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.15 (?:[a-z]+ )+\d on lorem ipsum dolor lorem ... (3960 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('a<13,10>')
+  m = regex.compileRegex('\R*(?<<=\r)\n\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.16 \R*(?<<=\r)\n\z on a CR  LF  -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaaaaaaaa----')
+  m = regex.compileRegex('(?:a){{2}(?:\s++a*)?-')
+  matchPos = regex.findPos(st, 5)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.17 (?:a){{2}(?:\s++a*)?- on aaaaaaaaa---- -> 8 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ababababab')
+  m = regex.compileRegex('(?:.{{2}+)$\b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 9 and matchEnd = 10 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.18 (?:.{{2}+)$\b on ababababab -> 9 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('11111')
+  m = regex.compileRegex('(\S*?[a-c1]){{2}+\b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.getGroup(1) = '1' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.19 (\S*?[a-c1]){{2}+\b on 11111 -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaaabbbb')
+  m = regex.compileRegex('-?(?:(?:\w+?\D)+?){{2}+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 8 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 22.20 -?(?:(?:\w+?\D)+?){{2}+$ on aaaabbbb -> 5 to 8 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: the first character after an anchor or a lookbehind')
+  st.free()
+  m = regex.compileRegex('\bfoo')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.1 the first characters of \bfoo -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('(?<<=\$)\d+')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.2 the first characters of (?<<=\$)\d+ -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('\Kfoo')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.3 the first characters of \Kfoo -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('(?m)^#\w+')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.4 the first characters of (?m)^#\w+ -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('a?\b(?:b|c)d')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.5 the first characters of a?\b(?:b|c)d -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('\b')
+  if m and regex.hasFirstCharSet = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.6 the first characters of \b -> not known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('(?<<=a)b?')
+  if m and regex.hasFirstCharSet = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.7 the first characters of (?<<=a)b? -> not known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('\b(?:a|)c')
+  if m and regex.hasFirstCharSet = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.8 the first characters of \b(?:a|)c -> known Failed: ' & m & ' ' & regex.hasFirstCharSet)
+     do TestFailed
+  end
+  st.setValue('ab b xb')
+  count = regex.matchAllRegex(st, '\b(a)?b', 1, true)
+  if count = 2 and st.getLine(1) = '1' and st.getLine(2) = '2' and st.getLine(3) = '4' and st.getLine(4) = '4' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.9 matchAll \b(a)?b on ab b xb -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab a')
+  count = regex.matchAllRegex(st, '(?<<=a)b?', 1, true)
+  if count = 2 and st.getLine(1) = '2' and st.getLine(2) = '2' and st.getLine(3) = '5' and st.getLine(4) = '4' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.10 matchAll (?<<=a)b? on ab a -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('foo afoo xfoo')
+  count = regex.matchAllRegex(st, '(?<<!a)\Kfoo|x', 1, true)
+  if count = 3 and st.getLine(1) = '1' and st.getLine(2) = '3' and st.getLine(3) = '10' and st.getLine(4) = '10' and st.getLine(5) = '11' and st.getLine(6) = '13' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.11 matchAll (?<<!a)\Kfoo|x on foo afoo xfoo -> 3 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a aaa')
+  m = regex.compileRegex('a.*aa.*aa')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.12 a.*aa.*aa on a aaa -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a aaaa')
+  m = regex.compileRegex('a.*aa.*aa')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.13 a.*aa.*aa on a aaaa -> 1 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a1b1 a1b1c a1b a22b33c c')
+  count = regex.matchAllRegex(st, 'a(\d+)b\d+c', 1, true)
+  if count = 2 and st.getLine(1) = '6' and st.getLine(2) = '10' and st.getLine(3) = '16' and st.getLine(4) = '22' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.14 matchAll a(\d+)b\d+c on a1b1 a1b1c a1b a22b33c c -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a1b1 ', 50000) & 'c')
+  regex.compileRegex('a\d+b\d+c')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  n = clock() - startTime     ! the time for half the text
+  st.setValue(all('a1b1 ', 100000) & 'c')
+  startTime = clock()
+  m = regex.compileRegex('a\d+b\d+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and (timeTaken < 100 or timeTaken < 3 * n)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.15 a\d+b\d+c on a1b1 a1b1 a1b1 a1b1 a1b1... (100001 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('a1B1C a1B1 c a2b2c')
+  m = regex.compileRegex('a\d+(?i)b\d+(?-i)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 14 and matchEnd = 18 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.16 a\d+(?i)b\d+(?-i)c on a1B1C a1B1 c a2b2c -> 14 to 18 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ba')
+  m = regex.compileRegex('^a|a')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.17 ^a|a on ba -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ba')
+  m = regex.compileRegex('^a')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.18 ^a on ba -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bba')
+  m = regex.compileRegex('\Ga|a')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.19 \Ga|a on bba -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bba')
+  m = regex.compileRegex('\Ga')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 23.20 \Ga on bba -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: lookbehinds and captures in repeated groups')
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 100
+  st.setValue('x:' & all(' ', 300) & 'y')
+  m = regex.compileRegex('(?<<=:\s*)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxMatchSteps = n
+  if matchPos = 303 and matchEnd = 303 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.1 (?<<=:\s*)\w+ on x:                      ... (303 characters) -> 303 to 303, maxMatchSteps 100 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 100
+  st.setValue(all('bcd', 300) & '1 abc2')
+  m = regex.compileRegex('(?<<=a\w+)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxMatchSteps = n
+  if matchPos = 306 and matchEnd = 306 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.2 (?<<=a\w+)\d on bcdbcdbcdbcdbcdbcdbcdbcd... (306 characters) -> 306 to 306, maxMatchSteps 100 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbcx')
+  m = regex.compileRegex('(?<<=a?b*c)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.3 (?<<=a?b*c)x on bbcx -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bbc')
+  m = regex.compileRegex('(?<<=(?:|a)b+)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.4 (?<<=(?:|a)b+)c on bbc -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab1')
+  m = regex.compileRegex('(?<<=(?=b)\w+)1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.5 (?<<=(?=b)\w+)1 on ab1 -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<10>   bc')
+  m = regex.compileRegex('(?m)(?<<=^\s*)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.6 (?m)(?<<=^\s*)\w+ on a LF    bc -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xn12')
+  m = regex.compileRegex('(?i)(?<<=N\w*)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.7 (?i)(?<<=N\w*)\d on xn12 -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<13,10>bx')
+  m = regex.compileRegex('(?<<=\R\w*)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.8 (?<<=\R\w*)x on a CR  LF bx -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bac')
+  m = regex.compileRegex('(b)a(?<<=\1\w*)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.9 (b)a(?<<=\1\w*)c on bac -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('name:   x')
+  m = regex.compileRegex('(?<<=\bn\w*:\s*)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 9 and matchEnd = 9 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.10 (?<<=\bn\w*:\s*)\w+ on name:   x -> 9 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bccd')
+  m = regex.compileRegex('(?<<=(a|b)?c+)d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.11 (?<<=(a|b)?c+)d on bccd -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xb')
+  m = regex.compileRegex('(?<<=a*)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.12 (?<<=a*)b on xb -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('1 ab-')
+  m = regex.compileRegex('(?<<=(?:a|\d\s)\w*)-')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.13 (?<<=(?:a|\d\s)\w*)- on 1 ab- -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab1 c2')
+  m = regex.compileRegex('(?<<!a\w*)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.14 (?<<!a\w*)\d on ab1 c2 -> 6 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abbc')
+  m = regex.compileRegex('(?<<=[^a]b*|ab+)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.15 (?<<=[^a]b*|ab+)c on abbc -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcacb')
+  count = regex.matchAllRegex(st, '(?:(?=(a)(b)?)\w(c)?)+', 1, true)
+  if count = 2 and st.getLine(1) = '1' and st.getLine(2) = '1' and st.getLine(3) = '4' and st.getLine(4) = '5' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.16 matchAll (?:(?=(a)(b)?)\w(c)?)+ on abcacb -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abab')
+  m = regex.compileRegex('(?:(x){{0}(?=(a))a(b))+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = '' and regex.getGroup(2) = 'a' and regex.getGroup(3) = 'b' and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.17 (?:(x){{0}(?=(a))a(b))+ on abab -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abb')
+  m = regex.compileRegex('(?:(?<<=(\w)(\d)?)(b))+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = 'b' and regex.getGroup(2) = '' and regex.getGroup(3) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.18 (?:(?<<=(\w)(\d)?)(b))+ on abb -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xbar')
+  m = regex.compileRegex('\bfoo|bar')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.19 \bfoo|bar on xbar -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('zyw')
+  m = regex.compileRegex('(?:(?:x)?(?:y|z))+w')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.20 (?:(?:x)?(?:y|z))+w on zyw -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xfoo1 foo2')
+  m = regex.compileRegex('\bfoo\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 10 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.21 \bfoo\d on xfoo1 foo2 -> 7 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('afoo1 foo2')
+  m = regex.compileRegex('\b(?:x|foo)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 10 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 24.22 \b(?:x|foo)\d on afoo1 foo2 -> 7 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: errors in a pattern')
+  st.setValue('5')
+  m = regex.compileRegex('[+-[:digit :]]')
+  if ~m and instring('Unknown POSIX class [:digit :] in: [+-[:digit :]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.1 [+-[:digit :]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('[+-[:a1:]]')
+  if ~m and instring('Unknown POSIX class [:a1:] in: [+-[:a1:]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.2 [+-[:a1:]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('[ -[:1:]]')
+  if ~m and instring('Unknown POSIX class [:1:] in: [ -[:1:]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.3 [ -[:1:]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('[+-[:^al_ha:]]')
+  if ~m and instring('Unknown POSIX class [:^al_ha:] in: [+-[:^al_ha:]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.4 [+-[:^al_ha:]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('*+,-[]')
+  m = regex.compileRegex('[+-[]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.5 [+-[]+ on *+,-[] -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x:ab-')
+  m = regex.compileRegex('[+-[:ab]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.6 [+-[:ab]+ on x:ab- -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a+-5')
+  m = regex.compileRegex('[+-[:digit:]]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.7 [+-[:digit:]]+ on a+-5 -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a>=[b')
+  m = regex.compileRegex('[[=>\[=]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.8 [[=>\[=]+ on a>=[b -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('.')
+  m = regex.compileRegex('[[..]]')
+  if ~m and instring('POSIX [..] at position 2 is not supported (for the character [ itself write \[) in: [[..]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.9 [[..]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('[a[==]]')
+  if ~m and instring('POSIX [==] at position 3 is not supported (for the character [ itself write \[) in: [a[==]]', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.10 [a[==]] is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('[.]')
+  m = regex.compileRegex('[[.].]')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.11 [[.].] on [.] -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('ab(?')
+  if ~m and instring('Incomplete (? construct at end of pattern in: ab(?', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.12 ab(? is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<n>a)(?<<n>b)')
+  if ~m and instring('Duplicate named group ''n'' at position 8 in: (?<<n>a)(?<<n>b)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.13 (?<<n>a)(?<<n>b) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ac')
+  m = regex.compileRegex('(?<<n>ab|b)(?<<n>c)')
+  if ~m and instring('Duplicate named group ''n'' outside of alternation in: (?<<n>ab|b)(?<<n>c)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.14 (?<<n>ab|b)(?<<n>c) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<n>a(?<<n>b))')
+  if ~m and instring('Duplicate named group ''n'' at position 7 in: (?<<n>a(?<<n>b))', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.15 (?<<n>a(?<<n>b)) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(?<<n>b)(?<<n>a){{0}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = 'b' and regex.getGroup(2) = '' and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.16 (?<<n>b)(?<<n>a){{0} on b -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aca')
+  m = regex.compileRegex('(?<<n>a)(?<<n>b){{0}c\k<<n>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'a' and regex.getGroup(2) = '' and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.17 (?<<n>a)(?<<n>b){{0}c\k<<n> on aca -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bc')
+  m = regex.compileRegex('(?<<n>b)(?<<n>a){{0}(?<<n>c)')
+  if ~m and instring('Duplicate named group ''n'' at position 18 in: (?<<n>b)(?<<n>a){{0}(?<<n>c)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.18 (?<<n>b)(?<<n>a){{0}(?<<n>c) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ac')
+  m = regex.compileRegex('(?:(?<<n>a)|(?<<n>b))(?<<n>c)')
+  if ~m and instring('Duplicate named group ''n'' outside of alternation in: (?:(?<<n>a)|(?<<n>b))(?<<n>c)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.19 (?:(?<<n>a)|(?<<n>b))(?<<n>c) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xyz')
+  m = regex.compileRegex('x(a){{0}yb{{0}z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = '' and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 25.20 x(a){{0}yb{{0}z on xyz -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: single characters in a row, and the limits')
+  st.setValue('xx a5b')
+  m = regex.compileRegex('[a-z][5][a-z]')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.1 [a-z][5][a-z] on xx a5b -> 4 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a- x<9,10>-yz')
+  m = regex.compileRegex('\w\W\s\S\h\v\D.\N')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 9 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.2 \w\W\s\S\h\v\D.\N on a- x TAB  LF -yz -> 1 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('on 2026-12-23 ok')
+  m = regex.compileRegex('\d\d\d\d-\d\d-\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 13 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.3 \d\d\d\d-\d\d-\d\d on on 2026-12-23 ok -> 4 to 13 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc1y')
+  m = regex.compileRegex('abc\dx|ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.4 abc\dx|ab on abc1y -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('123!')
+  m = regex.compileRegex('(?:\d\dx|\d\d\d)!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.5 (?:\d\dx|\d\d\d)! on 123! -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xxabcd xa')
+  m = regex.compileRegex('x+abc\d|xa')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.6 x+abc\d|xa on xxabcd xa -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abce')
+  m = regex.compileRegex('a\Kb[c]d|ab[c]e')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.7 a\Kb[c]d|ab[c]e on abce -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc1x')
+  m = regex.compileRegex('ab\K[c]\d\d|a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.8 ab\K[c]\d\d|a on abc1x -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<13,10,10>c')
+  m = regex.compileRegex('a\R\Rb|a\R')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.9 a\R\Rb|a\R on a CR  LF  LF c -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 5
+  st.setValue('123456')
+  m = regex.compileRegex('\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.10 \d\d\d\d\d\d on 123456 -> no match, maxRecursionDepth 5 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 6
+  st.setValue('123456')
+  m = regex.compileRegex('\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.11 \d\d\d\d\d\d on 123456 -> 1 to 6, maxRecursionDepth 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 6
+  st.setValue('123456')
+  m = regex.compileRegex('\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.12 \d\d\d\d\d\d on 123456 -> no match, maxMatchSteps 6 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 7
+  st.setValue('123456')
+  m = regex.compileRegex('\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxMatchSteps = n
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.13 \d\d\d\d\d\d on 123456 -> 1 to 6, maxMatchSteps 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 16
+  st.setValue('xaaaaaaaaaaaa')
+  m = regex.compileRegex('x[a-z]*\d|x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.14 x[a-z]*\d|x on xaaaaaaaaaaaa -> no match, maxMatchSteps 16 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 17
+  st.setValue('xaaaaaaaaaaaa')
+  m = regex.compileRegex('x[a-z]*\d|x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxMatchSteps = n
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.15 x[a-z]*\d|x on xaaaaaaaaaaaa -> 1 to 1, maxMatchSteps 17 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 1
+  st.setValue('xaaaaaaaaaaaa')
+  m = regex.compileRegex('x[a-z]*\d|x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.16 x[a-z]*\d|x on xaaaaaaaaaaaa -> no match, maxRecursionDepth 1 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abck ABCK')
+  m = regex.compileRegex('(?i)\w+K')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.17 (?i)\w+K on abck ABCK -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aabcabcx')
+  m = regex.compileRegex('\w+bc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.18 \w+bc on aabcabcx -> 1 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('12<13,10,10>')
+  m = regex.compileRegex('\d+?\R\n')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.19 \d+?\R\n on 12 CR  LF  LF  -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(\w+)\d|(\w)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = '' and regex.getGroup(2) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 26.20 (\w+)\d|(\w) on abc -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: alternatives at the top level that start with a repetition')
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue('a!' & all('xy', 120) & ' ' & all('w', 3000))
+  startTime = clock()
+  count = regex.matchAllRegex(st, '\w+[!?](?:xy|x)*', 1, true)
+  timeTaken = clock() - startTime
+  regex.maxRecursionDepth = n
+  if count = 1 and st.getLine(1) = '1' and st.getLine(2) = '122' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1) and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.1 matchAll \w+[!?](?:xy|x)* on a!xyxyxyxyxyxyxyxyxyxyxy... (3123 characters) -> 1, maxRecursionDepth 50 Failed: ' & count & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue('a!' & all('xy', 120) & ' ' & all('w', 3000))
+  startTime = clock()
+  count = regex.replace(st, '\w+[!?](?:xy|x)*', '-', 1)
+  timeTaken = clock() - startTime
+  regex.maxRecursionDepth = n
+  if count = 1 and st.length() = 3002 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1) and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.2 replace \w+[!?](?:xy|x)* on a!xyxyxyxyxyxyxyxyxyxyxy... (3123 characters) -> 1, maxRecursionDepth 50 Failed: ' & count & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue('a!' & all('xy', 120) & ' ' & all('w', 3000))
+  startTime = clock()
+  count = regex.split(st, '\w+[!?](?:xy|x)*', 1)
+  timeTaken = clock() - startTime
+  regex.maxRecursionDepth = n
+  if count = 2 and st.getLine(1) = '' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1) and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.3 split \w+[!?](?:xy|x)* on a!xyxyxyxyxyxyxyxyxyxyxy... (3123 characters) -> 2, maxRecursionDepth 50 Failed: ' & count & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('w', 3000))
+  startTime = clock()
+  m = regex.compileRegex('\w+\d|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.4 \w+\d|! on wwwwwwwwwwwwwwwwwwwwwwww... (3000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('"a\', 3000) & '"" ' & all('w', 3000))
+  startTime = clock()
+  count = regex.matchAllRegex(st, '"(?:[^"\\]|\\.)*"|\w+=', 1, true)
+  timeTaken = clock() - startTime
+  if count = 1 and st.getLine(1) = '1' and st.getLine(2) = '3002' and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.5 matchAll "(?:[^"\\]|\\.)*"|\w+= on "a\"a\"a\"a\"a\"a\"a\"a\... (6003 characters) -> 1 Failed: ' & count & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('w', 3000) & ' AB:')
+  startTime = clock()
+  m = regex.compileRegex('[a-z]+\d|[A-Z]+:')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 3002 and matchEnd = 3004 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.6 [a-z]+\d|[A-Z]+: on wwwwwwwwwwwwwwwwwwwwwwww... (3004 characters) -> 3002 to 3004 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|b!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.7 \w+\d|b! on ab! -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|\Bb!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.8 \w+\d|\Bb! on ab! -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|(?:b|c)!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.9 \w+\d|(?:b|c)! on ab! -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|b*!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.10 \w+\d|b*! on ab! -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abxb!')
+  m = regex.compileRegex('\w+\d|[a-c]+!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.11 \w+\d|[a-c]+! on abxb! -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aabbcc2 abc1')
+  m = regex.compileRegex('[ab]+1|[bc]+2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 7 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.12 [ab]+1|[bc]+2 on aabbcc2 abc1 -> 3 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('\w+\d|x?')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.13 \w+\d|x? on abc -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xab-ab')
+  m = regex.compileRegex('(\w+)-\1|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.getGroup(1) = 'ab' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.14 (\w+)-\1|! on xab-ab -> 2 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xxbxab!')
+  m = regex.compileRegex('\w+\d|ab!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.15 \w+\d|ab! on xxbxab! -> 5 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('<13,10,13,10>')
+  m = regex.compileRegex('\R+x|\n\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.16 \R+x|\n\z on  CR  LF  CR  LF  -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc!')
+  m = regex.compileRegex('\w+\d|\B\w!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.17 \w+\d|\B\w! on abc! -> 3 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|(?=b)\w+!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.18 \w+\d|(?=b)\w+! on ab! -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<10>b')
+  m = regex.compileRegex('(?m)\w+\d|^b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.19 (?m)\w+\d|^b on a LF b -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('\w+\d|\Gb')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 27.20 \w+\d|\Gb on ab -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: groups matched once, and the limits')
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 5
+  st.setValue('aaaaaaaa12345678')
+  m = regex.compileRegex('a+\d\d\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.1 a+\d\d\d\d\d\d\d\d on aaaaaaaa12345678 -> no match, maxRecursionDepth 5 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 5
+  st.setValue('aaaaaaaa12345678')
+  m = regex.compileRegex('(?>a)+\d\d\d\d\d\d\d\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.2 (?>a)+\d\d\d\d\d\d\d\d on aaaaaaaa12345678 -> no match, maxRecursionDepth 5 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 500
+  st.setValue('aaaaaaaaaaaaaaaaaaaa11111111111111d')
+  m = regex.compileRegex('(?>a)+?(?:\d|\d1?){{14}\s')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.3 (?>a)+?(?:\d|\d1?){{14}\s on aaaaaaaaaaaaaaaaaaaa11111111111111d -> no match, maxMatchSteps 500 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 5
+  st.setValue('x x aaaaaaaa12345678 x')
+  count = regex.matchAllRegex(st, 'a+\d\d\d\d\d\d\d\d|x', 1, true)
+  regex.maxRecursionDepth = n
+  if count = 2 and st.getLine(1) = '1' and st.getLine(2) = '1' and st.getLine(3) = '3' and st.getLine(4) = '3' and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.4 matchAll a+\d\d\d\d\d\d\d\d|x on x x aaaaaaaa12345678 x -> 2, maxRecursionDepth 5 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 120) & 'c abc abc')
+  count = regex.split(st, '(?:a|ab)+c', 1)
+  regex.maxRecursionDepth = n
+  if count = 4 and st.getLine(2) = ' ' and st.getLine(3) = ' ' and st.getLine(4) = '' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.5 split (?:a|ab)+c on abababababababababababab... (129 characters) -> 4, maxRecursionDepth 50 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 120) & 'c abc abc')
+  count = regex.replace(st, '(?:a|ab)+c', '-', 1)
+  regex.maxRecursionDepth = n
+  if count = 3 and st.getValue() = 'abababababababababababababababababababababababababababababababababababab- - -' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.6 replace (?:a|ab)+c on abababababababababababab... (129 characters) -> 3, maxRecursionDepth 50 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxFlowSteps
+  regex.maxFlowSteps = 50
+  st.setValue('aaaaaaaaaaaaaaaaaaaaaaaaaxb b')
+  count = regex.split(st, '(?:a+)+$|b', 1)
+  regex.maxFlowSteps = n
+  if count = 3 and st.getLine(1) = 'aaaaaaaaaaaaaaaaaaaaaaaaax' and st.getLine(2) = ' ' and st.getLine(3) = '' and instring('maxFlowSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.7 split (?:a+)+$|b on aaaaaaaaaaaaaaaaaaaaaaaaaxb b -> 3, maxFlowSteps 50 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 500
+  st.setValue('caaaaaaaaaaaaaac')
+  count = regex.replace(st, '(?:a|ab?){{12}b|c', '-', 1)
+  regex.maxMatchSteps = n
+  if count = 1 and st.getValue() = '-aaaaaaaaaaaaaac' and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.8 replace (?:a|ab?){{12}b|c on caaaaaaaaaaaaaac -> 1, maxMatchSteps 500 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abbc')
+  m = regex.compileRegex('(?:(a)|(b)){{2,3}+(c)?')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.9 (?:(a)|(b)){{2,3}+(c)? on abbc -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabbc')
+  m = regex.compileRegex('(?<<=x(?:a|b){{2,}+b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.10 (?<<=x(?:a|b){{2,}+b)c on xabbc -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabbc xabbbc')
+  m = regex.compileRegex('(?<<=x(?:a|b){{2,3}+b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 12 and matchEnd = 12 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.11 (?<<=x(?:a|b){{2,3}+b)c on xabbc xabbbc -> 12 to 12 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabbbc c')
+  m = regex.compileRegex('(?<<!x(?:a|b){{2,3}+b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 8 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.12 (?<<!x(?:a|b){{2,3}+b)c on xabbbc c -> 8 to 8 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaab')
+  m = regex.compileRegex('(?:(a+)x?)+ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = 'aa' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.13 (?:(a+)x?)+ab on aaab -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcde')
+  m = regex.compileRegex('(?:a|ab)(?:c|bcd)e')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.14 (?:a|ab)(?:c|bcd)e on abcde -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abb')
+  m = regex.compileRegex('(?:(a)?b)+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.15 (?:(a)?b)+ on abb -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcdace')
+  m = regex.compileRegex('(?:(a|ab)(c|bcd))+e')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.16 (?:(a|ab)(c|bcd))+e on abcdace -> 1 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 11
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(?:(?:a|xx)|y)|z)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.17 (?:(?:(?:a|xx)|y)|z)b on ab -> 1 to 2, maxRecursionDepth 11 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 10
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(?:(?:a|xx)|y)|z)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('recursion limit exceeded', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.18 (?:(?:(?:a|xx)|y)|z)b on ab -> no match, maxRecursionDepth 10 Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcd abcx')
+  m = regex.compileRegex('(a(b(c(d)?)?)?)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.getGroup(1) = 'abc' and regex.getGroup(2) = 'bc' and regex.getGroup(3) = 'c' and regex.getGroup(4) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.19 (a(b(c(d)?)?)?)x on abcd abcx -> 6 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 100
+  st.setValue('aabc' & all('ab', 120) & '!aa')
+  m = regex.compileRegex('(?:(?:(a+)a?b)*c)+[ab]*!\1\1$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 127 and regex.getGroup(1) = 'a' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 28.20 (?:(?:(a+)a?b)*c)+[ab]*!\1\1$ on aabcabababababababababab... (127 characters) -> 1 to 127, maxRecursionDepth 100 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: no pattern, a wrong start, and the groups of the last search')
+  m = regex.compileRegex('(a')
+  matchPos = regex.findPos('abc', 0)
+  if ~m and matchPos = 0 and instring('unmatched opening', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 29.1 a search after a compile that failed keeps its message Failed: ' & m & ' ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.start()
+  matchPos = regex.findPos('abc', 1)
+  if matchPos = 0 and instring('no pattern is compiled', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 29.2 findPos with no pattern compiled says so Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.start()
+  st.setValue('abc')
+  count = regex.matchAll(st)
+  if count = 0 and instring('no pattern is compiled', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 29.3 matchAll with no pattern compiled says so Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.start()
+  st.setValue('abc')
+  count = regex.split(st, 1)
+  if instring('no pattern is compiled', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 29.4 split with no pattern compiled says so Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.compileRegex('(a)')
+  matchPos = regex.findPos('bab', 1)
+  st1.setValue(regex.getGroup(1))
+  n = regex.findPos('bab', 0)
+  if matchPos = 2 and st1.getValue() = 'a' and n = 0 and regex.getGroup(1) = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 29.5 a search that is refused does not keep the groups of the search before Failed: ' & matchPos & ' ' & n & ' ' & regex.getGroup(1))
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(?<<a>x)(y)', 1, false, '0000000002')
+  if count = 2 and st.getLine(1) = 'y'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.1 matchAll of group [0000000002] of (?<<a>x)(y) on xyxy -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(?<<a>x)(y)', 1, false, '00')
+  if count = 2 and st.getLine(1) = 'xy'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.2 matchAll of group [00] of (?<<a>x)(y) on xyxy -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(?<<a>x)(y)', 1, false, '1.9')
+  if count = 0 and instring('no group with the name or number', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.3 matchAll of group [1.9] of (?<<a>x)(y) on xyxy -> 0 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(?<<a>x)(y)', 1, false, '+2')
+  if count = 0 and instring('no group with the name or number', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.4 matchAll of group [+2] of (?<<a>x)(y) on xyxy -> 0 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xyxy')
+  count = regex.matchAllRegex(st, '(x)(y)', 1, false, ' 2')
+  if count = 2 and st.getLine(1) = 'y'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.5 matchAll of group [ 2] of (x)(y) on xyxy -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xa xa')
+  count = regex.matchAllRegex(st, 'x(?<<0>a)', 1, false, '0')
+  if count = 2 and st.getLine(1) = 'a'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.6 matchAll of group [0] of x(?<<0>a) on xa xa -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xy')
+  count = regex.matchAllRegex(st, '(?<<2>x)(y)', 1, false, '2')
+  if count = 1 and st.getLine(1) = 'x'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.7 matchAll of group [2] of (?<<2>x)(y) on xy -> 1 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x')
+  count = regex.matchAllRegex(st, '(x)', 1, false, '99999999999')
+  if count = 0 and instring('no group with the name or number', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.8 matchAll of group [99999999999] of (x) on x -> 0 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x')
+  count = regex.matchAllRegex(st, '(x)', 1, false, 'nope')
+  if count = 0 and instring('no group with the name or number', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 30.9 matchAll of group [nope] of (x) on x -> 0 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('b')
+  count = regex.replace(st, '(?<<2>a)?(b)', '[$2|${{2}|$1|${{1}]', 1)
+  if st.getValue() = '[b|||]'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 31.1 replace (?<<2>a)?(b) by [$2|${{2}|$1|${{1}] Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+  st.setValue('ab')
+  count = regex.replace(st, '(?<<2>a)?(b)', '[$2|${{2}|$1|${{1}]', 1)
+  if st.getValue() = '[b|a|a|a]'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 31.2 replace (?<<2>a)?(b) by [$2|${{2}|$1|${{1}] Failed: ' & '[' & st.getValue() & ']')
+     do TestFailed
+  end
+  st.setValue('banana')
+  st.encoding = 1
+  st.codePage = 65001
+  count = regex.replace(st, 'a', 'o', 1)
+  if count = 3 and st.getValue() = 'bonono' and st.encoding = 1 and st.codePage = 65001
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 31.3 replace keeps the encoding settings of the text Failed: ' & count & ' ' & st.encoding & ' ' & st.codePage)
+     do TestFailed
+  end
+  st.encoding = 0
+  st.codePage = 0
+
+? st.trace('----------------------------> 1.22: captures and repeated groups, more')
+  st.setValue('aaabbd aabc')
+  m = regex.compileRegex('(a+)(b+)?c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 11 and regex.getGroup(1) = 'aa' and regex.getGroup(2) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.1 (a+)(b+)?c on aaabbd aabc -> 8 to 11 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abd bac')
+  m = regex.compileRegex('(?:(a)|(b))+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.2 (?:(a)|(b))+c on abd bac -> 5 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aabbabc bbaac')
+  m = regex.compileRegex('(?:(a|b)\1)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 9 and matchEnd = 13 and regex.getGroup(1) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.3 (?:(a|b)\1)+c on aabbabc bbaac -> 9 to 13 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('''ab" "cd'' ''ef''')
+  m = regex.compileRegex('(?:(?<<q>")|(?<<q>''))\w+\k<<q>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 11 and matchEnd = 14 and regex.getGroup(1) = '' and regex.getGroup(2) = '''' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.4 (?:(?<<q>")|(?<<q>''))\w+\k<<q> on ''ab" "cd'' ''ef'' -> 11 to 14 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc ac')
+  m = regex.compileRegex('(?!(a)b)a(\1)?c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.getGroup(1) = '' and regex.getGroup(2) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.5 (?!(a)b)a(\1)?c on abc ac -> 5 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ababb abab')
+  m = regex.compileRegex('(?=(a)(b))ab(?<<=(b))\1\2\3')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.6 (?=(a)(b))ab(?<<=(b))\1\2\3 on ababb abab -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcab abcbc')
+  m = regex.compileRegex('(?>(a)(b)?(c)?)+bc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 11 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.7 (?>(a)(b)?(c)?)+bc on abcab abcbc -> 7 to 11 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcabx abca')
+  m = regex.compileRegex('((a)(b)?(c)?){{1,3}+abx|abc(a)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = '' and regex.getGroup(2) = '' and regex.getGroup(3) = '' and regex.getGroup(4) = '' and regex.getGroup(5) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.8 ((a)(b)?(c)?){{1,3}+abx|abc(a) on abcabx abca -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabab')
+  m = regex.compileRegex('x(?:(a)|(b)){{2,}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.9 x(?:(a)|(b)){{2,}+ on xabab -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aababc')
+  m = regex.compileRegex(all('(', 50) & 'a|ab' & all(')+', 100) & 'c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.getGroup(1) = 'aabab' and regex.getGroup(2) = 'aabab' and regex.getGroup(3) = 'aabab' and regex.getGroup(4) = 'aabab' and regex.getGroup(5) = 'aabab' and regex.getGroup(6) = 'aabab' and regex.getGroup(7) = 'aabab' and regex.getGroup(8) = 'aabab' and regex.getGroup(9) = 'aabab' and regex.getGroup(10) = 'aabab' and regex.getGroup(11) = 'aabab' and regex.getGroup(12) = 'aabab' and regex.getGroup(13) = 'aabab' and regex.getGroup(14) = 'aabab' and regex.getGroup(15) = 'aabab' and regex.getGroup(16) = 'aabab' and regex.getGroup(17) = 'aabab' and regex.getGroup(18) = 'aabab' and regex.getGroup(19) = 'aabab' and regex.getGroup(20) = 'aabab' and regex.getGroup(21) = 'aabab' and regex.getGroup(22) = 'aabab' and regex.getGroup(23) = 'aabab' and regex.getGroup(24) = 'aabab' and regex.getGroup(25) = 'aabab' and regex.getGroup(26) = 'aabab' and regex.getGroup(27) = 'aabab' and regex.getGroup(28) = 'aabab' and regex.getGroup(29) = 'aabab' and regex.getGroup(30) = 'aabab' and regex.getGroup(31) = 'aabab' and regex.getGroup(32) = 'aabab' and regex.getGroup(33) = 'aabab' and regex.getGroup(34) = 'aabab' and regex.getGroup(35) = 'aabab' and regex.getGroup(36) = 'aabab' and regex.getGroup(37) = 'aabab' and regex.getGroup(38) = 'aabab' and regex.getGroup(39) = 'aabab' and regex.getGroup(40) = 'aabab' and regex.getGroup(41) = 'aabab' and regex.getGroup(42) = 'aabab' and regex.getGroup(43) = 'aabab' and regex.getGroup(44) = 'aabab' and regex.getGroup(45) = 'aabab' and regex.getGroup(46) = 'aabab' and regex.getGroup(47) = 'aabab' and regex.getGroup(48) = 'aabab' and regex.getGroup(49) = 'aabab' and regex.getGroup(50) = 'ab' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.10 ((((((((((((((((((((((((... (155 characters) on aababc -> 1 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaab')
+  m = regex.compileRegex(all('(?:', 42) & 'a' & all(')+?', 42) & 'b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.11 (?:(?:(?:(?:(?:(?:(?:(?:... (86 characters) on aaab -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('abc', 30) & 'ca')
+  m = regex.compileRegex(all('(a)(b)(c)', 90) & '\30\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 32 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'c' and regex.getGroup(4) = 'a' and regex.getGroup(5) = 'b' and regex.getGroup(6) = 'c' and regex.getGroup(7) = 'a' and regex.getGroup(8) = 'b' and regex.getGroup(9) = 'c' and regex.getGroup(10) = 'a' and regex.getGroup(11) = 'b' and regex.getGroup(12) = 'c' and regex.getGroup(13) = 'a' and regex.getGroup(14) = 'b' and regex.getGroup(15) = 'c' and regex.getGroup(16) = 'a' and regex.getGroup(17) = 'b' and regex.getGroup(18) = 'c' and regex.getGroup(19) = 'a' and regex.getGroup(20) = 'b' and regex.getGroup(21) = 'c' and regex.getGroup(22) = 'a' and regex.getGroup(23) = 'b' and regex.getGroup(24) = 'c' and regex.getGroup(25) = 'a' and regex.getGroup(26) = 'b' and regex.getGroup(27) = 'c' and regex.getGroup(28) = 'a' and regex.getGroup(29) = 'b' and regex.getGroup(30) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.12 (a)(b)(c)(a)(b)(c)(a)(b)... (95 characters) on abcabcabcabcabcabcabcabcabcabcca -> 1 to 32 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('abc', 90) & 'ab')
+  m = regex.compileRegex('(?>' & all('(a)?(b)?(c)?', 156) & '(a)?)+\w{{13}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 92 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'c' and regex.getGroup(4) = 'a' and regex.getGroup(5) = 'b' and regex.getGroup(6) = 'c' and regex.getGroup(7) = 'a' and regex.getGroup(8) = 'b' and regex.getGroup(9) = 'c' and regex.getGroup(10) = 'a' and regex.getGroup(11) = 'b' and regex.getGroup(12) = 'c' and regex.getGroup(13) = 'a' and regex.getGroup(14) = 'b' and regex.getGroup(15) = 'c' and regex.getGroup(16) = 'a' and regex.getGroup(17) = 'b' and regex.getGroup(18) = 'c' and regex.getGroup(19) = 'a' and regex.getGroup(20) = 'b' and regex.getGroup(21) = 'c' and regex.getGroup(22) = 'a' and regex.getGroup(23) = 'b' and regex.getGroup(24) = 'c' and regex.getGroup(25) = 'a' and regex.getGroup(26) = 'b' and regex.getGroup(27) = 'c' and regex.getGroup(28) = 'a' and regex.getGroup(29) = 'b' and regex.getGroup(30) = 'c' and regex.getGroup(31) = 'a' and regex.getGroup(32) = 'b' and regex.getGroup(33) = 'c' and regex.getGroup(34) = 'a' and regex.getGroup(35) = 'b' and regex.getGroup(36) = 'c' and regex.getGroup(37) = 'a' and regex.getGroup(38) = 'b' and regex.getGroup(39) = 'c' and regex.getGroup(40) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.13 (?>(a)?(b)?(c)?(a)?(b)?(... (172 characters) on abcabcabcabcabcabcabcabc... (92 characters) -> 1 to 92 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 30
+  st.setValue('1.2.3.;4.5.6.;7.8.9.;1.2.3.;4.5.6.;7.8.9.;1.2.3.;4.5.6.;7.8.9.;1.2.3.;4.5.6.;7.8.9.;x')
+  m = regex.compileRegex('(?:(?:(\d)\.|(\d)\.){{3};)+x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 1 and matchEnd = 85 and regex.getGroup(1) = '9' and regex.getGroup(2) = '' and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.14 (?:(?:(\d)\.|(\d)\.){{3};)+x on 1.2.3.;4.5.6.;7.8.9.;1.2... (85 characters) -> 1 to 85, maxRecursionDepth 30 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('one two three four')
+  m = regex.compileRegex('(?:(\w+)\s+){{3}(\w+)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 18 and regex.getGroup(1) = 'three' and regex.getGroup(2) = 'four' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.15 (?:(\w+)\s+){{3}(\w+) on one two three four -> 1 to 18 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab ba')
+  count = regex.matchAllRegex(st, '(a)|(b)', 1, false, '1')
+  if count = 4 and st.getLine(1) = 'a' and st.getLine(2) = '' and st.getLine(3) = '' and st.getLine(4) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.16 matchAll of group 1 of (a)|(b) on ab ba -> 4 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abba')
+  count = regex.replace(st, '(a)|(b)', '[$1$2]', 1)
+  if count = 4 and st.getValue() = '[a][b][b][a]' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.17 replace (a)|(b) on abba -> 4 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(a)(b)(c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'a' and regex.getGroup(2) = 'b' and regex.getGroup(3) = 'c' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.18 (a)(b)(c) on abc -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abd')
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.19 the same object: (a)(b)(c) on abd -> 0 Failed: ' & matchPos)
+     do TestFailed
+  end
+  st.setValue('-')
+  if regex.getGroup(3) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 32.20 group 3 is empty after a search that found nothing Failed: ' & regex.getGroup(3))
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: groups round one character, and brackets that only group')
+  st.setValue('aaa')
+  m = regex.compileRegex('(?>a)+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.1 (?>a)+a on aaa -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('(?:a)++a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.2 (?:a)++a on aaa -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('(?>a+)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.3 (?>a+)a on aaa -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('(?>a+?)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.4 (?>a+?)a on aaa -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('(?:\9)?a')
+  if ~m and instring('A backreference to group 9, which does not exist, in: (?:\9)?a', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.5 (?:\9)?a is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xAaB')
+  m = regex.compileRegex('x(?:(?i)a)+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.6 x(?:(?i)a)+b on xAaB -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xAab')
+  m = regex.compileRegex('x(?:(?i)a)+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.7 x(?:(?i)a)+b on xAab -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('AB')
+  m = regex.compileRegex('(?:(?i)a)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.8 (?:(?i)a)b on AB -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xababc')
+  m = regex.compileRegex('(?:ab)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.9 (?:ab)+c on xababc -> 2 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<13,10>b')
+  m = regex.compileRegex('(?:\R){{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.10 (?:\R){{2} on a CR  LF b -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?:a|ab){{2}+c|aab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.11 (?:a|ab){{2}+c|aab on aab -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xd')
+  m = regex.compileRegex('(?<<=(?:a|b){{2}+c|(?=z))d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.12 (?<<=(?:a|b){{2}+c|(?=z))d on xd -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('12xy')
+  m = regex.compileRegex('\d\dab|\d\dxy')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.13 \d\dab|\d\dxy on 12xy -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('endif')
+  m = regex.compileRegex('end\s+if|if')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.14 end\s+if|if on endif -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 3600))
+  startTime = clock()
+  m = regex.compileRegex(all('(?:a)', 18000))
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 3600 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.15 (?:a)(?:a)(?:a)(?:a)(?:a... (18000 characters) on aaaaaaaaaaaaaaaaaaaaaaaa... (3600 characters) -> 1 to 3600 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.free()
+  m = regex.compileRegex('(?:a)(?:b)c')
+  if m and regex.isPureLiteral = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.16 (?:a)(?:b)c is plain text Failed: ' & m & ' ' & regex.isPureLiteral)
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(?<<n>a))(?<<n>b)')
+  if ~m and instring('Duplicate named group ''n'' at position 12 in: (?:(?<<n>a))(?<<n>b)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.17 (?:(?<<n>a))(?<<n>b) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(?<<n>a)|(?:(?<<n>b))')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = '' and regex.getGroup(2) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.18 (?<<n>a)|(?:(?<<n>b)) on b -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ba<10>a')
+  m = regex.compileRegex('(?m)(?:^)+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.19 (?m)(?:^)+a on ba LF a -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab12-12345')
+  m = regex.compileRegex('((?:\w)+)-(?:\d){{2,3}?(\d*)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 10 and regex.getGroup(1) = 'ab12' and regex.getGroup(2) = '345' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 33.20 ((?:\w)+)-(?:\d){{2,3}?(\d*) on ab12-12345 -> 1 to 10 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: patterns that end at the end of the text, and fixed text after an anchor')
+  st.setValue('foo bar! baz qux<13,10>')
+  m = regex.compileRegex('(\w+)\s*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 14 and matchEnd = 18 and regex.getGroup(1) = 'qux' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.1 (\w+)\s*$ on foo bar! baz qux CR  LF  -> 14 to 18 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x12345<13,10>')
+  m = regex.compileRegex('\d{{4}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.2 \d{{4}$ on x12345 CR  LF  -> 3 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('no yes!')
+  m = regex.compileRegex('yes$|no')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.3 yes$|no on no yes! -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab<10>cd!')
+  m = regex.compileRegex('(?m)\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.4 (?m)\w+$ on ab LF cd! -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a!A')
+  m = regex.compileRegex('(\w)!(?i)\1$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = 'a' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.5 (\w)!(?i)\1$ on a!A -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xx!ABC')
+  m = regex.compileRegex('(?i)abc$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.6 (?i)abc$ on xx!ABC -> 4 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xab!')
+  m = regex.compileRegex('\w*ab!$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.7 \w*ab!$ on xab! -> 1 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xab')
+  m = regex.compileRegex('a?b?$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.8 a?b?$ on xab -> 2 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aaaaa')
+  count = regex.matchAllRegex(st, '(?<<=aa)a', 1, true)
+  if count = 3 and st.getLine(1) = '3' and st.getLine(2) = '3' and st.getLine(3) = '4' and st.getLine(4) = '4' and st.getLine(5) = '5' and st.getLine(6) = '5' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.9 matchAll (?<<=aa)a on aaaaa -> 3 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abx bx ax x')
+  count = regex.matchAllRegex(st, '(?<<=ab|b)x', 1, true)
+  if count = 2 and st.getLine(1) = '3' and st.getLine(2) = '3' and st.getLine(3) = '6' and st.getLine(4) = '6' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.10 matchAll (?<<=ab|b)x on abx bx ax x -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abbx abx')
+  count = regex.matchAllRegex(st, '(?<<=ab{{2})x', 1, true)
+  if count = 1 and st.getLine(1) = '4' and st.getLine(2) = '4' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.11 matchAll (?<<=ab{{2})x on abbx abx -> 1 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax y x')
+  count = regex.matchAllRegex(st, '(?<<=a)x|y', 1, true)
+  if count = 2 and st.getLine(1) = '2' and st.getLine(2) = '2' and st.getLine(3) = '4' and st.getLine(4) = '4' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.12 matchAll (?<<=a)x|y on ax y x -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax bx x')
+  count = regex.matchAllRegex(st, '(?<<!a)x', 1, true)
+  if count = 2 and st.getLine(1) = '5' and st.getLine(2) = '5' and st.getLine(3) = '7' and st.getLine(4) = '7' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.13 matchAll (?<<!a)x on ax bx x -> 2 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('User=x uSER=y user=z')
+  count = regex.matchAllRegex(st, '(?i)(?<<=USER=)\w+', 1, true)
+  if count = 3 and st.getLine(1) = '6' and st.getLine(2) = '6' and st.getLine(3) = '13' and st.getLine(4) = '13' and st.getLine(5) = '20' and st.getLine(6) = '20' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.14 matchAll (?i)(?<<=USER=)\w+ on User=x uSER=y user=z -> 3 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a foo b')
+  count = regex.matchAllRegex(st, '\bfoo\b', 1, true)
+  if count = 1 and st.getLine(1) = '3' and st.getLine(2) = '5' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.15 matchAll \bfoo\b on a foo b -> 1 Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aabcab')
+  m = regex.compileRegex('ab\w+ab$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.16 ab\w+ab$ on aabcab -> 2 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('lorem ipsum, dolor sit. ', 240000) & 'amet end')
+  startTime = clock()
+  m = regex.compileRegex('(\w+) (\w+)\s*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 240001 and matchEnd = 240008 and regex.getGroup(1) = 'amet' and regex.getGroup(2) = 'end' and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.17 (\w+) (\w+)\s*$ on lorem ipsum, dolor sit. ... (240008 characters) -> 240001 to 240008 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('user ', 250000) & 'user=bob')
+  startTime = clock()
+  m = regex.compileRegex('(?<<=user=)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 250006 and matchEnd = 250008 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.18 (?<<=user=)\w+ on user user user user user... (250008 characters) -> 250006 to 250008 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('a', 20000))
+  startTime = clock()
+  m = regex.compileRegex('a\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.19 a\w+\d on aaaaaaaaaaaaaaaaaaaaaaaa... (20000 characters) -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue('a!' & all('xy', 120) & ' ' & all('w', 20000) & '#')
+  startTime = clock()
+  m = regex.compileRegex('\w+[!?](?:xy|x)*#')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1) and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 34.20 \w+[!?](?:xy|x)*# on a!xyxyxyxyxyxyxyxyxyxyxy... (20124 characters) -> no match, maxRecursionDepth 50 Failed: ' & matchPos & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: slow lookbehinds and long groups')
+  st.setValue(all('b', 8000) & '=5==5')
+  startTime = clock()
+  m = regex.compileRegex('(?<<=\w+==)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 8005 and matchEnd = 8005 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.1 (?<<=\w+==)\d on bbbbbbbbbbbbbbbbbbbbbbbb... (8005 characters) -> 8005 to 8005 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 20
+  st.setValue('=1a11111bbbb')
+  m = regex.compileRegex('(?<<=\w*?bb)(.)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxMatchSteps = n
+  if matchPos = 11 and matchEnd = 11 and regex.getGroup(1) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.2 (?<<=\w*?bb)(.) on =1a11111bbbb -> 11 to 11, maxMatchSteps 20 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('ab', 6000) & '=5ab==5')
+  startTime = clock()
+  m = regex.compileRegex('(?<<=(?:ab)+==)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 6007 and matchEnd = 6007 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.3 (?<<=(?:ab)+==)\d on abababababababababababab... (6007 characters) -> 6007 to 6007 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab ', 4500))
+  startTime = clock()
+  m = regex.compileRegex('^(?!(?:\w+\s+)+!)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.4 ^(?!(?:\w+\s+)+!) on ab ab ab ab ab ab ab ab ... (4500 characters) -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('"ab" ', 7500) & 'x')
+  startTime = clock()
+  m = regex.compileRegex('^(?!(?:"[^"]*" *)+$)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.5 ^(?!(?:"[^"]*" *)+$) on "ab" "ab" "ab" "ab" "ab"... (7501 characters) -> 1 to 0 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('ab=5b')
+  m = regex.compileRegex('(?<<=(\w+)=)(\d)\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.getGroup(1) = 'b' and regex.getGroup(2) = '5' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.6 (?<<=(\w+)=)(\d)\1 on ab=5b -> 4 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=ab5')
+  m = regex.compileRegex('(?<<=(\w+)=\1)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and regex.getGroup(1) = 'ab' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.7 (?<<=(\w+)=\1)\d on ab=ab5 -> 6 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=5')
+  m = regex.compileRegex('(?<<=\w++b=)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.8 (?<<=\w++b=)\d on ab=5 -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=5')
+  m = regex.compileRegex('(?<<=(?:a|b)++b=)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.9 (?<<=(?:a|b)++b=)\d on ab=5 -> no match Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=cd=x')
+  m = regex.compileRegex('(?<<=(\w+=){{2})x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 7 and regex.getGroup(1) = 'cd=' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.10 (?<<=(\w+=){{2})x on ab=cd=x -> 7 to 7 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=5')
+  m = regex.compileRegex('(?<<=(a|b)*=)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.11 (?<<=(a|b)*=)\d on ab=5 -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aab=5')
+  m = regex.compileRegex('(?<<=(a|b){{2,}=)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 5 and regex.getGroup(1) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.12 (?<<=(a|b){{2,}=)\d on aab=5 -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a=x :x')
+  m = regex.compileRegex('(?<<=\w{{2,}=|\d*:)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.13 (?<<=\w{{2,}=|\d*:)x on a=x :x -> 6 to 6 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('x')
+  m = regex.compileRegex('(?<<=.*)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.14 (?<<=.*)x on x -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('zax')
+  m = regex.compileRegex('(?<<=a|bc)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.15 (?<<=a|bc)x on zax -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a12bx')
+  m = regex.compileRegex('(?<<=a\d+b)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.16 (?<<=a\d+b)x on a12bx -> 5 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('b', 3000) & 'aB=x')
+  startTime = clock()
+  m = regex.compileRegex('(?i)(?<<=\w+AB=)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 3004 and matchEnd = 3004 and regex.lastError.getValue() = '' and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.17 (?i)(?<<=\w+AB=)x on bbbbbbbbbbbbbbbbbbbbbbbb... (3004 characters) -> 3004 to 3004 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue() & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('x12aba x123aba')
+  m = regex.compileRegex('(?<<=x\d{{3}ab)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 14 and matchEnd = 14 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.18 (?<<=x\d{{3}ab)a on x12aba x123aba -> 14 to 14 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab  cd  end')
+  m = regex.compileRegex('(?:\w+\s+?)+end')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 11 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.19 (?:\w+\s+?)+end on ab  cd  end -> 1 to 11 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a   a')
+  m = regex.compileRegex('(?:a\s+)+\sa')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.20 (?:a\s+)+\sa on a   a -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a  xb')
+  m = regex.compileRegex('(?:a +| x)+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.21 (?:a +| x)+b on a  xb -> 1 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<10>')
+  m = regex.compileRegex('^(?:a\n*)+$\n')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.22 ^(?:a\n*)+$\n on a LF  -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a<13,10>')
+  m = regex.compileRegex('^(?:a\r*)+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.23 ^(?:a\r*)+$ on a CR  LF  -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab cd end')
+  m = regex.compileRegex('(?:(\w+)\s+)+end')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 9 and regex.getGroup(1) = 'cd' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.24 (?:(\w+)\s+)+end on ab cd end -> 1 to 9 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax')
+  m = regex.compileRegex('(?<<=(a|)??)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.25 (?<<=(a|)??)x on ax -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax')
+  m = regex.compileRegex('(?<<=(a|)*?)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.26 (?<<=(a|)*?)x on ax -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ax')
+  m = regex.compileRegex('(?<<=(a|)*)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.27 (?<<=(a|)*)x on ax -> 2 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab=5')
+  m = regex.compileRegex('(?<<=(a|b)+?=)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.getGroup(1) = 'b' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.28 (?<<=(a|b)+?=)\d on ab=5 -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abx')
+  m = regex.compileRegex('(?<<=(a|)+?b)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.getGroup(1) = '' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.29 (?<<=(a|)+?b)x on abx -> 3 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aabxx')
+  m = regex.compileRegex('(?<<=(|a){{2,}b)(x)\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.getGroup(1) = '' and regex.getGroup(2) = 'x' and regex.lastError.getValue() = ''
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 35.30 (?<<=(|a){{2,}b)(x)\1 on aabxx -> 4 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  i = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 3500
+  regex.maxFlowSteps = 100000
+  regex.maxMatchSteps = 10000000
+
+? st.trace('----------------------------> 1.22: many groups, and the groups kept from one search to the next')
+  regex.start()
+  st.setValue('abc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.1 Failed: the pattern before on abc -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(all('abc', 300))
+  m = regex.compileRegex(all('(a)(b)(c)', 900))
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 300 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(300) = st.sub(300, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.2 Failed: (a)(b)(c)(a)(b)(c)(a)(b)... (900 characters) on abcabcabcabcabcabcabcabc... (300 characters) -> 1 to 300: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(b)(c)?')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.getGroup(2) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.3 Failed: (b)(c)? on abc -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(all('abc', 450) & 'ca')
+  m = regex.compileRegex(all('(a)?(b)?(c)?', 1800) & '\450\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 452 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(450) = st.sub(450, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.4 Failed: (a)?(b)?(c)?(a)?(b)?(c)?... (1806 characters) on abcabcabcabcabcabcabcabc... (452 characters) -> 1 to 452: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('-')
+  if regex.getGroup(450) = 'c' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.5 Failed: group 450 after the search before -> [c]: ')
+     LogIt(stPattern.getValue() & regex.getGroup(450))
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(x)|(b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.6 Failed: (x)|(b) on abc -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcd')
+  m = regex.compileRegex('(a)(b)(c)(d')
+  if ~m and instring('1 unmatched opening parenthesis "(" in: (a)(b)(c)(d', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.7 (a)(b)(c)(d is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abcd')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('1 unmatched opening parenthesis "(" in: (a)(b)(c)(d', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.8 Failed: the pattern before on abcd -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(a)(b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.9 Failed: (a)(b) on ab -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(all('a', 30) & 'b')
+  m = regex.compileRegex(all('(?:', 600) & 'a' & all(')+?', 600) & 'b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 31 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.10 Failed: (?:(?:(?:(?:(?:(?:(?:(?:... (1202 characters) on aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab -> 1 to 31: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaaaaaaaac')
+  m = regex.compileRegex(all('(?:', 450) & '(a)|ab' & all('){{1,3}', 900) & 'c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 11 and regex.getGroup(1) = st.sub(10, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.11 Failed: (?:(?:(?:(?:(?:(?:(?:(?:... (1357 characters) on aaaaaaaaaac -> 1 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcabc')
+  m = regex.compileRegex('(?:(a)|(b)|(c))+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.getGroup(1) = st.sub(4, 1) and regex.getGroup(2) = st.sub(5, 1) and regex.getGroup(3) = st.sub(6, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.12 Failed: (?:(a)|(b)|(c))+ on abcabc -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xxcab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.getGroup(1) = st.sub(4, 1) and regex.getGroup(2) = st.sub(5, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.13 Failed: the pattern before on xxcab -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and len(regex.getGroup(3)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.14 Failed: the pattern before on b -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('abcd abc ', 9000))
+  startTime = clock()
+  count = regex.matchAllRegex(st, '(?:(a)|(ab))+?(c|bcd)(?=(\s))', 1, false, '3')
+  timeTaken = clock() - startTime
+  if count = 2000 and st.getLine(1) = 'bcd' and st.getLine(2) = 'c' and st.getLine(3) = 'bcd' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.15 Failed: matchAll of group 3 of (?:(a)|(ab))+?(c|bcd)(?=(\s)) on abcd abc abcd abc abcd a... (9000 characters) -> 2000: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  regex.start()
+  st.setValue('aa')
+  m = regex.compileRegex('(a)\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 36.16 Failed: (a)\1 on aa -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: counts, blanks and errors in a pattern')
+  st.setValue('baa')
+  m = regex.compileRegex('a{{1,2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.1 Failed: a{{1,2} on baa -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('baa')
+  m = regex.compileRegex('a{{ 1 , 2 }')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.2 Failed: a{{ 1 , 2 } on baa -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('baa')
+  m = regex.compileRegex('a{{,2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.3 Failed: a{{,2} on baa -> 1 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('baaa')
+  m = regex.compileRegex('a{{2,}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.4 Failed: a{{2,} on baaa -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{1 2}')
+  m = regex.compileRegex('a{{1 2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.5 Failed: a{{1 2} on ba{{1 2} -> 2 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{1x}')
+  m = regex.compileRegex('a{{1x}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.6 Failed: a{{1x} on ba{{1x} -> 2 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{x}')
+  m = regex.compileRegex('a{{x}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.7 Failed: a{{x} on ba{{x} -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{1,2')
+  m = regex.compileRegex('a{{1,2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.8 Failed: a{{1,2 on ba{{1,2 -> 2 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{{{')
+  m = regex.compileRegex('a{{{{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.9 Failed: a{{{{2} on ba{{{{ -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ba{{,}')
+  m = regex.compileRegex('a{{,}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.10 Failed: a{{,} on ba{{,} -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba{{1,2,3}')
+  m = regex.compileRegex('a{{1,2,3}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.11 Failed: a{{1,2,3} on ba{{1,2,3} -> 2 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba{{bb')
+  m = regex.compileRegex('a{{b{{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.12 Failed: a{{b{{2} on ba{{bb -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba{{ }')
+  m = regex.compileRegex('a{{ }')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.13 Failed: a{{ } on ba{{ } -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba{{12b}cc')
+  m = regex.compileRegex('a{{12b}c{{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.14 Failed: a{{12b}c{{2} on ba{{12b}cc -> 2 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('baabbb{{')
+  m = regex.compileRegex('a{{1 ,2 }b{{ 3}{{')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.15 Failed: a{{1 ,2 }b{{ 3}{{ on baabbb{{ -> 2 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaaaa')
+  m = regex.compileRegex('a{{2}{{3}')
+  if ~m and instring('Quantifier "{{3}" at position 5 has nothing to repeat in: a{{2}{{3}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.16 a{{2}{{3} is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('b{{x}')
+  m = regex.compileRegex('a{{0}{{x}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.17 Failed: a{{0}{{x} on b{{x} -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a')
+  m = regex.compileRegex('a{{1000000}')
+  if ~m and instring('Minimum quantifier is too large (must be under a million): (1000000) at position 2 in: a{{1000000}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.18 a{{1000000} is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aa{{')
+  m = regex.compileRegex('(?x)a{{2 } {{')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.19 Failed: (?x)a{{2 } {{ on aa{{ -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x')
+  m = regex.compileRegex('a' & all('{{', 30000))
+  if m and regex.minMatchLength = 30001 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 37.20 Failed: a{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{... (30001 characters) compiles, the shortest match is 30001: ')
+     LogIt(stPattern.getValue() & m & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: names of groups and errors in a pattern, more')
+  st.setValue('ayb')
+  m = regex.compileRegex('(?:(?<<n>a)|x)y(?<<n>b)')
+  if ~m and instring('Duplicate named group ''n'' outside of alternation in: (?:(?<<n>a)|x)y(?<<n>b)', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.1 (?:(?<<n>a)|x)y(?<<n>b) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('(?:(?:(?<<n>a)|x)y|(?<<n>b))\k<<n>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.2 Failed: (?:(?:(?<<n>a)|x)y|(?<<n>b))\k<<n> on bb -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('(?:(?<<n>a)|(?:x|(?<<n>b)))\k<<n>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.3 Failed: (?:(?<<n>a)|(?:x|(?<<n>b)))\k<<n> on bb -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<n>a)(?:x|(?<<n>b))')
+  if ~m and instring('Duplicate named group ''n'' outside of alternation in: (?<<n>a)(?:x|(?<<n>b))', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.4 (?<<n>a)(?:x|(?<<n>b)) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(?<<n>a)|x)(?:y|(?<<n>b))')
+  if ~m and instring('Duplicate named group ''n'' outside of alternation in: (?:(?<<n>a)|x)(?:y|(?<<n>b))', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.5 (?:(?<<n>a)|x)(?:y|(?<<n>b)) is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('(?<<n>a){{0}(?<<n>b)\k<<n>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.6 Failed: (?<<n>a){{0}(?<<n>b)\k<<n> on bb -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('c')
+  m = regex.compileRegex('(?:(?=a)b){{0}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.7 Failed: (?:(?=a)b){{0}c on c -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a')
+  m = regex.compileRegex('(?=(?:a))+')
+  if ~m and instring('Quantifier "+" at position 10 has nothing to repeat in: (?=(?:a))+', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.8 (?=(?:a))+ is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  m = regex.compileRegex('(?:(?=a))+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.9 Failed: (?:(?=a))+a on a -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('AB')
+  m = regex.compileRegex('((?i)a)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.10 Failed: ((?i)a)b on AB -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aB')
+  m = regex.compileRegex('(?:a|(?i))b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.11 Failed: (?:a|(?i))b on aB -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a A')
+  m = regex.compileRegex('(?=(?i)a)A')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.12 Failed: (?=(?i)a)A on a A -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('Aab')
+  m = regex.compileRegex('(?i)[^a]')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.13 Failed: (?i)[^a] on Aab -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1c')
+  m = regex.compileRegex('(?i)[[:^upper:]]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.14 Failed: (?i)[[:^upper:]]+ on ab1c -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x-a5z')
+  m = regex.compileRegex('[\d-z]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.15 Failed: [\d-z]+ on x-a5z -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x-a5')
+  m = regex.compileRegex('[a-\d]+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.16 Failed: [a-\d]+ on x-a5 -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghia0')
+  m = regex.compileRegex('(a)(b)(c)(d)(e)(f)(g)(h)(i)\10')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 11 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(9) = st.sub(9, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 38.17 Failed: (a)(b)(c)(d)(e)(f)(g)(h)(i)\10 on abcdefghia0 -> 1 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: groups of several shapes')
+  st.setValue('a125')
+  m = regex.compileRegex('(?:a\d+)*5')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.1 Failed: (?:a\d+)*5 on a125 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125')
+  m = regex.compileRegex('((?:a\d+)*)5')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 3) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.2 Failed: ((?:a\d+)*)5 on a125 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125')
+  m = regex.compileRegex('(?:a\d+)*x?5')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.3 Failed: (?:a\d+)*x?5 on a125 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125')
+  m = regex.compileRegex('(?:a\d+)*(?:x|\d)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.4 Failed: (?:a\d+)*(?:x|\d) on a125 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125')
+  m = regex.compileRegex('(?:a\d+)*\d$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.5 Failed: (?:a\d+)*\d$ on a125 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a12a1222')
+  m = regex.compileRegex('(?:a\d{{1,2})*2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.6 Failed: (?:a\d{{1,2})*2 on a12a1222 -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a12b31')
+  m = regex.compileRegex('(?:a\d+|b\w+)*1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.7 Failed: (?:a\d+|b\w+)*1 on a12b31 -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125<10>')
+  m = regex.compileRegex('(?:a[^a]+)*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.8 Failed: (?:a[^a]+)*$ on a125 LF  -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a125<10>')
+  m = regex.compileRegex('(?:a[^a\n]+)*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.9 Failed: (?:a[^a\n]+)*$ on a125 LF  -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('x12,x34,5x6,')
+  m = regex.compileRegex('(?:x\d+,)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.10 Failed: (?:x\d+,)+\d on x12,x34,5x6, -> 1 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xAAA')
+  m = regex.compileRegex('(?i)(?:xa+)+A')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.11 Failed: (?i)(?:xa+)+A on xAAA -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xaaa')
+  m = regex.compileRegex('(?i)(?:x[a]+)+[A]')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.12 Failed: (?i)(?:x[a]+)+[A] on xaaa -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(?:a|ab)*c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.13 Failed: (?:a|ab)*c on abc -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a1abac')
+  m = regex.compileRegex('(?:a\d|ab|a)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.14 Failed: (?:a\d|ab|a)+c on a1abac -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('bxyz')
+  m = regex.compileRegex('(?:[ab]x|[bc]xy)+z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.15 Failed: (?:[ab]x|[bc]xy)+z on bxyz -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('acabd')
+  m = regex.compileRegex('(?:a?b|ac)+d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.16 Failed: (?:a?b|ac)+d on acabd -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a1,a23,4')
+  m = regex.compileRegex('(?:(a\d+)(,))*\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 8 and regex.getGroup(1) = st.sub(4, 3) and regex.getGroup(2) = st.sub(7, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.17 Failed: (?:(a\d+)(,))*\d on a1,a23,4 -> 1 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a1a25a3a455')
+  m = regex.compileRegex('(?:(?:a\d+){{2}5)+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.18 Failed: (?:(?:a\d+){{2}5)+ on a1a25a3a455 -> 1 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(?:(?:a{{999999}){{999999}){{999999}){{999999}|b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.19 Failed: (?:(?:(?:a{{999999}){{999999}){{999999}){{999999}|b on ab -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<=(?:\R{{65536}){{32768}|a)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.20 Failed: (?<<=(?:\R{{65536}){{32768}|a)b on ab -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('axbaybc')
+  m = regex.compileRegex('(?:a\w+b){{2,}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.21 Failed: (?:a\w+b){{2,}c on axbaybc -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12;')
+  m = regex.compileRegex('(?:\d+,?){{2,};')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.22 Failed: (?:\d+,?){{2,}; on 12; -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a1<10>b')
+  m = regex.compileRegex('(?m)(?:a[^ab]+)+$\nb')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.23 Failed: (?m)(?:a[^ab]+)+$\nb on a1 LF b -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12x')
+  m = regex.compileRegex('(?:a\d+?)+x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.24 Failed: (?:a\d+?)+x on a12x -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aba')
+  m = regex.compileRegex('(?:(a)|b)*\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.25 Failed: (?:(a)|b)*\1 on aba -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abb')
+  m = regex.compileRegex('(a|b)*\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 39.26 Failed: (a|b)*\1 on abb -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: fixed text at the start, at the end and inside a pattern')
+  st.setValue('aaab')
+  m = regex.compileRegex('aab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.1 Failed: aab on aaab -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ababab1')
+  m = regex.compileRegex('abab\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.2 Failed: abab\d on ababab1 -> 3 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abababc')
+  m = regex.compileRegex('(ab){{2}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 7 and regex.getGroup(1) = st.sub(5, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.3 Failed: (ab){{2}c on abababc -> 3 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaaab')
+  m = regex.compileRegex('a{{2,3}b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.4 Failed: a{{2,3}b on aaaab -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xaaAB')
+  m = regex.compileRegex('(?i)aAb')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.5 Failed: (?i)aAb on xaaAB -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xa az')
+  m = regex.compileRegex('\ba\w*z\b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.6 Failed: \ba\w*z\b on xa az -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab1<10>b2')
+  m = regex.compileRegex('(?m)^b\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.7 Failed: (?m)^b\d on ab1 LF b2 -> 5 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xc')
+  m = regex.compileRegex('(ab|)c$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.8 Failed: (ab|)c$ on xc -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xc')
+  m = regex.compileRegex('(?:ab)?c$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.9 Failed: (?:ab)?c$ on xc -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('1abababcccc')
+  m = regex.compileRegex('\d(ab){{3}c{{2,}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 11 and regex.getGroup(1) = st.sub(6, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.10 Failed: \d(ab){{3}c{{2,}$ on 1abababcccc -> 1 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('1aB')
+  m = regex.compileRegex('\da(?i)b$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.11 Failed: \da(?i)b$ on 1aB -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('1AB')
+  m = regex.compileRegex('\d(?i)a(?-i)b$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.12 Failed: \d(?i)a(?-i)b$ on 1AB -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('1a<10>b')
+  m = regex.compileRegex('\da(?m)$(?-m)\nb$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.13 Failed: \da(?m)$(?-m)\nb$ on 1a LF b -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10,13,10>')
+  m = regex.compileRegex('ab\n$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.14 Failed: ab\n$ on ab LF  CR  LF  -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc<13,10>')
+  m = regex.compileRegex('\wc$')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.15 Failed: \wc$ on abc CR  LF  -> 2 to 3 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc<10>')
+  m = regex.compileRegex('\wc$')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.16 Failed: \wc$ on abc LF  -> no match from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xx' & all('c', 4096))
+  startTime = clock()
+  m = regex.compileRegex('xc{{4096}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 2 and matchEnd = 4098 and regex.lastError.length() = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.17 Failed: xc{{4096}$ on xxcccccccccccccccccccccc... (4098 characters) -> 2 to 4098: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue() & ' in ' & timeTaken)
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a' & all('bc', 4098) & 'bd')
+  startTime = clock()
+  m = regex.compileRegex('a(?:bc){{2050}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.length() = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.18 Failed: a(?:bc){{2050}$ on abcbcbcbcbcbcbcbcbcbcbcb... (4101 characters) -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue() & ' in ' & timeTaken)
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a1 a2b a3b4 a5b6c a7b8c ab')
+  count = regex.matchAllRegex(st, 'a\d*b\d*c', 1, true)
+  if count = 2 and st.getLine(1) = 13 and st.getLine(2) = 17 and st.getLine(3) = 19 and st.getLine(4) = 23 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.19 Failed: matchAll a\d*b\d*c on a1 a2b a3b4 a5b6c a7b8c ab -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xbc')
+  m = regex.compileRegex('x((?:a|b))c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.20 Failed: x((?:a|b))c on xbc -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('<201>T<201,13,10>')
+  m = regex.compileRegex('(?i)\xe9t\xe9$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 40.21 Failed: (?i)\xe9t\xe9$ on  C9 T C9  CR  LF  -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: a repetition at the start of a pattern, and the end of the text')
+  st.setValue('aaac aab')
+  m = regex.compileRegex('a+ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.1 Failed: a+ab on aaac aab -> 6 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc ab1')
+  m = regex.compileRegex('\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.2 Failed: \w+\d on abc ab1 -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aab aabc')
+  m = regex.compileRegex('(a+|b)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 8 and regex.getGroup(1) = st.sub(7, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.3 Failed: (a+|b)+c on aab aabc -> 5 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaac ab')
+  m = regex.compileRegex('a*?b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.4 Failed: a*?b on aaac ab -> 6 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaac ab aab')
+  count = regex.matchAllRegex(st, 'a*?b', 1, true)
+  if count = 2 and st.getLine(1) = 6 and st.getLine(2) = 7 and st.getLine(3) = 9 and st.getLine(4) = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.5 Failed: matchAll a*?b on aaac ab aab -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc ab1')
+  m = regex.compileRegex('(\w+)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.getGroup(1) = st.sub(5, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.6 Failed: (\w+)\d on abc ab1 -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc ab1')
+  m = regex.compileRegex('(?<<n>\w+)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.getGroup(1) = st.sub(5, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.7 Failed: (?<<n>\w+)\d on abc ab1 -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xab-ab ab-ab')
+  m = regex.compileRegex('(\w+)-\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.getGroup(1) = st.sub(2, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.8 Failed: (\w+)-\1 on xab-ab ab-ab -> 2 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xab-ab')
+  m = regex.compileRegex('(?:(\w+))-\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.getGroup(1) = st.sub(2, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.9 Failed: (?:(\w+))-\1 on xab-ab -> 2 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a.b.c a.b.1')
+  m = regex.compileRegex('(?:\w+\.)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.10 Failed: (?:\w+\.)+\d on a.b.c a.b.1 -> 7 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a.b.c a.b.1')
+  m = regex.compileRegex('((\w+)\.)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 11 and regex.getGroup(1) = st.sub(9, 2) and regex.getGroup(2) = st.sub(9, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.11 Failed: ((\w+)\.)+\d on a.b.c a.b.1 -> 7 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aAac AaB')
+  m = regex.compileRegex('(?i)A+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.12 Failed: (?i)A+b on aAac AaB -> 6 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abab ababc')
+  m = regex.compileRegex('(?:a+b){{2}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.13 Failed: (?:a+b){{2}c on abab ababc -> 6 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abababc')
+  m = regex.compileRegex('(?:a+b){{2,}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 14 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.14 Failed: (?:a+b){{2,}c on ababab abababc -> 8 to 14: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abab1')
+  m = regex.compileRegex('(?:ab)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.15 Failed: (?:ab)+\d on ababab abab1 -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abab1')
+  m = regex.compileRegex('(ab)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.getGroup(1) = st.sub(10, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.16 Failed: (ab)+\d on ababab abab1 -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abab1ab')
+  m = regex.compileRegex('(ab)+\d\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 14 and regex.getGroup(1) = st.sub(10, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.17 Failed: (ab)+\d\1 on ababab abab1ab -> 8 to 14: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abab1')
+  m = regex.compileRegex('(?:ab)+?\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.18 Failed: (?:ab)+?\d on ababab abab1 -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab abab1')
+  m = regex.compileRegex('(?:ab)++\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.19 Failed: (?:ab)++\d on ababab abab1 -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabaab aabaabc')
+  m = regex.compileRegex('(?:a+b?)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 14 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.20 Failed: (?:a+b?)+c on aabaab aabaabc -> 8 to 14: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('acbcac bcacd')
+  m = regex.compileRegex('(?:[ab]c)+d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.21 Failed: (?:[ab]c)+d on acbcac bcacd -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaabaab aabaaabc')
+  m = regex.compileRegex('(?:a{{2,3}b)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 9 and matchEnd = 16 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.22 Failed: (?:a{{2,3}b)+c on aaabaab aabaaabc -> 9 to 16: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghabcdefgh abcdefgh1')
+  m = regex.compileRegex('(?:abcdefgh)+1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 18 and matchEnd = 26 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.23 Failed: (?:abcdefgh)+1 on abcdefghabcdefgh abcdefgh1 -> 18 to 26: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghiabcdefghi abcdefghi1')
+  m = regex.compileRegex('(?:abcdefghi)+1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 20 and matchEnd = 29 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.24 Failed: (?:abcdefghi)+1 on abcdefghiabcdefghi abcdefghi1 -> 20 to 29: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ABabAb aB1')
+  m = regex.compileRegex('(?:(?i)ab)+1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.25 Failed: (?:(?i)ab)+1 on ABabAb aB1 -> 8 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('  abc   ab1')
+  m = regex.compileRegex('\s*\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.26 Failed: \s*\w+\d on   abc   ab1 -> 6 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('"abc abc:')
+  m = regex.compileRegex('"?\w+:')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.27 Failed: "?\w+: on "abc abc: -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('<13,10,13,10>b<13,10,10>a')
+  m = regex.compileRegex('\R+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.28 Failed: \R+a on  CR  LF  CR  LF b CR  LF  LF a -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('<13,13,10>b<10,13,10>a')
+  m = regex.compileRegex('\R+a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.29 Failed: \R+a on  CR  CR  LF b LF  CR  LF a -> 5 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('<13,10,13,10>b<13,10,10>a<13,10>a')
+  count = regex.matchAllRegex(st, '\R{{2,}a', 1, true)
+  if count = 1 and st.getLine(1) = 6 and st.getLine(2) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.30 Failed: matchAll \R{{2,}a on  CR  LF  CR  LF b CR  LF  LF a CR  LF a -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc<10>abX')
+  m = regex.compileRegex('.*X')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.31 Failed: .*X on abc LF abX -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc<10>abX')
+  m = regex.compileRegex('(?s).*X')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.32 Failed: (?s).*X on abc LF abX -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc abc!')
+  m = regex.compileRegex('\w+\d|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.33 Failed: \w+\d|! on abc abc! -> 8 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaa!')
+  m = regex.compileRegex('\w+\d|a!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.34 Failed: \w+\d|a! on aaa! -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('"abc abc=')
+  m = regex.compileRegex('"[^"]*"|\w+=')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.35 Failed: "[^"]*"|\w+= on "abc abc= -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xxaaab')
+  m = regex.compileRegex('a+b|\w+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.36 Failed: a+b|\w+c on xxaaab -> 3 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xxab')
+  m = regex.compileRegex('(?<<=a)b|\w+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.37 Failed: (?<<=a)b|\w+c on xxab -> 4 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(' aab')
+  m = regex.compileRegex('a*\b|x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.38 Failed: a*\b|x on  aab -> 2 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab-')
+  m = regex.compileRegex('\w+\b\d|-')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.39 Failed: \w+\b\d|- on ab- -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaa aa1')
+  m = regex.compileRegex('a\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.40 Failed: a\w+\d on aaa aa1 -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abab abab!')
+  m = regex.compileRegex('ab\w*!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.41 Failed: ab\w*! on abab abab! -> 6 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaac aaab')
+  m = regex.compileRegex('aa+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.42 Failed: aa+b on aaaac aaab -> 7 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababab ababc')
+  m = regex.compileRegex('ab[ab]++c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.43 Failed: ab[ab]++c on ababab ababc -> 8 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abab ababd')
+  m = regex.compileRegex('ab[a-c]{{2,}?d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.44 Failed: ab[a-c]{{2,}?d on abab ababd -> 6 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaa aaa1')
+  m = regex.compileRegex('a{{2}\w+1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.45 Failed: a{{2}\w+1 on aaaa aaa1 -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc ab1')
+  m = regex.compileRegex('\w+\d')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.46 Failed: \w+\d on abc ab1 -> 5 to 7 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc ab1')
+  m = regex.compileRegex('\w+\d')
+  matchPos = regex.findPos(st, 5)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.47 Failed: \w+\d on abc ab1 -> 5 to 7 from 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc ab1 a1 b')
+  count = regex.matchAllRegex(st, '\w+\d', 1, true)
+  if count = 2 and st.getLine(1) = 5 and st.getLine(2) = 7 and st.getLine(3) = 9 and st.getLine(4) = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.48 Failed: matchAll \w+\d on abc ab1 a1 b -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('baac')
+  count = regex.matchAllRegex(st, 'a*', 1, true)
+  if count = 4 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 2 and st.getLine(4) = 3 and st.getLine(5) = 4 and st.getLine(6) = 3 and st.getLine(7) = 5 and st.getLine(8) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.49 Failed: matchAll a* on baac -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababcabab')
+  count = regex.matchAllRegex(st, '(?:ab)+', 1, true)
+  if count = 2 and st.getLine(1) = 1 and st.getLine(2) = 4 and st.getLine(3) = 6 and st.getLine(4) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.50 Failed: matchAll (?:ab)+ on ababcabab -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<13,10>')
+  m = regex.compileRegex('\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.51 Failed: \w+$ on ab cd CR  LF  -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<10>')
+  m = regex.compileRegex('\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.52 Failed: \w+$ on ab cd LF  -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<13>')
+  m = regex.compileRegex('\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.53 Failed: \w+$ on ab cd CR  -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<10,10>')
+  m = regex.compileRegex('\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.54 Failed: \w+$ on ab cd LF  LF  -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<13,10,13,10>')
+  m = regex.compileRegex('\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.55 Failed: \w+$ on ab cd CR  LF  CR  LF  -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10>cd')
+  m = regex.compileRegex('(?m)\w+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.56 Failed: (?m)\w+$ on ab LF cd -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<10>')
+  m = regex.compileRegex('\w+\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.57 Failed: \w+\z on ab cd LF  -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<10>')
+  m = regex.compileRegex('\w+\Z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.58 Failed: \w+\Z on ab cd LF  -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<13,10>')
+  m = regex.compileRegex('\w+\Z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.59 Failed: \w+\Z on ab cd CR  LF  -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12345<13,10>')
+  m = regex.compileRegex('\d{{4}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.60 Failed: \d{{4}$ on 12345 CR  LF  -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12345')
+  m = regex.compileRegex('\d{{4}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.61 Failed: \d{{4}$ on 12345 -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12345<10>')
+  count = regex.matchAllRegex(st, '\d{{2}$', 1, true)
+  if count = 1 and st.getLine(1) = 4 and st.getLine(2) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.62 Failed: matchAll \d{{2}$ on 12345 LF  -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd  <13,10>')
+  m = regex.compileRegex('(\w+)\s*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 9 and regex.getGroup(1) = st.sub(4, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.63 Failed: (\w+)\s*$ on ab cd   CR  LF  -> 4 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd  <10> <10>')
+  m = regex.compileRegex('(\w+)\s*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 10 and regex.getGroup(1) = st.sub(4, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.64 Failed: (\w+)\s*$ on ab cd   LF   LF  -> 4 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x no<10>')
+  m = regex.compileRegex('yes$|no\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.65 Failed: yes$|no\z on x no LF  -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x yes<10>')
+  m = regex.compileRegex('yes$|no\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.66 Failed: yes$|no\z on x yes LF  -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x no')
+  m = regex.compileRegex('yes$|no\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.67 Failed: yes$|no\z on x no -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba<10>')
+  m = regex.compileRegex('a(?=$)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.68 Failed: a(?=$) on ba LF  -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10>')
+  m = regex.compileRegex('\w+(?=\n)$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.69 Failed: \w+(?=\n)$ on ab LF  -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba<10>')
+  m = regex.compileRegex('a$\n')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.70 Failed: a$\n on ba LF  -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x user=bob')
+  m = regex.compileRegex('(?<<=user=)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.71 Failed: (?<<=user=)\w+ on x user=bob -> 8 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x name=bob')
+  m = regex.compileRegex('(?<<=user=|name=)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.72 Failed: (?<<=user=|name=)\w+ on x name=bob -> 8 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12 cmx')
+  m = regex.compileRegex('(?<<=\d\d cm)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.73 Failed: (?<<=\d\d cm)\w+ on 12 cmx -> 6 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(?<<=ab)c')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.74 Failed: (?<<=ab)c on abc -> 3 to 3 from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<=ab)')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.75 Failed: (?<<=ab) on ab -> 3 to 2 from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?<<=ab)')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.76 Failed: (?<<=ab) on ab -> 3 to 2 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aba')
+  count = regex.matchAllRegex(st, '(?<<=a)', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 1 and st.getLine(3) = 4 and st.getLine(4) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.77 Failed: matchAll (?<<=a) on aba -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aba a')
+  count = regex.matchAllRegex(st, '(?<<=a)\b', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 3 and st.getLine(3) = 6 and st.getLine(4) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.78 Failed: matchAll (?<<=a)\b on aba a -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xaBc')
+  m = regex.compileRegex('(?i)(?<<=AB)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.79 Failed: (?i)(?<<=AB)c on xaBc -> 4 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xabc')
+  m = regex.compileRegex('(?<<=a(?i)B)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.80 Failed: (?<<=a(?i)B)c on xabc -> 4 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xabc xAbc xAB xaBc')
+  m = regex.compileRegex('(?<<=(?i)a(?-i)B)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 18 and matchEnd = 18 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.81 Failed: (?<<=(?i)a(?-i)B)c on xabc xAbc xAB xaBc -> 18 to 18: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc abc')
+  m = regex.compileRegex('(?<<=ab)c$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.82 Failed: (?<<=ab)c$ on abc abc -> 7 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd<10>')
+  count = regex.matchAllRegex(st, '\b\w+$', 1, true)
+  if count = 1 and st.getLine(1) = 4 and st.getLine(2) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.83 Failed: matchAll \b\w+$ on ab cd LF  -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10>')
+  count = regex.matchAllRegex(st, '$', 1, true)
+  if count = 2 and st.getLine(1) = 3 and st.getLine(2) = 2 and st.getLine(3) = 4 and st.getLine(4) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.84 Failed: matchAll $ on ab LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<13,10>')
+  count = regex.matchAllRegex(st, '\Z', 1, true)
+  if count = 2 and st.getLine(1) = 3 and st.getLine(2) = 2 and st.getLine(3) = 5 and st.getLine(4) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.85 Failed: matchAll \Z on ab CR  LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab <10>')
+  count = regex.matchAllRegex(st, '\s*$', 1, true)
+  if count = 2 and st.getLine(1) = 3 and st.getLine(2) = 4 and st.getLine(3) = 5 and st.getLine(4) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.86 Failed: matchAll \s*$ on ab  LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ba<10>')
+  count = regex.matchAllRegex(st, 'a?$', 1, true)
+  if count = 3 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 3 and st.getLine(4) = 2 and st.getLine(5) = 4 and st.getLine(6) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.87 Failed: matchAll a?$ on ba LF  -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd')
+  count = regex.matchAllRegex(st, '\w*$', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 5 and st.getLine(3) = 6 and st.getLine(4) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.88 Failed: matchAll \w*$ on ab cd -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10>cd')
+  count = regex.matchAllRegex(st, '(?m)\w*$', 1, true)
+  if count = 4 and st.getLine(1) = 1 and st.getLine(2) = 2 and st.getLine(3) = 3 and st.getLine(4) = 2 and st.getLine(5) = 4 and st.getLine(6) = 5 and st.getLine(7) = 6 and st.getLine(8) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.89 Failed: matchAll (?m)\w*$ on ab LF cd -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?:\w+-)*b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.90 Failed: (?:\w+-)*b on aab -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(?:\w+\d|b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.91 Failed: (?:\w+\d|b)c on abc -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('<13,10>b')
+  m = regex.compileRegex('\R*\nb')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.92 Failed: \R*\nb on  CR  LF b -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaab')
+  m = regex.compileRegex('(?>a+?)ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.93 Failed: (?>a+?)ab on aaab -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abaabc')
+  m = regex.compileRegex('(?:a{{2}b)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.94 Failed: (?:a{{2}b)+c on abaabc -> 3 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab1ab')
+  m = regex.compileRegex('ab\w+ab$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.95 Failed: ab\w+ab$ on aab1ab -> 2 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1')
+  m = regex.compileRegex('\B\w+1|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.96 Failed: \B\w+1|! on ab1 -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xab1')
+  m = regex.compileRegex('(?<<=a)\w+1|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.97 Failed: (?<<=a)\w+1|! on xab1 -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab!')
+  m = regex.compileRegex('\w+\d|(?:a|b)!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.98 Failed: \w+\d|(?:a|b)! on aab! -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('bacbd')
+  m = regex.compileRegex('[ac]*[ab]+d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.99 Failed: [ac]*[ab]+d on bacbd -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('12ab')
+  m = regex.compileRegex('(?i)\d*AB$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.100 Failed: (?i)\d*AB$ on 12ab -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('c ab')
+  m = regex.compileRegex('ab$|c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.101 Failed: ab$|c on c ab -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('aabxb')
+  m = regex.compileRegex('(\w+)x\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.102 Failed: (\w+)x\1 on aabxb -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('aabab')
+  m = regex.compileRegex('(?:(a+)b)+\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.103 Failed: (?:(a+)b)+\1 on aabab -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('aabab abc')
+  m = regex.compileRegex('(?:a+b)++c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.104 Failed: (?:a+b)++c on aabab abc -> 7 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('baac')
+  count = regex.replace(st, 'a*', '-', 1)
+  if count = 4 and st.getValue() = '-b--c-' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.105 Failed: replace a* on baac -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('baac')
+  count = regex.split(st, 'a*', 1)
+  if count = 5 and len(st.getLine(1)) = 0 and st.getLine(2) = 'b' and len(st.getLine(3)) = 0 and st.getLine(4) = 'c' and len(st.getLine(5)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.106 Failed: split a* on baac -> 5: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('ababcab')
+  count = regex.replace(st, '(?:ab)*', '[$0]', 1)
+  if count = 4 and st.getValue() = '[abab][]c[ab][]' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.107 Failed: replace (?:ab)* on ababcab -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('ab  <10>')
+  count = regex.replace(st, '\s*$', '!', 1)
+  if count = 2 and st.getValue() = 'ab!!' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.108 Failed: replace \s*$ on ab   LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('ab<10>')
+  count = regex.replace(st, 'x*$', '!', 1)
+  if count = 2 and st.getValue() = 'ab!<10>!' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.109 Failed: replace x*$ on ab LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('ab cd<13,10>')
+  count = regex.replace(st, '\w*\Z', '!', 1)
+  if count = 3 and st.getValue() = 'ab !!<13,10>!' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.110 Failed: replace \w*\Z on ab cd CR  LF  -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+  st.setValue('aba')
+  count = regex.replace(st, '(?<<=a)', '!', 1)
+  if count = 2 and st.getValue() = 'a!ba!' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 41.111 Failed: replace (?<<=a) on aba -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 18))
+  end
+
+? st.trace('----------------------------> 1.22: the first character of a match')
+  st.setValue('ab cd=12')
+  m = regex.compileRegex('(\w+)=(\d+)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 8 and regex.getGroup(1) = st.sub(4, 2) and regex.getGroup(2) = st.sub(7, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.1 Failed: (\w+)=(\d+) on ab cd=12 -> 4 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?=a+)ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.2 Failed: (?=a+)ab on ab -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(a+){{2}b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.3 Failed: (a+){{2}b on aab -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(a+)??ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.4 Failed: (a+)??ab on aab -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?>a+)ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.5 Failed: (?>a+)ab on aab -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('a*(b|a)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.6 Failed: a*(b|a)c on aac -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('a*(b)?c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.7 Failed: a*(b)?c on aac -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('a*(b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.8 Failed: a*(b)c on aac -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab  x=')
+  m = regex.compileRegex('\w+\s*=')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.9 Failed: \w+\s*= on ab  x= -> 5 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('a+b?c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.10 Failed: a+b?c on aac -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabd aac')
+  m = regex.compileRegex('a+b??c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.11 Failed: a+b??c on aabd aac -> 6 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(a+)(b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 2) and regex.getGroup(2) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.12 Failed: (a+)(b) on aab -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('(a+)(b?)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 2) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.13 Failed: (a+)(b?)c on aac -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaac')
+  m = regex.compileRegex('((a+)b?)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 3) and regex.getGroup(2) = st.sub(1, 3) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.14 Failed: ((a+)b?)c on aaac -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(?:(a+))?b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.15 Failed: (?:(a+))?b on b -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aa<13,10>')
+  m = regex.compileRegex('(a+)\R')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.16 Failed: (a+)\R on aa CR  LF  -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabc')
+  m = regex.compileRegex('(?<<=(a+)b)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.17 Failed: (?<<=(a+)b)c on aabc -> 4 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('(?<<!a+b?)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.18 Failed: (?<<!a+b?)c on aac -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?=(a+)b)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.19 Failed: (?=(a+)b)a on aab -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xxbc')
+  m = regex.compileRegex('((a|b)c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 2) and regex.getGroup(2) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.20 Failed: ((a|b)c) on xxbc -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xc')
+  m = regex.compileRegex('((a|)c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = st.sub(2, 1) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.21 Failed: ((a|)c) on xc -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('cb')
+  m = regex.compileRegex('((?=a)|b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.22 Failed: ((?=a)|b) on cb -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(()|a)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.23 Failed: (()|a)b on b -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xd')
+  m = regex.compileRegex('((a|b)c)|d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.24 Failed: ((a|b)c)|d on xd -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('on Sunday')
+  m = regex.compileRegex('(?:(?:Mon|Tues)day|Sunday)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.25 Failed: (?:(?:Mon|Tues)day|Sunday) on on Sunday -> 4 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x<201>C')
+  m = regex.compileRegex('(?i)((a|\xE9)c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 2) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.26 Failed: (?i)((a|\xE9)c) on x C9 C -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xac')
+  m = regex.compileRegex('((a\K|b)c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 2) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.27 Failed: ((a\K|b)c) on xac -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x<13,10>c')
+  m = regex.compileRegex('((\R)c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.getGroup(1) = st.sub(2, 3) and regex.getGroup(2) = st.sub(2, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.28 Failed: ((\R)c) on x CR  LF c -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xc')
+  m = regex.compileRegex('(a*(b)|c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = st.sub(2, 1) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.29 Failed: (a*(b)|c) on xc -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(($)|a)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.30 Failed: (($)|a) on b -> 2 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('a+(?=b)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.31 Failed: a+(?=b)b on aab -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aacd')
+  m = regex.compileRegex('a+(b|c)d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.32 Failed: a+(b|c)d on aacd -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('a+()b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.33 Failed: a+()b on aab -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabbc')
+  m = regex.compileRegex('a+(b)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = st.sub(4, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.34 Failed: a+(b)+c on aabbc -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('a+(b)??c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.35 Failed: a+(b)??c on aac -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a 12 3.5%')
+  m = regex.compileRegex('\d+(\.\d+)?%')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.getGroup(1) = st.sub(7, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.36 Failed: \d+(\.\d+)?% on a 12 3.5% -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab  = ')
+  m = regex.compileRegex('(\w+)\s*(=)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = st.sub(1, 2) and regex.getGroup(2) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.37 Failed: (\w+)\s*(=) on ab  =  -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab  : ')
+  m = regex.compileRegex('(\w+)\s*(=)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.38 Failed: (\w+)\s*(=) on ab  :  -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aac')
+  m = regex.compileRegex('(a+)(?:(b))c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.39 Failed: (a+)(?:(b))c on aac -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a=1 bb=22 c= d=3')
+  count = regex.matchAllRegex(st, '(\w+)=(\d+)', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 3 and st.getLine(3) = 5 and st.getLine(4) = 9 and st.getLine(5) = 14 and st.getLine(6) = 16 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.40 Failed: matchAll (\w+)=(\d+) on a=1 bb=22 c= d=3 -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a = 1 bb=22 c = d =3')
+  count = regex.matchAllRegex(st, '(\w+)\s*=\s*(\d+)', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 5 and st.getLine(3) = 7 and st.getLine(4) = 11 and st.getLine(5) = 17 and st.getLine(6) = 20 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.41 Failed: matchAll (\w+)\s*=\s*(\d+) on a = 1 bb=22 c = d =3 -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab12 c d4')
+  count = regex.matchAllRegex(st, '([a-z]+)(\d+)', 1, true)
+  if count = 2 and st.getLine(1) = 1 and st.getLine(2) = 4 and st.getLine(3) = 8 and st.getLine(4) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 42.42 Failed: matchAll ([a-z]+)(\d+) on ab12 c d4 -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: lookaheads and lookbehinds, more')
+  st.setValue('ab=cd')
+  count = regex.matchAllRegex(st, '(?<<=^[^=]*)\w', 1, true)
+  if count = 2 and st.getLine(1) = 1 and st.getLine(2) = 1 and st.getLine(3) = 2 and st.getLine(4) = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.1 Failed: matchAll (?<<=^[^=]*)\w on ab=cd -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ax<10>x')
+  count = regex.matchAllRegex(st, '(?<<=^.*)x', 1, true)
+  if count = 1 and st.getLine(1) = 2 and st.getLine(2) = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.2 Failed: matchAll (?<<=^.*)x on ax LF x -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('axbx<10>x<13,10>xx<13>x')
+  count = regex.matchAllRegex(st, '(?m)(?<<=^.*)x', 1, true)
+  if count = 6 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 4 and st.getLine(4) = 4 and st.getLine(5) = 6 and st.getLine(6) = 6 and st.getLine(7) = 9 and st.getLine(8) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.3 Failed: matchAll (?m)(?<<=^.*)x on axbx LF x CR  LF xx CR x -> 6: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ac bc<10>ac<10>bc')
+  count = regex.matchAllRegex(st, '(?m)(?<<=^a|\Ab)c', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 8 and st.getLine(4) = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.4 Failed: matchAll (?m)(?<<=^a|\Ab)c on ac bc LF ac LF bc -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ac bc<10>ac<10>bc')
+  count = regex.matchAllRegex(st, '(?m)(?<<=\Aa|^b)c', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 11 and st.getLine(4) = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.5 Failed: matchAll (?m)(?<<=\Aa|^b)c on ac bc LF ac LF bc -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ac bc<10>ac')
+  count = regex.matchAllRegex(st, '(?<<=^a|b)c', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 5 and st.getLine(4) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.6 Failed: matchAll (?<<=^a|b)c on ac bc LF ac -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xc')
+  count = regex.matchAllRegex(st, '(?<<=^a|)c', 1, true)
+  if count = 1 and st.getLine(1) = 2 and st.getLine(2) = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.7 Failed: matchAll (?<<=^a|)c on xc -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab,ab xab')
+  count = regex.matchAllRegex(st, '(?<<=(?:^|,)a)b', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 5 and st.getLine(4) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.8 Failed: matchAll (?<<=(?:^|,)a)b on ab,ab xab -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab=cd')
+  count = regex.matchAllRegex(st, '(?<<!^[^=]*)\w', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 4 and st.getLine(3) = 5 and st.getLine(4) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.9 Failed: matchAll (?<<!^[^=]*)\w on ab=cd -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab=cd')
+  m = regex.compileRegex('(?<<=^\w+)=')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.10 Failed: (?<<=^\w+)= on ab=cd -> 3 to 3 from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaba')
+  m = regex.compileRegex('(?<<=^(a)+)b\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.11 Failed: (?<<=^(a)+)b\1 on aaba -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ac')
+  m = regex.compileRegex('(?<<=\A(a)|^(b))c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 1) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.12 Failed: (?<<=\A(a)|^(b))c on ac -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aa')
+  count = regex.matchAllRegex(st, '(?<<=^)a', 1, true)
+  if count = 1 and st.getLine(1) = 1 and st.getLine(2) = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.13 Failed: matchAll (?<<=^)a on aa -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aa<10>a<13,10>a<13>a')
+  count = regex.matchAllRegex(st, '(?m)(?<<=^)a', 1, true)
+  if count = 4 and st.getLine(1) = 1 and st.getLine(2) = 1 and st.getLine(3) = 4 and st.getLine(4) = 4 and st.getLine(5) = 7 and st.getLine(6) = 7 and st.getLine(7) = 9 and st.getLine(8) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.14 Failed: matchAll (?m)(?<<=^)a on aa LF a CR  LF a CR a -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<13,10>ab<10>xb')
+  count = regex.matchAllRegex(st, '(?m)(?<<=^\w*)b', 1, true)
+  if count = 3 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 6 and st.getLine(4) = 6 and st.getLine(5) = 9 and st.getLine(6) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.15 Failed: matchAll (?m)(?<<=^\w*)b on ab CR  LF ab LF xb -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 200
+  st.setValue(all('a', 1000))
+  startTime = clock()
+  count = regex.matchAllRegex(st, '(?<<=^[^=]*)\w', 1, true)
+  timeTaken = clock() - startTime
+  regex.maxMatchSteps = n
+  if count = 1000 and st.getLine(1) = 1 and st.getLine(2) = 1 and st.getLine(3) = 2 and st.getLine(4) = 2 and st.getLine(5) = 3 and st.getLine(6) = 3 and st.getLine(7) = 4 and st.getLine(8) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.16 Failed: matchAll (?<<=^[^=]*)\w on aaaaaaaaaaaaaaaaaaaaaaaa... (1000 characters) -> 1000, maxMatchSteps 200: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 200
+  st.setValue(all('abcx', 1000))
+  startTime = clock()
+  count = regex.matchAllRegex(st, '(?<<=\A.*)x', 1, true)
+  timeTaken = clock() - startTime
+  regex.maxMatchSteps = n
+  if count = 250 and st.getLine(1) = 4 and st.getLine(2) = 4 and st.getLine(3) = 8 and st.getLine(4) = 8 and st.getLine(5) = 12 and st.getLine(6) = 12 and st.getLine(7) = 16 and st.getLine(8) = 16 and regex.lastError.length() = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.17 Failed: matchAll (?<<=\A.*)x on abcxabcxabcxabcxabcxabcx... (1000 characters) -> 250, maxMatchSteps 200: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue() & ' in ' & timeTaken)
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 200
+  st.setValue(all('ab,cd,ef<10>', 225))
+  count = regex.matchAllRegex(st, '(?m)(?<<=^[^,]*,)\w', 1, true)
+  regex.maxMatchSteps = n
+  if count = 25 and st.getLine(1) = 4 and st.getLine(2) = 4 and st.getLine(3) = 13 and st.getLine(4) = 13 and st.getLine(5) = 22 and st.getLine(6) = 22 and st.getLine(7) = 31 and st.getLine(8) = 31 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.18 Failed: matchAll (?m)(?<<=^[^,]*,)\w on ab,cd,ef LF ab,cd,ef LF ab,cd,... (225 characters) -> 25, maxMatchSteps 200: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 100
+  st.setValue(all('ab,cd,ef<10>', 270) & ',x')
+  count = regex.matchAllRegex(st, '(?m)(?<<=^,)\w', 1, true)
+  regex.maxMatchSteps = n
+  if count = 1 and st.getLine(1) = 272 and st.getLine(2) = 272 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.19 Failed: matchAll (?m)(?<<=^,)\w on ab,cd,ef LF ab,cd,ef LF ab,cd,... (272 characters) -> 1, maxMatchSteps 100: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc abc')
+  count = regex.matchAllRegex(st, '(?<<=^ab)c', 1, true)
+  if count = 1 and st.getLine(1) = 3 and st.getLine(2) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.20 Failed: matchAll (?<<=^ab)c on abc abc -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc abc')
+  count = regex.matchAllRegex(st, '(?<<!\Aab)c', 1, true)
+  if count = 1 and st.getLine(1) = 7 and st.getLine(2) = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.21 Failed: matchAll (?<<!\Aab)c on abc abc -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab<10>cb')
+  count = regex.matchAllRegex(st, '(?m)(?<<!^a*)b', 1, true)
+  if count = 1 and st.getLine(1) = 5 and st.getLine(2) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 43.22 Failed: matchAll (?m)(?<<!^a*)b on ab LF cb -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: findPos, match and matchPositions')
+  st.free()
+  m = regex.compileRegex('a*')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.1 Failed: a* on  -> no match from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a')
+  m = regex.compileRegex('a*')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.2 Failed: a* on a -> 2 to 1 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a')
+  m = regex.compileRegex('a*')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.3 Failed: a* on a -> no match from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('x1')
+  m = regex.compileRegex('\d(?<<=x\d)')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.4 Failed: \d(?<<=x\d) on x1 -> 2 to 2 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aab<10>')
+  m = regex.compileRegex('\w+b$')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.5 Failed: \w+b$ on aab LF  -> 2 to 3 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('b$')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.6 Failed: b$ on ab -> no match from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 200
+  st.setValue('aaaaaaaaaaaaaaab')
+  m = regex.compileRegex('(?:a|ab?){{12}b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.7 Failed: (?:a|ab?){{12}b on aaaaaaaaaaaaaaab -> no match, maxMatchSteps 200: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaaaaaaaaaaab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 13 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.8 Failed: the pattern before on aaaaaaaaaaaab -> 1 to 13: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('x')
+  m = regex.compileRegex('(a')
+  if ~m and instring('1 unmatched opening parenthesis "(" in: (a', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.9 (a is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('abc')
+  matchPos = regex.findPos(st.getValue(), 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('1 unmatched opening parenthesis "(" in: (a', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.10 Failed: the pattern before on abc given as a string -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1qz ab2')
+  m = regex.compileRegex('ab(\d)\d*z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.11 Failed: ab(\d)\d*z on ab1qz ab2 -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.free()
+  if len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.12 Failed: group 1 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(1))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1 ab2z')
+  m = regex.compileRegex('ab\d+z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.13 Failed: ab\d+z on ab1 ab2z -> 5 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1 ab2')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.14 Failed: the pattern before on ab1 ab2 from 2 -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab7z')
+  matchPos = regex.findPos(st.getValue(), 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.15 Failed: the pattern before on ab7z given as a string -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.free()
+  if regex.getGroup(0) = 'ab7z' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.16 Failed: group 0 after the search before -> [ab7z]: ')
+     LogIt(stPattern.getValue() & regex.getGroup(0))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a<10>b')
+  m = regex.compileRegex('(?m)^b')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.17 Failed: (?m)^b on a LF b -> 3 to 3 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abb')
+  m = regex.compileRegex('\Gb')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.18 Failed: \Gb on abb -> 2 to 2 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abb')
+  m = regex.compileRegex('\Gb')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.19 Failed: \Gb on abb -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('^b')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.20 Failed: ^b on bb -> no match from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.21 Failed: b on ab -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  matchPos = 0
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if st1.getValue() = 'b' and matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.22 Failed: matchPositions with the pattern before on ab from 0 -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  matchPos = 3
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 0 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.23 Failed: matchPositions with the pattern before on ab from 3 -> 0 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  st1.setValue(regex.match(st, 0))
+  if len(st1.getValue()) = 0 and instring('called with a start position below 1. You may need to explicitly set start position (usually to 1) to avoid calling wrong overload.', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.24 Failed: match with the pattern before on ab from 0 -> []: ')
+     LogIt(stPattern.getValue() & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ac')
+  m = regex.compileRegex('(?:a\Kb|a)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.25 Failed: (?:a\Kb|a)c on ac -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 12
+  st.setValue('xaa bb cc dd ee ff gg hh ii jj kk ll ! xab #')
+  m = regex.compileRegex('x(?:\w+ ?)+#')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  regex.maxRecursionDepth = n
+  if matchPos = 40 and matchEnd = 44 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 44.26 Failed: x(?:\w+ ?)+# on xaa bb cc dd ee ff gg hh ii jj kk ll ! xab # -> 40 to 44, maxRecursionDepth 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: matchAll, split and replace')
+  st.setValue('baaa')
+  count = regex.matchAllRegex(st, 'a*', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 2 and st.getLine(4) = 4 and st.getLine(5) = 5 and st.getLine(6) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.1 Failed: matchAll a* on baaa -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab cd')
+  count = regex.matchAllRegex(st, '\b', 1, true)
+  if count = 4 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 3 and st.getLine(4) = 2 and st.getLine(5) = 4 and st.getLine(6) = 3 and st.getLine(7) = 6 and st.getLine(8) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.2 Failed: matchAll \b on ab cd -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a<13,10>b<13,10>')
+  count = regex.matchAllRegex(st, '(?m)$', 1, true)
+  if count = 3 and st.getLine(1) = 2 and st.getLine(2) = 1 and st.getLine(3) = 5 and st.getLine(4) = 4 and st.getLine(5) = 7 and st.getLine(6) = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.3 Failed: matchAll (?m)$ on a CR  LF b CR  LF  -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a<13,10>b<13,10>')
+  count = regex.matchAllRegex(st, '(?m)^', 1, true)
+  if count = 2 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 4 and st.getLine(4) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.4 Failed: matchAll (?m)^ on a CR  LF b CR  LF  -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaab')
+  count = regex.matchAllRegex(st, '\Ga', 2, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 3 and st.getLine(4) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.5 Failed: matchAll \Ga on aaab -> 2 from 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('baab')
+  count = regex.matchAllRegex(st, '(a*)', 1, false, '1')
+  if count = 4 and len(st.getLine(1)) = 0 and st.getLine(2) = 'aa' and len(st.getLine(3)) = 0 and len(st.getLine(4)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.6 Failed: matchAll of group 1 of (a*) on baab -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcdefghijk')
+  count = regex.matchAllRegex(st, '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', 1, false, '0000000011')
+  if count = 1 and st.getLine(1) = 'k' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.7 Failed: matchAll of group 0000000011 of (a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k) on abcdefghijk -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('baaac')
+  count = regex.split(st, 'a*', 1)
+  if count = 5 and len(st.getLine(1)) = 0 and st.getLine(2) = 'b' and len(st.getLine(3)) = 0 and st.getLine(4) = 'c' and len(st.getLine(5)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.8 Failed: split a* on baaac -> 5: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab cd')
+  count = regex.split(st, '\b', 1)
+  if count = 5 and len(st.getLine(1)) = 0 and st.getLine(2) = 'ab' and st.getLine(3) = ' ' and st.getLine(4) = 'cd' and len(st.getLine(5)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.9 Failed: split \b on ab cd -> 5: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',,,')
+  count = regex.split(st, ',', 1)
+  if count = 4 and len(st.getLine(1)) = 0 and len(st.getLine(2)) = 0 and len(st.getLine(3)) = 0 and len(st.getLine(4)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.10 Failed: split , on ,,, -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(',,,')
+  count = regex.split(st, '[,]', 1)
+  if count = 4 and len(st.getLine(1)) = 0 and len(st.getLine(2)) = 0 and len(st.getLine(3)) = 0 and len(st.getLine(4)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.11 Failed: split [,] on ,,, -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a,b,')
+  count = regex.split(st, '(?i)B', 4)
+  if count = 1 and st.getLine(1) = ',' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.12 Failed: split (?i)B on a,b, -> 1 from 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a<13,10>b')
+  count = regex.split(st, '(?m)$', 1)
+  if count = 3 and st.getLine(1) = 'a' and st.getLine(2) = '<13,10>b' and len(st.getLine(3)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.13 Failed: split (?m)$ on a CR  LF b -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('baaac')
+  count = regex.replace(st, 'a*', '-', 1)
+  if count = 4 and st.getValue() = '-b--c-' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.14 Failed: replace a* on baaac -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghij')
+  count = regex.replace(st, '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)', '$10,$1$0,${{1}0,$011', 1)
+  if count = 1 and st.getValue() = 'j,aabcdefghij,a0,' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.15 Failed: replace (a)(b)(c)(d)(e)(f)(g)(h)(i)(j) on abcdefghij -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab a')
+  count = regex.replace(st, '(a)(b)?', '[$1|$2|$&|$$|$3|${{2}|$]', 1)
+  if count = 2 and st.getValue() = '[a|b|ab|$||b|$] [a||a|$|||$]' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.16 Failed: replace (a)(b)? on ab a -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaa')
+  count = regex.replace(st, 'a', 'aa', 1)
+  if count = 3 and st.getValue() = 'aaaaaa' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.17 Failed: replace a on aaa -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaaa')
+  count = regex.replace(st, 'aa', 'a', 1)
+  if count = 2 and st.getValue() = 'aaa' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.18 Failed: replace aa on aaaaa -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aXa')
+  count = regex.replace(st, 'x*', 'b', 4)
+  if count = 1 and st.getValue() = 'aXab' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.19 Failed: replace x* on aXa -> 1 from 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a<13,10,13,10,13,10>b<13,10>')
+  count = regex.replace(st, '(?m)^\s*$\R?', '', 1)
+  if count = 1 and st.getValue() = 'a<13,10>b<13,10>' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 45.20 Failed: replace (?m)^\s*$\R? on a CR  LF  CR  LF  CR  LF b CR  LF  -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: possessive groups, counted groups and \K')
+  st.setValue('abac')
+  m = regex.compileRegex('(?<<=(?:a|ab){{2}+)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.1 Failed: (?<<=(?:a|ab){{2}+)c on abac -> 4 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xabaac')
+  m = regex.compileRegex('(?<<=x(?:a|ab){{2,3}+)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.2 Failed: (?<<=x(?:a|ab){{2,3}+)c on xabaac -> 6 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ababc')
+  m = regex.compileRegex('(?:a\Kb|ab){{2}+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.3 Failed: (?:a\Kb|ab){{2}+c on ababc -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('(?:(a)|()){{2,5}+b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 1) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.4 Failed: (?:(a)|()){{2,5}+b on ab -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abaa')
+  m = regex.compileRegex('((a)|(b)){{3}+\2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.getGroup(2) = st.sub(3, 1) and regex.getGroup(3) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.5 Failed: ((a)|(b)){{3}+\2 on abaa -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcd')
+  m = regex.compileRegex('(?:(a)|(b)|c){{2,}+d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.6 Failed: (?:(a)|(b)|c){{2,}+d on abcd -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcd')
+  m = regex.compileRegex('(?:(a)|(b)|c){{2,4}+cd')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.7 Failed: (?:(a)|(b)|c){{2,4}+cd on abcd -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('x|(a){{2}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.8 Failed: x|(a){{2}+ on aaa -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcb')
+  m = regex.compileRegex('(a){{0}(?:(b)|c){{2}+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(2, 1) and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.9 Failed: (a){{0}(?:(b)|c){{2}+ on abcb -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbb')
+  m = regex.compileRegex('(?:(a){{0}(b))+\2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(3, 1) and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.10 Failed: (?:(a){{0}(b))+\2 on abbb -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 6000) & 'c')
+  startTime = clock()
+  m = regex.compileRegex('(?:(?:ab){{2}+){{800,}+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 6001 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.11 Failed: (?:(?:ab){{2}+){{800,}+c on abababababababababababab... (6001 characters) -> 1 to 6001: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 4000))
+  startTime = clock()
+  m = regex.compileRegex('((a)|b){{1800,}+$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 4000 and regex.getGroup(1) = st.sub(4000, 1) and regex.getGroup(2) = st.sub(3999, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.12 Failed: ((a)|b){{1800,}+$ on abababababababababababab... (4000 characters) -> 1 to 4000: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 10000) & 'c')
+  startTime = clock()
+  m = regex.compileRegex('(ab)*?\1c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 10001 and regex.getGroup(1) = st.sub(9997, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.13 Failed: (ab)*?\1c on abababababababababababab... (10001 characters) -> 1 to 10001: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 6000) & 'd')
+  startTime = clock()
+  m = regex.compileRegex('(?:[ab]c?){{2,}?d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 6001 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.14 Failed: (?:[ab]c?){{2,}?d on abababababababababababab... (6001 characters) -> 1 to 6001: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 3200) & 'c')
+  startTime = clock()
+  m = regex.compileRegex('(?=(?:ab){{1500,}+c)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.15 Failed: (?=(?:ab){{1500,}+c)a on abababababababababababab... (3201 characters) -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('ab', 6000) & 'c')
+  startTime = clock()
+  m = regex.compileRegex('(?:ab){{2000,2500}+ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1 and matchEnd = 5002 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 46.16 Failed: (?:ab){{2000,2500}+ab on abababababababababababab... (6001 characters) -> 1 to 5002: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: back references by number and by name')
+  st.setValue('abba')
+  m = regex.compileRegex('(a)(b)\2\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.1 Failed: (a)(b)\2\1 on abba -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcdefghijja')
+  m = regex.compileRegex('(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 12 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(10) = st.sub(10, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.2 Failed: (a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10\1 on abcdefghijja -> 1 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abcdefghijkkkb')
+  m = regex.compileRegex('(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)\11+\2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 14 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(11) = st.sub(11, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.3 Failed: (a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)\11+\2 on abcdefghijkkkb -> 1 to 14: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('say ''it'' now')
+  m = regex.compileRegex('(?<<q>["''])\w+\k<<q>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 8 and regex.getGroup(1) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.4 Failed: (?<<q>["''])\w+\k<<q> on say ''it'' now -> 5 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xaa')
+  m = regex.compileRegex('\k<<w>?(?<<w>a)\k<<w>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.5 Failed: \k<<w>?(?<<w>a)\k<<w> on xaa -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('"a'' ''b''')
+  m = regex.compileRegex('(?:(?<<q>")|(?<<q>''))\w+\k<<q>')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.6 Failed: (?:(?<<q>")|(?<<q>''))\w+\k<<q> on "a'' ''b'' -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('''b'''''' "c"')
+  m = regex.compileRegex('(?:(?<<q>")|(?<<q>''))\w+\k<<q>+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.7 Failed: (?:(?<<q>")|(?<<q>''))\w+\k<<q>+ on ''b'''''' "c" -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab-ABaB')
+  m = regex.compileRegex('(?i)(?<<t>ab)-\k<<t>{{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.8 Failed: (?i)(?<<t>ab)-\k<<t>{{2} on ab-ABaB -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('(a){{0}(b)\2\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(1, 1) and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.9 Failed: (a){{0}(b)\2\1 on bb -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a "b c" d')
+  m = regex.compileRegex('(["'']).*?\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 7 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.10 Failed: (["'']).*?\1 on a "b c" d -> 3 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabccdd')
+  count = regex.matchAllRegex(st, '(\w)\1', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 2 and st.getLine(3) = 4 and st.getLine(4) = 5 and st.getLine(5) = 6 and st.getLine(6) = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.11 Failed: matchAll (\w)\1 on aabccdd -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b')
+  m = regex.compileRegex('(a)|b\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.12 Failed: (a)|b\1 on b -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abababc')
+  m = regex.compileRegex('(ab)\1*?c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.13 Failed: (ab)\1*?c on abababc -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abababc')
+  m = regex.compileRegex('(ab)\1*+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.14 Failed: (ab)\1*+c on abababc -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?<<=(a)\1)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.15 Failed: (?<<=(a)\1)b on aab -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababac')
+  m = regex.compileRegex('(a)(?:b\1)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.getGroup(1) = st.sub(1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.16 Failed: (a)(?:b\1)+c on ababac -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xzx')
+  m = regex.compileRegex('(x)(?:(y)|z)\2\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 1) and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 47.17 Failed: (x)(?:(y)|z)\2\1 on xzx -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: repeated groups inside a lookahead or a lookbehind')
+  st.setValue('xab,cd,-')
+  m = regex.compileRegex('\w(?=(?:\w+,)+)\w')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.1 Failed: \w(?=(?:\w+,)+)\w on xab,cd,- -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abab1')
+  m = regex.compileRegex('b(?<<=(?>ab)+)\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.2 Failed: b(?<<=(?>ab)+)\d on abab1 -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xab,cd,-')
+  m = regex.compileRegex('\w(?=(?:(\w)+,)+)\w')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(6, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.3 Failed: \w(?=(?:(\w)+,)+)\w on xab,cd,- -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab,-ac,x')
+  m = regex.compileRegex('a(?!(?>\w+,)+-)\w')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.4 Failed: a(?!(?>\w+,)+-)\w on ab,-ac,x -> 5 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aa,bb,cc,-')
+  m = regex.compileRegex('^(?:(?=(?:\w+,)+)\w+,)+-')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.5 Failed: ^(?:(?=(?:\w+,)+)\w+,)+- on aa,bb,cc,- -> 1 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a,b,')
+  m = regex.compileRegex('(?:(?=(?:(\w),)+)x|\w),')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.6 Failed: (?:(?=(?:(\w),)+)x|\w), on a,b, -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab,cd,e')
+  m = regex.compileRegex('(?=(?:\w+,)+)(?=(?:(\w)+,){{2})\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.7 Failed: (?=(?:\w+,)+)(?=(?:(\w)+,){{2})\w+ on ab,cd,e -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a,b,c')
+  m = regex.compileRegex('(?>(?=(?:\w,)+)\w,)+(\w)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.8 Failed: (?>(?=(?:\w,)+)\w,)+(\w) on a,b,c -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab,c,d,-')
+  count = regex.matchAllRegex(st, '\w(?=,(?:\w,)+)', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 4 and st.getLine(4) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.9 Failed: matchAll \w(?=,(?:\w,)+) on ab,c,d,- -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a,b,b')
+  m = regex.compileRegex('(?=(?:(\w),)+)\w,\w,\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.10 Failed: (?=(?:(\w),)+)\w,\w,\1 on a,b,b -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdcd')
+  m = regex.compileRegex('(?:(?<<=(?:ab)+)(?=(?:(c)d)+)c)+d(\1)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.getGroup(1) = st.sub(5, 1) and regex.getGroup(2) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.11 Failed: (?:(?<<=(?:ab)+)(?=(?:(c)d)+)c)+d(\1) on abcdcd -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abab-cdcd abab-cdc')
+  m = regex.compileRegex('(?<<!(?:(a)b)+)(?<<=(?:ab)+-)(\w)(?!(?:\w\w)+$)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 6 and len(regex.getGroup(1)) = 0 and regex.getGroup(2) = st.sub(6, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.12 Failed: (?<<!(?:(a)b)+)(?<<=(?:ab)+-)(\w)(?!(?:\w\w)+$) on abab-cdcd abab-cdc -> 6 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('aa,bb,', 1200) & '-1x')
+  startTime = clock()
+  m = regex.compileRegex('a(?=(?:\w+,)+)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.13 Failed: a(?=(?:\w+,)+)x on aa,bb,aa,bb,aa,bb,aa,bb,... (1203 characters) -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('aa,bb,', 1200) & '-1x')
+  startTime = clock()
+  m = regex.compileRegex('(?=(?:\w+,)+)\w+,-')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  timeTaken = clock() - startTime
+  if matchPos = 1198 and matchEnd = 1201 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 48.14 Failed: (?=(?:\w+,)+)\w+,- on aa,bb,aa,bb,aa,bb,aa,bb,... (1203 characters) -> 1198 to 1201: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: debugInfo and the names of groups')
+  st.free()
+  m = regex.compileRegex('(a)(?<<nm>c)')
+  regex.debugInfo(st1, false, false)
+  if instring('group 1 has no name from pos 0 to 0', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.1 Failed: debugInfo of (a)(?<<nm>c) shows: group 1 has no name from pos 0 to 0: ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(a)(?<<nm>c)')
+  regex.debugInfo(st1, false, false)
+  if instring('group 2 name = nm from pos 0 to 0', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.2 Failed: debugInfo of (a)(?<<nm>c) shows: group 2 name = nm from pos 0 to 0: ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(a)(?<<nm>c)')
+  regex.debugInfo(st1, false, false)
+  if instring('group 0 is the full match string and has no name from pos 0 to 0', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.3 Failed: debugInfo of (a)(?<<nm>c) shows: group 0 is the full matc... (64 characters): ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(?<<n>a)|(b)|(?<<n>c)')
+  regex.debugInfo(st1, false, false)
+  if instring('group 2 has no name from', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.4 Failed: debugInfo of (?<<n>a)|(b)|(?<<n>c) shows: group 2 has no name from: ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(?<<n>a)|(b)|(?<<n>c)')
+  regex.debugInfo(st1, false, false)
+  if instring('group 3 name = n from', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.5 Failed: debugInfo of (?<<n>a)|(b)|(?<<n>c) shows: group 3 name = n from: ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('a')
+  regex.debugInfo(st1, false, false)
+  if instring('group 0 is the full match string and has no name from pos 0 to 0 value = []', st1.getValue(), 1, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.6 Failed: debugInfo of a shows: group 0 is the full matc... (75 characters): ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(')
+  regex.debugInfo(st1, false, false)
+  if instring('group 1 has no name from', st1.getValue(), 1, 1) and instring('1 unmatched opening parenthesis "(" in: (', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.7 Failed: debugInfo of ( shows: group 1 has no name from: ')
+     LogIt(stPattern.getValue() & m)
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a-b_1 <233>z')
+  count = regex.matchAllRegex(st, '\b', 1, true)
+  if count = 6 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 2 and st.getLine(4) = 1 and st.getLine(5) = 3 and st.getLine(6) = 2 and st.getLine(7) = 6 and st.getLine(8) = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.8 Failed: matchAll \b on a-b_1  E9 z -> 6: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a-b_1 <233>z')
+  count = regex.matchAllRegex(st, '\B', 1, true)
+  if count = 3 and st.getLine(1) = 4 and st.getLine(2) = 3 and st.getLine(3) = 5 and st.getLine(4) = 4 and st.getLine(5) = 7 and st.getLine(6) = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.9 Failed: matchAll \B on a-b_1  E9 z -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab a-')
+  m = regex.compileRegex('\b[a-z]\b-')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.10 Failed: \b[a-z]\b- on ab a- -> 4 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a-1 a1')
+  m = regex.compileRegex('[a-z]\B\d')
+  matchPos = regex.findPos(st, 2)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.11 Failed: [a-z]\B\d on a-1 a1 -> 5 to 6 from 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a-b --- -')
+  m = regex.compileRegex('\B-\B')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.12 Failed: \B-\B on a-b --- - -> 5 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a<233,255>')
+  m = regex.compileRegex('\w\b\xe9\B\xff')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.13 Failed: \w\b\xe9\B\xff on a E9  FF  -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('1a2')
+  m = regex.compileRegex('(?<<=\b[a-z])\B\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.14 Failed: (?<<=\b[a-z])\B\d on 1a2 -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('-a2')
+  m = regex.compileRegex('(?<<=\b[a-z])\B\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 49.15 Failed: (?<<=\b[a-z])\B\d on -a2 -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: repeated groups and their captures')
+  st.setValue(',aaa')
+  m = regex.compileRegex('(?:(?:,a+)+|x)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.1 Failed: (?:(?:,a+)+|x)a on ,aaa -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa')
+  m = regex.compileRegex('((?:,a+)+|x)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 3) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.2 Failed: ((?:,a+)+|x)a on ,aaa -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa,aa')
+  m = regex.compileRegex('(?:(?:,a+)+){{2}a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.3 Failed: (?:(?:,a+)+){{2}a on ,aaa,aa -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa')
+  m = regex.compileRegex('(?=(?:,a+)+)(,a)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.4 Failed: (?=(?:,a+)+)(,a) on ,aaa -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa,ab')
+  m = regex.compileRegex('(?:,a+)+(?:$|a)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.5 Failed: (?:,a+)+(?:$|a) on ,aaa,ab -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa,ab')
+  m = regex.compileRegex('(?:,a+)+(,)?ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = st.sub(5, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.6 Failed: (?:,a+)+(,)?ab on ,aaa,ab -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa,ab')
+  m = regex.compileRegex('(?:,a+)+(?:,){{0}ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.7 Failed: (?:,a+)+(?:,){{0}ab on ,aaa,ab -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aaa,ab,')
+  m = regex.compileRegex('(?:,a+)+\1ab(,)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.8 Failed: (?:,a+)+\1ab(,) on ,aaa,ab, -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(',aAaAb')
+  m = regex.compileRegex('(?i)(?:,a+)+Ab')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.9 Failed: (?i)(?:,a+)+Ab on ,aAaAb -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aa,a,;a,a,;a')
+  m = regex.compileRegex('(?:(?:(a+),){{2};)+\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 12 and regex.getGroup(1) = st.sub(9, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.10 Failed: (?:(?:(a+),){{2};)+\1 on aa,a,;a,a,;a -> 1 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcabcb')
+  m = regex.compileRegex('(a(?:b)c)+(?:b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.getGroup(1) = st.sub(4, 3) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.11 Failed: (a(?:b)c)+(?:b) on abcabcb -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('((?:a){{0})b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and instring('Warning: {{0}', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.12 Failed: ((?:a){{0})b on ab -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('(?>a{{2})a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.13 Failed: (?>a{{2})a on aaa -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaa')
+  m = regex.compileRegex('((?>a)+)a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.getGroup(1) = st.sub(1, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.14 Failed: ((?>a)+)a on aaa -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaa')
+  m = regex.compileRegex('(?:(?:a|)){{2,}?a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.15 Failed: (?:(?:a|)){{2,}?a on aaaa -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('bb')
+  m = regex.compileRegex('b(b?\1){{2,3}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.16 Failed: b(b?\1){{2,3} on bb -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabc')
+  m = regex.compileRegex('(?:(a+)|(ab))+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.17 Failed: (?:(a+)|(ab))+c on aabc -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(a\Kb)?abc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.18 Failed: (a\Kb)?abc on abc -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('babaaaaa')
+  m = regex.compileRegex('(?<<!(?!b(?:(a)|(b))*|b))ba')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.19 Failed: (?<<!(?!b(?:(a)|(b))*|b))ba on babaaaaa -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aacacc')
+  m = regex.compileRegex('.(?<<!(?>a+(?!a))+)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.20 Failed: .(?<<!(?>a+(?!a))+)c on aacacc -> 5 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghijkka')
+  m = regex.compileRegex('(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)\11\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 13 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.getGroup(3) = st.sub(3, 1) and regex.getGroup(4) = st.sub(4, 1) and regex.getGroup(5) = st.sub(5, 1) and regex.getGroup(6) = st.sub(6, 1) and regex.getGroup(7) = st.sub(7, 1) and regex.getGroup(8) = st.sub(8, 1) and regex.getGroup(11) = st.sub(11, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.21 Failed: (a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)\11\1 on abcdefghijkka -> 1 to 13: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('bbaabaaabb')
+  m = regex.compileRegex('(?:(|aa)ba|(\1|.){{4}.{{2,}){{3,}?[ab]*a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 8 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.22 Failed: (?:(|aa)ba|(\1|.){{4}.{{2,}){{3,}?[ab]*a on bbaabaaabb -> 1 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabbb')
+  m = regex.compileRegex('(?:[ab](\1+){{0,}+\w{{2}|\1\1){{2}\1')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 50.23 Failed: (?:[ab](\1+){{0,}+\w{{2}|\1\1){{2}\1 on aabbb -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: the search shortcuts together')
+  st.setValue('id=ab1 id=cd2')
+  m = regex.compileRegex('(?<<=id=)\w+\d$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 11 and matchEnd = 13 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.1 Failed: (?<<=id=)\w+\d$ on id=ab1 id=cd2 -> 11 to 13: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('id=ab1 id=cd2<13,10>')
+  m = regex.compileRegex('(?<<=id=)\w+\d$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 11 and matchEnd = 13 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.2 Failed: (?<<=id=)\w+\d$ on id=ab1 id=cd2 CR  LF  -> 11 to 13: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('err1: 5 x<10>ERRor: 42<10>')
+  m = regex.compileRegex('(?i)\bERR\w*:\s*(\d+)$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 11 and matchEnd = 19 and regex.getGroup(1) = st.sub(18, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.3 Failed: (?i)\bERR\w*:\s*(\d+)$ on err1: 5 x LF ERRor: 42 LF  -> 11 to 19: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aaaa-aab1')
+  m = regex.compileRegex('a\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.4 Failed: a\w+\d on aaaa-aab1 -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ababcab abab')
+  m = regex.compileRegex('ab\w+ab$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.5 Failed: ab\w+ab$ on ababcab abab -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ababab ab1')
+  m = regex.compileRegex('(?:ab)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.6 Failed: (?:ab)+\d on ababab ab1 -> 8 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab!')
+  m = regex.compileRegex('\w+\d|!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.7 Failed: \w+\d|! on ab! -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('12345<10>')
+  m = regex.compileRegex('\d{{4}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.8 Failed: \d{{4}$ on 12345 LF  -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a b  <10>')
+  m = regex.compileRegex('(\w+)\s*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.9 Failed: (\w+)\s*$ on a b   LF  -> 3 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab<10>')
+  m = regex.compileRegex('x*$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.10 Failed: x*$ on ab LF  -> 3 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('foo foo bar')
+  m = regex.compileRegex('foo.*bar$')
+  matchPos = regex.findPos(st, 5)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.11 Failed: foo.*bar$ on foo foo bar -> 5 to 11 from 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('foofoo foo')
+  m = regex.compileRegex('\bfoo\b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.12 Failed: \bfoo\b on foofoo foo -> 8 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab "x" c= d')
+  count = regex.matchAllRegex(st, '"[^"]*"|\w+=', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 6 and st.getLine(3) = 8 and st.getLine(4) = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.13 Failed: matchAll "[^"]*"|\w+= on ab "x" c= d -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x=1 name=bob')
+  m = regex.compileRegex('(?<<=user=|name=)\w+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 10 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.14 Failed: (?<<=user=|name=)\w+ on x=1 name=bob -> 10 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(' a=1<10> b=2')
+  m = regex.compileRegex('(?m)^\s*(\w+)=(.*)$')
+  matchPos = regex.findPos(st, 3)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.getGroup(1) = st.sub(7, 1) and regex.getGroup(2) = st.sub(9, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.15 Failed: (?m)^\s*(\w+)=(.*)$ on  a=1 LF  b=2 -> 6 to 9 from 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('   ab   cd1')
+  m = regex.compileRegex('\s*\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.16 Failed: \s*\w+\d on    ab   cd1 -> 6 to 11: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('Aaaa-aAb1')
+  m = regex.compileRegex('(?i)a\w+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.17 Failed: (?i)a\w+\d on Aaaa-aAb1 -> 6 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abab abab!')
+  m = regex.compileRegex('\bab\w*!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 6 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.18 Failed: \bab\w*! on abab abab! -> 6 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd ef x ab 1')
+  m = regex.compileRegex('(?:[a-z]+ )+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 15 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.19 Failed: (?:[a-z]+ )+\d on ab cd ef x ab 1 -> 1 to 15: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('-ab1 cd2')
+  count = regex.matchAllRegex(st, '\w+\d$|^-', 1, true)
+  if count = 2 and st.getLine(1) = 1 and st.getLine(2) = 1 and st.getLine(3) = 6 and st.getLine(4) = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.20 Failed: matchAll \w+\d$|^- on -ab1 cd2 -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ababd abc')
+  m = regex.compileRegex('[ab]+c$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 7 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.21 Failed: [ab]+c$ on ababd abc -> 7 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('5 10%')
+  m = regex.compileRegex('\d+(?=%)$|\d+%$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.22 Failed: \d+(?=%)$|\d+%$ on 5 10% -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a<10>b<10> ab')
+  m = regex.compileRegex('(?s)a.*b\z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.23 Failed: (?s)a.*b\z on a LF b LF  ab -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a,bc d,e')
+  count = regex.matchAllRegex(st, '\b\w+(?=,|$)', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 1 and st.getLine(3) = 6 and st.getLine(4) = 6 and st.getLine(5) = 8 and st.getLine(6) = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 51.24 Failed: matchAll \b\w+(?=,|$) on a,bc d,e -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: alternatives, limits and long texts')
+  st.setValue('a cow')
+  m = regex.compileRegex('cat|dog|cow')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.1 Failed: cat|dog|cow on a cow -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a cod')
+  m = regex.compileRegex('cat|cow|cod')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.2 Failed: cat|cow|cod on a cod -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a co')
+  m = regex.compileRegex('cat|cow|cod')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.3 Failed: cat|cow|cod on a co -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abd ad abcd abx')
+  count = regex.matchAllRegex(st, '(?:ab|a|abc)d', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 3 and st.getLine(3) = 5 and st.getLine(4) = 6 and st.getLine(5) = 8 and st.getLine(6) = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.4 Failed: matchAll (?:ab|a|abc)d on abd ad abcd abx -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xabcd')
+  m = regex.compileRegex('(ab|a|abc)(d|cd)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 5 and regex.getGroup(1) = st.sub(2, 2) and regex.getGroup(2) = st.sub(4, 2) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.5 Failed: (ab|a|abc)(d|cd) on xabcd -> 2 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('x')
+  m = regex.compileRegex('(a|b|c|)x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.6 Failed: (a|b|c|)x on x -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a how')
+  m = regex.compileRegex('cat|dog|[ch]ow')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.7 Failed: cat|dog|[ch]ow on a how -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a COW')
+  m = regex.compileRegex('(?i)cat|dog|cow')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.8 Failed: (?i)cat|dog|cow on a COW -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a COW')
+  m = regex.compileRegex('cat|dog|(?i)cow')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.9 Failed: cat|dog|(?i)cow on a COW -> 3 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('a COW')
+  m = regex.compileRegex('cat|dog|cow')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.10 Failed: cat|dog|cow on a COW -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x1 yy1 zzz1 y1 zz1')
+  count = regex.matchAllRegex(st, '(?<<=x|yy|zzz)1', 1, true)
+  if count = 3 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 6 and st.getLine(4) = 6 and st.getLine(5) = 11 and st.getLine(6) = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.11 Failed: matchAll (?<<=x|yy|zzz)1 on x1 yy1 zzz1 y1 zz1 -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab cd ef gh')
+  count = regex.matchAllRegex(st, '(?!ab|cd|ef)\w\w', 1, true)
+  if count = 1 and st.getLine(1) = 10 and st.getLine(2) = 11 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.12 Failed: matchAll (?!ab|cd|ef)\w\w on ab cd ef gh -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a twothree')
+  m = regex.compileRegex('(?:one|two|three){{2}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.13 Failed: (?:one|two|three){{2} on a twothree -> 3 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('abc|abd|xyz')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.14 Failed: abc|abd|xyz on ab -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xabd')
+  m = regex.compileRegex('abc|abd|xyz')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.15 Failed: abc|abd|xyz on xabd -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('b<255>')
+  m = regex.compileRegex('\xe9|\xff|a')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 2 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.16 Failed: \xe9|\xff|a on b FF  -> 2 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aabbccab')
+  count = regex.matchAllRegex(st, '(a|b|c)\1', 1, true)
+  if count = 3 and st.getLine(1) = 1 and st.getLine(2) = 2 and st.getLine(3) = 3 and st.getLine(4) = 4 and st.getLine(5) = 5 and st.getLine(6) = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.17 Failed: matchAll (a|b|c)\1 on aabbccab -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xabcy')
+  m = regex.compileRegex('x(?:a|b|c)*y')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.18 Failed: x(?:a|b|c)*y on xabcy -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('zz w299 w30')
+  count = regex.matchAllRegex(st, 'w1|w2|w3|w4|w5|w6|w7|w8|w9|w10|w11|w12|w13|w14|w15|w16|w17|w18|w19|w20|w21|w22|w23|w24|w25|w26|w27|w28|w29|w30|w31|w32|w33|w34|w35|w36|w37|w38|w39|w40|w41|w42|w43|w44|w45|w46|w47|w48|w49|w50|w51|w52|w' & '53|w54|w55|w56|w57|w58|w59|w60|w61|w62|w63|w64|w65|w66|w67|w68|w69|w70|w71|w72|w73|w74|w75|w76|w77|w78|w79|w80|w81|w82|w83|w84|w85|w86|w87|w88|w89|w90|w91|w92|w93|w94|w95|w96|w97|w98|w99|w100|w101|w10' & '2|w103|w104|w105|w106|w107|w108|w109|w110|w111|w112|w113|w114|w115|w116|w117|w118|w119|w120|w121|w122|w123|w124|w125|w126|w127|w128|w129|w130|w131|w132|w133|w134|w135|w136|w137|w138|w139|w140|w141|w14' & '2|w143|w144|w145|w146|w147|w148|w149|w150|w151|w152|w153|w154|w155|w156|w157|w158|w159|w160|w161|w162|w163|w164|w165|w166|w167|w168|w169|w170|w171|w172|w173|w174|w175|w176|w177|w178|w179|w180|w181|w18' & '2|w183|w184|w185|w186|w187|w188|w189|w190|w191|w192|w193|w194|w195|w196|w197|w198|w199|w200|w201|w202|w203|w204|w205|w206|w207|w208|w209|w210|w211|w212|w213|w214|w215|w216|w217|w218|w219|w220|w221|w22' & '2|w223|w224|w225|w226|w227|w228|w229|w230|w231|w232|w233|w234|w235|w236|w237|w238|w239|w240|w241|w242|w243|w244|w245|w246|w247|w248|w249|w250|w251|w252|w253|w254|w255|w256|w257|w258|w259|w260|w261|w26' & '2|w263|w264|w265|w266|w267|w268|w269|w270|w271|w272|w273|w274|w275|w276|w277|w278|w279|w280|w281|w282|w283|w284|w285|w286|w287|w288|w289|w290|w291|w292|w293|w294|w295|w296|w297|w298|w299|w300', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 5 and st.getLine(3) = 9 and st.getLine(4) = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.19 Failed: matchAll w1|w2|w3|w4|w5|w6|w7|w8|... (1391 characters) on zz w299 w30 -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('w299')
+  m = regex.compileRegex('^(?:w1|w2|w3|w4|w5|w6|w7|w8|w9|w10|w11|w12|w13|w14|w15|w16|w17|w18|w19|w20|w21|w22|w23|w24|w25|w26|w27|w28|w29|w30|w31|w32|w33|w34|w35|w36|w37|w38|w39|w40|w41|w42|w43|w44|w45|w46|w47|w48|w49|w50|w51|w' & '52|w53|w54|w55|w56|w57|w58|w59|w60|w61|w62|w63|w64|w65|w66|w67|w68|w69|w70|w71|w72|w73|w74|w75|w76|w77|w78|w79|w80|w81|w82|w83|w84|w85|w86|w87|w88|w89|w90|w91|w92|w93|w94|w95|w96|w97|w98|w99|w100|w101' & '|w102|w103|w104|w105|w106|w107|w108|w109|w110|w111|w112|w113|w114|w115|w116|w117|w118|w119|w120|w121|w122|w123|w124|w125|w126|w127|w128|w129|w130|w131|w132|w133|w134|w135|w136|w137|w138|w139|w140|w141' & '|w142|w143|w144|w145|w146|w147|w148|w149|w150|w151|w152|w153|w154|w155|w156|w157|w158|w159|w160|w161|w162|w163|w164|w165|w166|w167|w168|w169|w170|w171|w172|w173|w174|w175|w176|w177|w178|w179|w180|w181' & '|w182|w183|w184|w185|w186|w187|w188|w189|w190|w191|w192|w193|w194|w195|w196|w197|w198|w199|w200|w201|w202|w203|w204|w205|w206|w207|w208|w209|w210|w211|w212|w213|w214|w215|w216|w217|w218|w219|w220|w221' & '|w222|w223|w224|w225|w226|w227|w228|w229|w230|w231|w232|w233|w234|w235|w236|w237|w238|w239|w240|w241|w242|w243|w244|w245|w246|w247|w248|w249|w250|w251|w252|w253|w254|w255|w256|w257|w258|w259|w260|w261' & '|w262|w263|w264|w265|w266|w267|w268|w269|w270|w271|w272|w273|w274|w275|w276|w277|w278|w279|w280|w281|w282|w283|w284|w285|w286|w287|w288|w289|w290|w291|w292|w293|w294|w295|w296|w297|w298|w299|w300)$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.20 Failed: ^(?:w1|w2|w3|w4|w5|w6|w7... (1397 characters) on w299 -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefx')
+  m = regex.compileRegex('(?:ab|cd|ef)+?x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.21 Failed: (?:ab|cd|ef)+?x on abcdefx -> 1 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('(?>ab|a|abc)c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 52.22 Failed: (?>ab|a|abc)c on abc -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: matches of no length in matchAll, split and replace')
+  st.setValue('foo')
+  m = regex.compileRegex('foo\K')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.1 Failed: foo\K on foo -> 4 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('foofoo')
+  count = regex.matchAllRegex(st, 'foo\K', 1, true)
+  if count = 2 and st.getLine(1) = 4 and st.getLine(2) = 3 and st.getLine(3) = 7 and st.getLine(4) = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.2 Failed: matchAll foo\K on foofoo -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('foo')
+  count = regex.split(st, 'o\K', 1)
+  if count = 3 and st.getLine(1) = 'fo' and st.getLine(2) = 'o' and len(st.getLine(3)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.3 Failed: split o\K on foo -> 3: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('ab')
+  m = regex.compileRegex('a(?=b\K)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.4 Failed: a(?=b\K) on ab -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abab')
+  count = regex.matchAllRegex(st, '(?<<=\Ka)b', 1, true)
+  if count = 2 and st.getLine(1) = 2 and st.getLine(2) = 2 and st.getLine(3) = 4 and st.getLine(4) = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.5 Failed: matchAll (?<<=\Ka)b on abab -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  count = regex.replace(st, '(a*)', '[$1]', 1)
+  if count = 1 and st.getValue() = '[]' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.6 Failed: replace (a*) on  -> 1: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('b')
+  count = regex.replace(st, '(a*)|b', '[$1$2$0]', 1)
+  if count = 2 and st.getValue() = '[]b[]' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.7 Failed: replace (a*)|b on b -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abab')
+  count = regex.matchAllRegex(st, '(a)|b', 1, false, '1')
+  if count = 4 and st.getLine(1) = 'a' and len(st.getLine(2)) = 0 and st.getLine(3) = 'a' and len(st.getLine(4)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.8 Failed: matchAll of group 1 of (a)|b on abab -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abab')
+  count = regex.matchAllRegex(st, '(a)|b', 1, false, '7')
+  if count = 0 and instring('the pattern has no group with the name or number 7', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.9 Failed: matchAll of group 7 of (a)|b on abab -> 0: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xxABxxCD')
+  m = regex.compileRegex('(?i)ab.*cd')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.10 Failed: (?i)ab.*cd on xxABxxCD -> 3 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdxx')
+  m = regex.compileRegex('ab.*cd.*ef')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.11 Failed: ab.*cd.*ef on abcdxx -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab12cdx')
+  m = regex.compileRegex('ab\d+cd$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.12 Failed: ab\d+cd$ on ab12cdx -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xxabab')
+  m = regex.compileRegex('(a)(?<<n>b)\1\2')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 6 and regex.getGroup(1) = st.sub(3, 1) and regex.getGroup(2) = st.sub(4, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.13 Failed: (a)(?<<n>b)\1\2 on xxabab -> 3 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aab')
+  m = regex.compileRegex('(?<<=a+)b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 53.14 Failed: (?<<=a+)b on aab -> 3 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: lookbehinds, alternatives, and calls with no pattern')
+  st.setValue('aaababaac')
+  m = regex.compileRegex('(?<<=a(b)a)ac')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 8 and matchEnd = 9 and regex.getGroup(1) = st.sub(6, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.1 Failed: (?<<=a(b)a)ac on aaababaac -> 8 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('A')
+  count = regex.replace(st, '', '-', 1)
+  if count = 0 and st.getValue() = 'A' and instring('Empty Regex sent to compile', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.2 Failed: replace  on A -> 0: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('User: admin, Rank: 1')
+  m = regex.compileRegex('(?<<=Rank: )\d+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 20 and matchEnd = 20 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.3 Failed: (?<<=Rank: )\d+ on User: admin, Rank: 1 -> 20 to 20: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  if regex.getGroup(0) = '1' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.4 Failed: group 0 after the search before -> [1]: ')
+     LogIt(stPattern.getValue() & regex.getGroup(0))
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  if len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.5 Failed: group 1 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(1))
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xZZ')
+  m = regex.compileRegex('\xZZ')
+  if ~m and instring('Invalid hex escape \xZZ at position 1 in: \xZZ', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.6 \xZZ is refused Failed: ' & m & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  n = regex.maxRecursionDepth
+  regex.maxRecursionDepth = 50
+  st.setValue(all('ab', 120) & 'c')
+  m = regex.compileRegex('^(?:a|ab)+c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxRecursionDepth = n
+  if matchPos = 0 and instring('maxRecursionDepth reached in a repeated group', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.7 Failed: ^(?:a|ab)+c on abababababababababababab... (121 characters) -> no match, maxRecursionDepth 50: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('xyz')
+  count = regex.matchAllRegex(st, 'a*', 1, true)
+  if count = 4 and st.getLine(1) = 1 and st.getLine(2) = '0' and st.getLine(3) = 2 and st.getLine(4) = 1 and st.getLine(5) = 3 and st.getLine(6) = 2 and st.getLine(7) = 4 and st.getLine(8) = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.8 Failed: matchAll a* on xyz -> 4: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('021 555 1234')
+  m = regex.compileRegex('^(?:0\d{{1,2})[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}$')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 12 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.9 Failed: ^(?:0\d{{1,2})[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}$ on 021 555 1234 -> 1 to 12: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('integers')
+  m = regex.compileRegex('(?>int)egers')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 8 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.10 Failed: (?>int)egers on integers -> 1 to 8: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('123abc456')
+  m = regex.compileRegex('(?x) \d+ # Start Digits<13,10> [a-z]+ # Middle Text<13,10> \d+ # End Digits')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 9 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.11 Failed: (?x) \d+ # Start Digits CR ... (65 characters) on 123abc456 -> 1 to 9: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 100000
+  st.setValue(all('a', 30) & 'xb')
+  m = regex.compileRegex('(?:a|ab?){{30}b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.12 Failed: (?:a|ab?){{30}b on aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaxb -> no match, maxMatchSteps 100000: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('x')
+  m = regex.compileRegex('x')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 1 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.13 Failed: x on x -> 1 to 1: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxFlowSteps
+  regex.maxFlowSteps = 50
+  st.setValue('aaaaaaaaaaaaaaaaaaaaaaaa! ab ab')
+  count = regex.matchAllRegex(st, '(a+)+[bc]', 1, true)
+  regex.maxFlowSteps = n
+  if count = 2 and st.getLine(1) = 27 and st.getLine(2) = 28 and st.getLine(3) = 30 and st.getLine(4) = 31 and instring('maxFlowSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.14 Failed: matchAll (a+)+[bc] on aaaaaaaaaaaaaaaaaaaaaaaa! ab ab -> 2, maxFlowSteps 50: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxFlowSteps
+  regex.maxFlowSteps = 50
+  st.setValue('aaaaaaaaaaaaaaaaaaaaaaaa! ab ab')
+  count = regex.split(st, '(a+)+[bc]', 1)
+  regex.maxFlowSteps = n
+  if count = 3 and st.getLine(1) = 'aaaaaaaaaaaaaaaaaaaaaaaa! ' and st.getLine(2) = ' ' and len(st.getLine(3)) = 0 and instring('maxFlowSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.15 Failed: split (a+)+[bc] on aaaaaaaaaaaaaaaaaaaaaaaa! ab ab -> 3, maxFlowSteps 50: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxFlowSteps
+  regex.maxFlowSteps = 50
+  st.setValue('aaaaaaaaaaaaaaaaaaaaaaaa! ab ab')
+  count = regex.replace(st, '(a+)+[bc]', '-', 1)
+  regex.maxFlowSteps = n
+  if count = 2 and st.getValue() = 'aaaaaaaaaaaaaaaaaaaaaaaa! - -' and instring('maxFlowSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.16 Failed: replace (a+)+[bc] on aaaaaaaaaaaaaaaaaaaaaaaa! ab ab -> 2, maxFlowSteps 50: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  regex.start()
+  st.setValue('abc')
+  st1.setValue(regex.match(st, 1))
+  if len(st1.getValue()) = 0 and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.17 Failed: match with the pattern before on abc -> []: ')
+     LogIt(stPattern.getValue() & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  regex.start()
+  st.setValue('abc')
+  matchPos = 1
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 0 and matchEnd = 0 and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.18 Failed: matchPositions with the pattern before on abc -> 0 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  regex.start()
+  st.setValue('abc')
+  count = regex.replace(st, '-', 1)
+  if count = 0 and st.getValue() = 'abc' and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.19 Failed: replace with the pattern before on abc -> 0: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.free()
+  m = regex.compileRegex('\d*')
+  if m and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.20 Failed: \d* compiles: ')
+     LogIt(stPattern.getValue() & m & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12')
+  matchPos = 0
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 1 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.21 Failed: matchPositions with the pattern before on a12 from 0 -> 1 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12')
+  matchPos = -5
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 1 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.22 Failed: matchPositions with the pattern before on a12 from -5 -> 1 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12')
+  matchPos = 2
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if st1.getValue() = '12' and matchPos = 2 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.23 Failed: matchPositions with the pattern before on a12 from 2 -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12')
+  matchPos = 4
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 4 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.24 Failed: matchPositions with the pattern before on a12 from 4 -> 4 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('a12')
+  matchPos = 5
+  matchEnd = 0
+  st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+  if len(st1.getValue()) = 0 and matchPos = 0 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 54.25 Failed: matchPositions with the pattern before on a12 from 5 -> 0 to 0: ')
+     LogIt(stPattern.getValue() & matchPos & st1.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: several calls, one after the other, on the same object')
+  regex.start()
+  st.setValue('abc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.1 Failed: the pattern before on abc -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  if len(regex.getGroup(0)) = 0 and instring('no pattern is compiled: compileRegex was not called, or it failed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.2 Failed: group 0 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(0))
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  m = regex.compileRegex('(?<<w>b+)(c)?')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.getGroup(1) = st.sub(2, 2) and regex.getGroup(2) = st.sub(4, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.3 Failed: (?<<w>b+)(c)? on abbc -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  if regex.getGroupIndex('w') = 1 and regex.getNamedGroup('w') = 'bb' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.4 Failed: the group named w after the search before -> number 1: ')
+     LogIt(stPattern.getValue() & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.free()
+  m = regex.compileRegex('(?<<q>x)(y')
+  if ~m and instring('1 unmatched opening parenthesis "(" in: (?<<q>x)(y', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.5 Failed: (?<<q>x)(y is refused: ')
+     LogIt(stPattern.getValue() & m & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('1 unmatched opening parenthesis "(" in: (?<<q>x)(y', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.6 Failed: the pattern before on abbc -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and instring('1 unmatched opening parenthesis "(" in: (?<<q>x)(y', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.7 Failed: the pattern before on abbc -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  if len(regex.getGroup(0)) = 0 and instring('1 unmatched opening parenthesis "(" in: (?<<q>x)(y', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.8 Failed: group 0 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(0))
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  if regex.getGroupIndex('w') = 0 and len(regex.getNamedGroup('w')) = 0 and instring('1 unmatched opening parenthesis "(" in: (?<<q>x)(y', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.9 Failed: the group named w after the search before -> number 0: ')
+     LogIt(stPattern.getValue() & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abbc')
+  m = regex.compileRegex('(b)(b)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.getGroup(2) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.10 Failed: (b)(b) on abbc -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.free()
+  m = regex.compileRegex('(a)')
+  if m and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.11 Failed: (a) compiles: ')
+     LogIt(stPattern.getValue() & m & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abbc')
+  if len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.12 Failed: group 1 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(1))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('zz1a')
+  m = regex.compileRegex('(\d)(\w)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 3 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.getGroup(2) = st.sub(4, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.13 Failed: (\d)(\w) on zz1a -> 3 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('9b--')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 2 and regex.getGroup(1) = st.sub(1, 1) and regex.getGroup(2) = st.sub(2, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.14 Failed: the pattern before on 9b-- -> 1 to 2: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('9b--')
+  if regex.getGroup(2) = 'b' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.15 Failed: group 2 after the search before -> [b]: ')
+     LogIt(stPattern.getValue() & regex.getGroup(2))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('none')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.16 Failed: the pattern before on none -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('none')
+  if len(regex.getGroup(0)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.17 Failed: group 0 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(0))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xABCabc')
+  m = regex.compileRegex('abc')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 5 and matchEnd = 7 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.18 Failed: abc on xABCabc -> 5 to 7: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('xABCabc')
+  m = regex.compileRegex('ABC')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.19 Failed: ABC on xABCabc -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcbc')
+  m = regex.compileRegex('(b)(c)')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 3 and regex.getGroup(1) = st.sub(2, 1) and regex.getGroup(2) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.20 Failed: (b)(c) on abcbc -> 2 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcbc')
+  count = regex.replace(st, '(b)(c)', '$2$1', 1)
+  if count = 2 and st.getValue() = 'acbcb' and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.21 Failed: replace (b)(c) on abcbc -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcbc')
+  if len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.22 Failed: group 1 after the search before -> []: ')
+     LogIt(stPattern.getValue() & regex.getGroup(1))
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  m = regex.compileRegex('b*')
+  matchPos = regex.findPos(st, 0)
+  matchEnd = 0
+  if matchPos = 0 and instring('called with a start position below 1. You need to explicitly set start position (usually to 1) to avoid calling wrong overload.', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.23 Failed: b* on abc -> no match from 0: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  matchPos = regex.findPos(st, 4)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 4 and matchEnd = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.24 Failed: the pattern before on abc from 4 -> 4 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abc')
+  matchPos = regex.findPos(st, 5)
+  matchEnd = 0
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.25 Failed: the pattern before on abc from 5 -> no match: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 500
+  st.setValue('aaaaaaaaaaaaaaaaXb')
+  m = regex.compileRegex('(?:a|ab?){{12}b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and instring('maxMatchSteps passed', regex.lastError.getValue(), 1, 1)
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.26 Failed: (?:a|ab?){{12}b on aaaaaaaaaaaaaaaaXb -> no match, maxMatchSteps 500: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  n = regex.maxMatchSteps
+  regex.maxMatchSteps = 500
+  st.setValue('b')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  regex.maxMatchSteps = n
+  if matchPos = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 55.27 Failed: the pattern before on b -> no match, maxMatchSteps 500: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: nothing is left on the stacks after a search')
+  st.setValue(all('aa,bb,', 1200) & '-1x')
+  m = regex.compileRegex('a(?=(?:\w+,)+)x')
+  matchPos = regex.findPos(st, 1)
+  if m and matchPos = 0 and regex.capTop = 0 and regex.stackTop = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 56.1 Failed: a lookahead with a repeated group leaves no saved captures behind: ')
+     LogIt(stPattern.getValue() & regex.capTop)
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue(all('ab', 400) & '-')
+  m = regex.compileRegex('b(?<<=(?>ab)+)\d')
+  matchPos = regex.findPos(st, 1)
+  if m and matchPos = 0 and regex.capTop = 0 and regex.stackTop = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 56.2 Failed: a lookbehind with a repeated atomic group leaves no saved captures behind: ')
+     LogIt(stPattern.getValue() & regex.capTop)
+     stop(stPattern.sub(1, 16))
+  end
+
+? st.trace('----------------------------> 1.22: more cases of version 1.22')
+  st.setValue('aa---1  AAAAAAaaaaaa')
+  m = regex.compileRegex('(.*)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.1 Failed: (.*)+\d on aa---1  AAAAAAaaaaaa -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aa---1  AAAAAAaaaaaa')
+  m = regex.compileRegex('(.*)*\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.2 Failed: (.*)*\d on aa---1  AAAAAAaaaaaa -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('aa---1  AAAAAAaaaaaa')
+  m = regex.compileRegex('(?:.*)*\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 6 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.3 Failed: (?:.*)*\d on aa---1  AAAAAAaaaaaa -> 1 to 6: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('    a--AAAAAAaaaaaa aabbbbAAAA---1')
+  m = regex.compileRegex('(?:.?\D*)+a{{3,}')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 19 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.4 Failed: (?:.?\D*)+a{{3,} on     a--AAAAAAaaaaaa aabbbbAAAA---1 -> 1 to 19: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('babb')
+  m = regex.compileRegex('a((?:((?:.{{0,1}){{0,}){{4}?){{2,3}?)+.')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 2 and matchEnd = 4 and len(regex.getGroup(1)) = 0 and len(regex.getGroup(2)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.5 Failed: a((?:((?:.{{0,1}){{0,}){{4}?){{2,3}?)+. on babb -> 2 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('bcbabccbbacbcbbcbcbcccb')
+  m = regex.compileRegex('(?:\w{{1,3})+(?:c{{0,2}|\w{{2}\w+b{{1,3}\w*){{2,4}ba+')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 10 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.6 Failed: (?:\w{{1,3})+(?:c{{0,2}|\w{{2}\w+b{{1,3}\w*){{2,4}ba+ on bcbabccbbacbcbbcbcbcccb -> 1 to 10: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc1' & all('x', 40))
+  m = regex.compileRegex('(\w+)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(1, 3) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.7 Failed: (\w+)+\d on abc1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc1' & all('x', 40))
+  m = regex.compileRegex('(\w+?)+?\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.8 Failed: (\w+?)+?\d on abc1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc1' & all('x', 40))
+  m = regex.compileRegex('(\w+){{2,}\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.9 Failed: (\w+){{2,}\d on abc1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 16))
+  end
+  st.setValue('abc1xxxxxxxxxxxxxxxxxxxxxxxxx')
+  m = regex.compileRegex('(\w+){{2,30}\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 4 and regex.getGroup(1) = st.sub(3, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.10 Failed: (\w+){{2,30}\d on abc1xxxxxxxxxxxxxxxxxxxxxxxxx -> 1 to 4: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab c1' & all('x', 30))
+  m = regex.compileRegex('((\w+)+\s?)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 5 and regex.getGroup(1) = st.sub(4, 1) and regex.getGroup(2) = st.sub(4, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.11 Failed: ((\w+)+\s?)+\d on ab c1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 to 5: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdefghijklmnopqrst,abcdefghijklmnopqrst,abc;d,;')
+  m = regex.compileRegex('(?:(\w+)+,)+;')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 47 and matchEnd = 49 and regex.getGroup(1) = st.sub(47, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.12 Failed: (?:(\w+)+,)+; on abcdefghijklmnopqrst,abcdefghijklmnopqrst,abc;d,; -> 47 to 49: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('aaaaaaaaaaaaaaabaaaaaaaaaaaaaaabaaaaaaaaaaaaaaabc')
+  m = regex.compileRegex('(?:(a+)+b){{3}c')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 49 and regex.getGroup(1) = st.sub(33, 15) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.13 Failed: (?:(a+)+b){{3}c on aaaaaaaaaaaaaaabaaaaaaaaaaaaaaabaaaaaaaaaaaaaaabc -> 1 to 49: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('a', 40) & ' b!')
+  m = regex.compileRegex('(\w+)+!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 42 and matchEnd = 43 and regex.getGroup(1) = st.sub(42, 1) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.14 Failed: (\w+)+! on aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b! -> 42 to 43: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('a', 40) & ' b! ' & all('c', 40) & ' d!')
+  count = regex.matchAllRegex(st, '(\w+)+!', 1, true)
+  if count = 2 and st.getLine(1) = 42 and st.getLine(2) = 43 and st.getLine(3) = 86 and st.getLine(4) = 87 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.15 Failed: matchAll (\w+)+! on aaaaaaaaaaaaaaaaaaaaaaaa... (87 characters) -> 2: ')
+     LogIt(stPattern.getValue() & count & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('abcdxxxxxxab!')
+  m = regex.compileRegex('(a|ab)(c|bcd)*(\w+)+\1!')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 13 and regex.getGroup(1) = st.sub(1, 2) and regex.getGroup(2) = st.sub(3, 1) and regex.getGroup(3) = st.sub(4, 7) and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.16 Failed: (a|ab)(c|bcd)*(\w+)+\1! on abcdxxxxxxab! -> 1 to 13: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue('ab1')
+  m = regex.compileRegex('(.*)+\d')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 3 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.17 Failed: (.*)+\d on ab1 -> 1 to 3: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+  st.setValue(all('y', 30) & '7z')
+  matchPos = regex.findPos(st, 1)
+  matchEnd = 0
+  if matchPos then get(regex.matchGroups, 1) ; matchEnd = regex.matchGroups.endPos.
+  if matchPos = 1 and matchEnd = 31 and len(regex.getGroup(1)) = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 60.18 Failed: the pattern before on yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy7z -> 1 to 31: ')
+     LogIt(stPattern.getValue() & matchPos & regex.lastError.getValue())
+     stop(stPattern.sub(1, 17))
+  end
+
+? st.trace('----------------------------> 1.22: every form of the methods that take a pattern')
+  ! x is the form; n = 1: a good pattern, 2: a pattern that is refused, 3: no pattern text at all
+  stTmp.setValue('b2|b2|b2|b2|b2 4 5|b2 4 5|b2 4 5|3 [a1][b2][c3]|2 [b2][c3]|2 [4][5][7][8]|2 [2][3]|3 [a1][b2][c3]|2 [b2][c3]|2 [4][5][7][8]|2 [2][3]|3 [a1][b2][c3]|2 [b2][c3]|2 [4][5][7][8]|2 [2][3]|3 [1 ][ ][]|3 [1 ][ ][]|3 [1 ][ ][]|4 [][ ][ ][]|2 [a1 2b 3c]|2 [a1 2b 3c]|2 [a1 2b 3c]|3 [1a 2b 3c]|4|4|4|4|1|1|1|1')
+  stTmp.split('|')                                                ! the answers wanted for n = 1
+  stPattern.setValue('(\w)(\d)')
+  loop n = 1 to 3
+    if n = 2 then stPattern.setValue('(a').
+    if n = 3 then stPattern.free().
+    loop x = 1 to 35
+      st.setValue('a1 b2 c3')
+      st.split(' ')                                                   ! three lines, which matchAllRegex and split must replace
+      regex.compileRegex('x')                                         ! a form that forgets its pattern would search for this
+      st1.free()
+      count = 0
+      matchPos = 2
+      matchEnd = 0
+      case x
+      of 1  ; st1.setValue(regex.match(st, stPattern.getValuePtr(), 2))
+      of 2  ; st1.setValue(regex.match(st, stPattern, 2))
+      of 3  ; st1.setValue(regex.match(st, stPattern.getValue(), 2))
+      of 4  ; st1.setValue(regex.match(st.getValue(), stPattern.getValue(), 2))
+      of 5  ; st1.setValue(regex.matchPositions(st, stPattern.getValuePtr(), matchPos, matchEnd))
+      of 6  ; st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+      of 7  ; st1.setValue(regex.matchPositions(st, stPattern.getValue(), matchPos, matchEnd))
+      of 8  ; count = regex.matchAllRegex(st, stPattern.getValuePtr())
+      of 9  ; count = regex.matchAllRegex(st, stPattern.getValuePtr(), 2)
+      of 10 ; count = regex.matchAllRegex(st, stPattern.getValuePtr(), 2, true)
+      of 11 ; count = regex.matchAllRegex(st, stPattern.getValuePtr(), 2, false, '2')
+      of 12 ; count = regex.matchAllRegex(st, stPattern)
+      of 13 ; count = regex.matchAllRegex(st, stPattern, 2)
+      of 14 ; count = regex.matchAllRegex(st, stPattern, 2, true)
+      of 15 ; count = regex.matchAllRegex(st, stPattern, 2, false, '2')
+      of 16 ; count = regex.matchAllRegex(st, stPattern.getValue())
+      of 17 ; count = regex.matchAllRegex(st, stPattern.getValue(), 2)
+      of 18 ; count = regex.matchAllRegex(st, stPattern.getValue(), 2, true)
+      of 19 ; count = regex.matchAllRegex(st, stPattern.getValue(), 2, false, '2')
+      of 20 ; count = regex.split(st, stPattern.getValuePtr(), 2)
+      of 21 ; count = regex.split(st, stPattern, 2)
+      of 22 ; count = regex.split(st, stPattern.getValue(), 2)
+      of 23 ; count = regex.split(st, stPattern)
+      of 24 ; count = regex.replace(st, stPattern.getValuePtr(), '$2$1', 2)
+      of 25 ; count = regex.replace(st, stPattern, '$2$1', 2)
+      of 26 ; count = regex.replace(st, stPattern.getValue(), '$2$1', 2)
+      of 27 ; count = regex.replace(st, stPattern, '$2$1')
+      of 28 ; count = regex.findPos(st, stPattern.getValuePtr(), 2)
+      of 29 ; count = regex.findPos(st, stPattern, 2)
+      of 30 ; count = regex.findPos(st, stPattern.getValue(), 2)
+      of 31 ; count = regex.findPos(st.getValue(), stPattern.getValue(), 2)
+      of 32 ; count = regex.findPos(st, stPattern)
+      of 33 ; count = regex.compileRegex(stPattern.getValuePtr())
+      of 34 ; count = regex.compileRegex(stPattern)
+      of 35 ; count = regex.compileRegex(stPattern.getValue())
+      end
+      case x                                                          ! the whole answer as one text
+      of 1 to 4
+        stResult.setValue(st1.getValue())
+      of 5 to 7
+        stResult.setValue(st1.getValue() & ' ' & matchPos & ' ' & matchEnd)
+      of 8 to 23
+        stResult.setValue(count & ' ')
+        loop m = 1 to st.records()
+          stResult.append('[' & st.getLine(m) & ']')
+        end
+      of 24 to 27
+        stResult.setValue(count & ' [' & st.getValue() & ']')
+      else
+        stResult.setValue(count)
+      end
+      if n = 1
+         m = choose(stResult.getValue() = stTmp.getLine(x) and stResult.length() = len(stTmp.getLine(x)) and regex.lastError.length() = 0)
+      else                                                            ! refused: nothing found, the text unchanged, no old lines, and a message
+         m = choose(count = 0 and st1.length() = 0 and matchEnd = 0 and matchPos = choose(x >= 5 and x <= 7, 0, 2) and |
+                    st.getValue() = 'a1 b2 c3' and st.records() = choose(x >= 8 and x <= 23, 0, 3) and |
+                    instring(choose(n = 2, 'unmatched opening', 'Empty Regex'), regex.lastError.getValue(), 1, 1) > 0)
+      end
+      if m
+         passCount += 1
+      else
+         errCount += 1
+         stText.setValue('1.22 57.' & n & '.' & x & ' Failed')
+         LogIt(stText.getValue() & ': ' & stResult.getValue() & ' ' & regex.lastError.getValue())
+         stop(stText.getValue())
+      end
+    end
+  end
+
+? st.trace('----------------------------> 1.22: every form of the methods that use the compiled pattern')
+  stTmp.setValue('a1|b2|b2 4 5|1|4|a1|b2|b2 4 5|1|4|a1|b2|b2 4 5|1|4|3 [a1][b2][c3]|2 [b2][c3]|2 [4][5][7][8]|2 [2][3]|4 [][ ][ ][]|3 [1 ][ ][]|3 [1a 2b 3c]|2 [a1 2b 3c]')
+  stTmp.split('|')                                                ! the answers wanted
+  regex.compileRegex('(\w)(\d)')
+  loop x = 1 to 23
+    st.setValue('a1 b2 c3')
+    st.split(' ')
+    st1.free()
+    count = 0
+    matchPos = 2
+    matchEnd = 0
+    case x
+    of 1  ; st1.setValue(regex.match(st.getValuePtr()))
+    of 2  ; st1.setValue(regex.match(st.getValuePtr(), 2))
+    of 3  ; st1.setValue(regex.matchPositions(st.getValuePtr(), matchPos, matchEnd))
+    of 4  ; count = regex.findPos(st.getValuePtr())
+    of 5  ; count = regex.findPos(st.getValuePtr(), 2)
+    of 6  ; st1.setValue(regex.match(st.getValue()))
+    of 7  ; st1.setValue(regex.match(st.getValue(), 2))
+    of 8  ; st1.setValue(regex.matchPositions(st.getValue(), matchPos, matchEnd))
+    of 9  ; count = regex.findPos(st.getValue())
+    of 10 ; count = regex.findPos(st.getValue(), 2)
+    of 11 ; st1.setValue(regex.match(st))
+    of 12 ; st1.setValue(regex.match(st, 2))
+    of 13 ; st1.setValue(regex.matchPositions(st, matchPos, matchEnd))
+    of 14 ; count = regex.findPos(st)
+    of 15 ; count = regex.findPos(st, 2)
+    of 16 ; count = regex.matchAll(st)
+    of 17 ; count = regex.matchAll(st, 2)
+    of 18 ; count = regex.matchAll(st, 2, true)
+    of 19 ; count = regex.matchAll(st, 2, false, '2')
+    of 20 ; count = regex.split(st)
+    of 21 ; count = regex.split(st, 2)
+    of 22 ; count = regex.replace(st, '$2$1')
+    of 23 ; count = regex.replace(st, '$2$1', 2)
+    end
+    case x                                                          ! the whole answer as one text
+    of 1 to 2 orof 6 to 7 orof 11 to 12
+      stResult.setValue(st1.getValue())
+    of 3 orof 8 orof 13
+      stResult.setValue(st1.getValue() & ' ' & matchPos & ' ' & matchEnd)
+    of 16 to 21
+      stResult.setValue(count & ' ')
+      loop m = 1 to st.records()
+        stResult.append('[' & st.getLine(m) & ']')
+      end
+    of 22 to 23
+      stResult.setValue(count & ' [' & st.getValue() & ']')
+    else
+      stResult.setValue(count)
+    end
+    if stResult.getValue() = stTmp.getLine(x) and stResult.length() = len(stTmp.getLine(x)) and regex.lastError.length() = 0
+       passCount += 1
+    else
+       errCount += 1
+       stText.setValue('1.22 58.' & x & ' Failed')
+       LogIt(stText.getValue() & ': ' & stResult.getValue() & ' ' & regex.lastError.getValue())
+       stop(stText.getValue())
+    end
+  end
+
+? st.trace('----------------------------> 1.22: every form of getGroupIndex and getNamedGroup')
+  ! n is the name: d, w, one that no group has, and none at all; x is the form
+  stTmp.setValue('[2]|[1]|[0]|[0]|[1]|[a]|[]|[]')
+  stTmp.split('|')                                                ! the numbers wanted, then the texts
+  st.setValue('a1 b2 c3')
+  regex.findPos(st, '(?<<w>\w)(?<<d>\d)', 1)
+  loop n = 1 to 4
+    if n < 4 then stTmp2.setValue(choose(n = 1, 'd', choose(n = 2, 'w', 'z'))) else stTmp2.free().
+    loop x = 1 to 5
+      case x
+      of 1  ; stResult.setValue(regex.getGroupIndex(stTmp2.getValuePtr()))
+      of 2  ; stResult.setValue(regex.getGroupIndex(stTmp2.getValue()))
+      of 3  ; stResult.setValue(regex.getNamedGroup(stTmp2.getValuePtr()))
+      of 4  ; stResult.setValue(regex.getNamedGroup(stTmp2))
+      of 5  ; stResult.setValue(regex.getNamedGroup(stTmp2.getValue()))
+      end
+      if '[' & stResult.getValue() & ']' = stTmp.getLine(choose(x < 3, n, n + 4))
+         passCount += 1
+      else
+         errCount += 1
+         stText.setValue('1.22 59.' & n & '.' & x & ' Failed')
+         LogIt(stText.getValue() & ': ' & stResult.getValue() & ' ' & regex.lastError.getValue())
+         stop(stText.getValue())
+      end
+    end
+  end
+
+? st.trace('----------------------------> 1.22: a StringTheory reference that has no object, given as the text or as the pattern')
+  do NullReferences
+
+? st.trace('----------------------------> 1.22: line ends after an empty match, lists of words, messages, warnings (a table)')
+  stTmp.setValue('R`.*`abc<13,10>def`[$0]`[abc][]<13,10>[def][]~R`x*`ab<13,10>c`-`-a-b-<13,10>-c-~R`\n*`abc<13,10>def``abc<13>def~R`(?m)$`abc<13,10>def`!`abc!<13,10>def!~R`foo\K|(?=\n)`foo<13,10>b`_`foo_<13,10>b~A`foo\K|(?=\n)`foo<13,10>b`1~R`\W\K`-<13,10,13,10>1`_`-_<13>_<10>_<13>_<10>_1~P`(?i:ab)c`xABc ABC`2`4~P`(?i:ab)c`ABC`0`0~P`(?i)a(?-i:b)c`ABC AbC`5`7~P`(?i-s:a.)b`A<10>b Axb`5`7~P`(?s:.)b.`<10>b<10> <10>bx`5`7~P`(?i:a(?-i:b)c)+d`AbCabcd`1`7~P`(?x: a b )c d`abc d`1`5~P`(?m:^b)`a<10>b`3`3~')
+  stTmp.append('P`x(?i:a|b)+?y`xABay`1`5~P`(?:a|b|\d)+c`xab1c`2`5~P`(?:\w|\R)+!`a<13,10>b!`1`5~P`(?:ab|cd)`xcd`2`3~P`(?:\w+,)+;`a,b;a,b,;`5`9~P`(?:\w+,)++;`a,b,c,!b,c,;`8`12~P`(?:\w+,){{3,};`a,b,!a,b,c,;`6`12~C`(?i:a``unmatched opening~C`(?i--s:a)``Invalid modifier syntax~A`.*`abc<13,10>def`4~A`x*`a<13,10>b`4~P`(?i)error|warning|fatal`ERROR`1`5~P`(?i)error|warning|fatal`a Fatal b`3`7~P`(?i)error|warning|fatal`wArNiNg!`1`7~P`(?i)error|warning|fatal`info`0`0~')
+  stTmp.append('P`(?i)error|warning|fatal`xErrox`0`0~P`\N{{3}`abcd`1`3~C`\N{{U+41}``is not followed by a count~C`\N{{name}``is not followed by a count~C`a\N{{}``is not followed by a count~C`(?x)\N {{U+41}``is not followed by a count~C`a\xg``Incomplete hex escape \x at position 2~P`(?:(a|b)+,)+;`@a,`1`3001~P`(?:(?:a|b)+,)+;`@ab,`1`4501~P`(?:(?:a|b)+[a,])+;`aa,ab,a,;`1`9~P`(\w+)\1$`xabcabc`2`7~P`(\w+)\1$`aaaaa`2`5~P`(\w+)\1$`abab `0`0~P`(\w+?)\1$`aaaa`1`4~P`.+foo$|\z`xxfo`5`4~P`\w+-|$`ab<10>`3`2~P`a+b|\n?\z`aa<10>`3`3')
+  stTmp.split('~')
+  loop x = 1 to 47
+    stResult.setValue(stTmp.getLine(x))
+    stResult.split('`')
+    stPattern.setValue(stResult.getLine(2))
+    st.setValue(stResult.getLine(3))
+    if st.sub(1, 1) = '@'                                              ! 1,500 times the rest, and a ;
+      st1.setValue(st.sub(2, st.length() - 1))
+      st.setValue(all(st1.getValue(), 1500 * st1.length()) & ';')
+    end
+    m = 0
+    case stResult.getLine(1)
+    of 'P'
+      matchPos = 1
+      st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+      if matchPos = stResult.getLine(4) and matchEnd = stResult.getLine(5) and regex.lastError.length() = 0 then m = 1.
+    of 'R'
+      st1.setValue(stResult.getLine(4))
+      count = regex.replace(st, stPattern, st1.getValue(), 1)
+      if st.getValue() = stResult.getLine(5) and st.length() = len(stResult.getLine(5)) then m = 1.
+    of 'A'
+      if regex.matchAllRegex(st, stPattern) = stResult.getLine(4) then m = 1.
+    of 'C'
+      if ~regex.compileRegex(stPattern) and regex.lastError.instring(stResult.getLine(4)) then m = 1.
+    end
+    if m
+      passCount += 1
+    else
+      errCount += 1
+      stPattern.setValue('1.22 63.' & x & ' Failed')
+      LogIt(stPattern.getValue() & ' ' & stResult.getValue() & ' ' & regex.lastError.getValue())
+      stop(stPattern.getValue())
+    end
+  end
+
+? st.trace('----------------------------> 1.22: a limit on the time of a search, and a group read after the text was freed')
+  regex.maxSearchTime = 20
+  st.setValue('b' & all('a', 22) & 'c')
+  startTime = clock()
+  matchPos = regex.findPos(st, '(?:a|ab?){{22}b', 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.searchTimedOut and regex.recursionExceeded and timeTaken < 200 and regex.lastError.instring('maxSearchTime passed')
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.48 maxSearchTime 20 stops a search Failed: ' & matchPos & ' in ' & timeTaken & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  matchPos = regex.findPos('ab', 'b', 1)
+  regex.maxSearchTime = 0
+  if matchPos = 2 and ~regex.searchTimedOut and ~regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.49 the next search clears it Failed: ' & matchPos)
+     do TestFailed
+  end
+  regex.maxSearchTime = 5
+  st.setValue('b' & all('a', 22) & 'c')
+  matchPos = regex.findPos(st, '(?:a|ab?){{22}b', 1)
+  m = regex.searchTimedOut
+  st.setValue('a,b')
+  count = regex.split(st, ',', 1)
+  regex.maxSearchTime = 0
+  if count = 2 and m = 1 and ~regex.searchTimedOut
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.50 a split after a stopped search is not marked as stopped Failed: ' & count & ' ' & m)
+     do TestFailed
+  end
+  st.setValue(all('ab ', 5000000) & '77')
+  matchPos = regex.findPos(st, '(\d+)', 1)
+  st.free(false, true)
+  st1.setValue(regex.getGroup(1))
+  if matchPos = 5000001 and st1.length() = 0 and regex.lastError.instring('is no longer there')
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.51 getGroup after 5 MB was freed Failed: ' & matchPos & ' ' & st1.length() & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('abcdefghij', 6000) & '-')
+  regex.compileRegex('(\w+)\1$')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 300
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.52 (\w+)\1$ is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab,', 60000))
+  regex.compileRegex('(?:(?:a|b)+,)+;')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and timeTaken < 100
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.53 (?:(?:a|b)+,)+; is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('ab,', 8000) & 'x;')
+  regex.compileRegex('(?:\w+,)*;')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 8002 and timeTaken < 700
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.54 (?:\w+,)*; is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue(all('x', 20000))
+  regex.compileRegex('.{{2,}foo$|\z')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 20001 and timeTaken < 100
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.55 .{{2,}foo$|\z is quick Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  regex.compileRegex('(?:\w+,)+;')
+  st.setValue('a,b,x')
+  m = regex.tryMatch(st.valuePtr, 1)
+  st.setValue('a,b,;')
+  count = regex.tryMatch(st.valuePtr, 1)
+  st.setValue('a,b,x')
+  matchPos = regex.tryMatch(st.valuePtr, 1)
+  if m = 0 and count = 1 and matchPos = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.56 tryMatch called directly on two texts Failed: ' & m & ' ' & count & ' ' & matchPos)
+     do TestFailed
+  end
+  st.setValue('a,b,x')
+  matchPos = regex.findPos(st, '(?:\w+,)+;', 1)
+  st.setValue('a,b,;')
+  count = regex.tryMatch(st.valuePtr, 1)
+  if matchPos = 0 and count = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.57 findPos without a match, then tryMatch on another text Failed: ' & matchPos & ' ' & count)
+     do TestFailed
+  end
+  regex.compileRegex('a')
+  regex.findPos('a', 'a', 1)
+  regex.debugInfo(st, false, false)
+  if st.instring('flowStepsExceeded: No   searchTimedOut: No')
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 63.58 debugInfo shows all three flags Failed: ' & st.length())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: recursion, conditions, properties, other spellings (a table)')
+  stTmp.setValue('F`(?P<<a>x+)(?P=a)`xxxxy`1:xxxx|xx~F`(?''n''\d+)-\k''n''`12-12`1:12-12|12~F`(?<<n>\d+)-\k{{n}`12-12`1:12-12|12~F`(?<<n>\d+)-\g{{n}`12-12`1:12-12|12~F`(a)(b)\g1`aba`1:aba|a|b~F`(a)(b)\g{{2}`abb`1:abb|a|b~F`(a)(b)\g{{-1}`abb`1:abb|a|b~F`(a)(b)\g{{-2}`aba`1:aba|a|b~F`(a)(b)\g-2c`abac`1:abac|a|b~F`\Qa.b*c\E+`za.b*ccc`2:a.b*ccc~F`\Q(1+2)\E=3`x(1+2)=3`2:(1+2)=3~F`a\Q\E+b`aaab`1:aaab~F`[\Q^]-\E]+`ab]-^c`3:]-^~F`x\Qabc`xabc`1:xabc~F`\E\Ea\E+b`aab`1:aab~F`(a)\1\Q0\E`aa0`1:aa0|a~F`(?x) \Q a#\E b` a#b`1: a#b~F`\((?:[^()]++|(?R))*\)`x(a(b)c)(d)`2:(a(b)c)~F`\((?:[^()]++|(?0))*\)`x(a(b)c`4:(b)~F`^(\((?:[^()]|(?1))*\))$`(a(b(c)d)e)`1:(a(b(c)d)e)|(a(b(c)d)e)~F`^(\((?:[^()]|(?1))*\))$`(a(b(c)d)e`none~F`^((.)(?1)\2|.?)$`abcba`1:abcba|abcba|a~F`^((.)(?1)\2|.?)$`abccba`1:abccba|abccba|a~F`^((.)(?1)\2|.?)$`abcca`none~F`^(?:((.)(?1)\2|)|((.)(?3)\4|.))$`abcdcba`1:abcdcba|||abcdcba|a~F`(?<<x>a|b(?&x)c)$`bbacc`1:bbacc|bbacc~')
+  stTmp.append('F`(?P<<x>a|b(?P>x)c)$`bbacc`1:bbacc|bbacc~F`^(a|ab)(?1)c$`aabc`1:aabc|a~F`^(a|ab)(?1)c$`ababc`1:ababc|ab~F`^(a+)(?1)b$`aaab`1:aaab|aa~F`(?+1)-(\d+)`12-34`1:12-34|34~F`(\d+)-(?-1)`12-34`1:12-34|12~F`(?i:(ab))(?1)`ABab`1:ABab|AB~F`(?i:(ab))(?1)`ABaB`1:ABaB|AB~F`(sens|respons)e and (?1)ibility`sense and responsibility`1:sense and responsibility|sens~F`^(?<<q>\()?a(?(<<q>)\)|!)$`(a)`1:(a)|(~F`^(?<<q>\()?a(?(<<q>)\)|!)$`a!`1:a!|~F`^(?<<q>\()?a(?(''q'')\)|!)$`a)`none~F`^(\()?a(?(1)\))$`(a)`1:(a)|(~F`^(\()?a(?(1)\))$`a`1:a|~F`^(\()?a(?(1)\))$`(a`none~F`(?(?=\d)\d{{3}|[a-z]+)`abc123`1:abc~F`(?(?=\d)\d{{3}|[a-z]+)`12abc`3:abc~F`(?(?!x)a|xb)+`aaxbx`1:aaxb~F`(?(?<<=a)b|c)`abc`2:b~F`(?(?<<!a)b|c)`acb`2:c~F`(?(DEFINE)(?<<n>\d{{1,3}))\b(?&n)\.(?&n)\b`ip 10.255.`4:10.255|~F`(?<<n>\d{{1,3}){{0}(?&n)\.(?&n)`ip 10.255.`4:10.255|~F`(a(?(R1)b|c)(?1)?)`acab`1:acab|acab~F`^(a(?(R)b|(?1)))$`aab`1:aab|aab~')
+  stTmp.append('F`(?:(a)|b)(?(1)x|y)`bxby`3:by|~F`((a)|b)*(?(2)x|y)`bax`1:bax|a|a~F`(\((?>[^()]+|(?1))*\))`(ab(cd(ef)gh))`1:(ab(cd(ef)gh))|(ab(cd(ef)gh))~F`(?:(?1)|z)+(\d)`zz12`1:zz12|2~F`^(?:(a(?1)?b)){{2}$`aabbab`1:aabbab|ab~F`(a(?1)?b)+c`aabbabc`1:aabbabc|ab~F`(a(?1)?b){{2,}+c`aabbabc`1:aabbabc|ab~F`((?:a|b){{2,}+)(?1)c`ababc`none~F`(?=(\w(?1)?))\w+`abc`1:abc|abc~F`\p{{L}+`12abc`3:abc~F`\p{{Lu}\p{{Ll}+`xx Hello`4:Hello~F`\pL\PL`a1`1:a1~F`[\p{{Nd}_]+`ab12_`3:12_~F`[^\p{{L}\s]+`ab 12;x`4:12;~F`\p{{^L}+`ab12`3:12~F`(?i)\p{{Lu}+`abC1`1:abC~F`\p{{Letter}\p{{Decimal_Number}`z9`1:z9~F`\p{{Latin}+`12abc`3:abc~F`\p{{Common}+`ab12`3:12~F`\p{{P}+\p{{Sm}`a.,+`2:.,+~F`((?1))`a`none~F`(a|(?1)b)`bb`none~F`(?R)`a`none~F`a(?1)*(b)`acbb`none~F`^(?:(b)(?1){{2}|c)`bbb`1:bbb|b~F`(x)(?1)++y`xxxy`1:xxxy|x~F`^(a|(?1)b)$`abbbbb`1:abbbbb|abbbbb~F`^(?<<e>(?&e)\+\d|\d)$`1+2+3`1:1+2+3|1+2+3~')
+  stTmp.append('F`^(?<<e>(?&e)\+(?&t)|(?&t))$(?(DEFINE)(?<<t>(?&t)\*\d|\d))`1+2*3+4`1:1+2*3+4|1+2*3+4|~F`(?R)`abc`none~F`((?1)(?1)|a)`xaa`2:aa|aa~F`(?<<n>a)|(?<<n>b)(?(<<n>)c|d)`bc`1:bc||b~F`(?(?=(\w)(\d))\1\d|(\W)+)`?!a1`1:?!|||!~F`(a(?2)c)(b|\d){{0}`xabc a7c`2:abc|abc|~F`(?x) (?<<num> \d+ ) (?: , (?&num) )* (?# list )`x 1,22,3`3:1,22,3|1~F`^(?<<item>\w|\[(?:(?&item)(?:,(?&item))*)?\])$`[a,[b,c],[]]`1:[a,[b,c],[]]|[a,[b,c],[]]~F`(?(DEFINE)(?<<byte>25[0-5]|2[0-4]\d|1?\d?\d))\b(?&byte)(?:\.(?&byte)){{3}\b`at 192.168.1.254;`4:192.168.1.254|~F`(?<<=(?1))(a|b)c`xabc`3:bc|b~F`(?i)\Qa.B\E`xA.b`2:A.b~F`[\Qa]\E\d]+`x]a1b`2:]a1~F`\p{{Sc}\d+`cost $15`6:$15~F`[[:alpha:]\p{{Nd}]+`-a1-`2:a1~F`(?>(a|ab))(?1)c`ababc`none~F`(?:(a)|(b))(?(1)(?2)|(?1))`bbab`2:ba||b~F`(?(?!(a))b|a\1)`aa`1:aa|a~F`(?(?<<!(a))b|(\1)c)`aac`2:ac|a|a~F`(a)\1\E0`aa0`1:aa0|a~F`(a)\1\Q0\E`aa0`1:aa0|a~F`(?>a(?R){{2}|b)`aabbb`1:aabbb~F`^((?>a(?1){{2}|b))$`aabb`none~')
+  stTmp.append('F`(?>\+(?:\s*(?R)){{2}|\d+)`+ + 1 2 3`1:+ + 1 2 3~F`(?<<=(\w{{1,3}))-(?1)`foo-bar`4:-bar|o~F`(?<<=(?<<n>[a-z]{{1,8}))=(?&n)`key=value`4:=value|y~F`(?:(?(?=(a?))(..))++c|b)`bbbb`1:b||~F`(?:(?(?=(a?))(..))++c|b\2)`bbbb`1:b||~F`(?>(?(?=(b?))(..)|c))x|b`bbb`1:b||~F`\p{{gc=Lu}\p{{Script=Latin}`xAbc`2:Ab~F`"(?:[^"\\]|\\.)*"(?(?=:)(:)|(;))`x "a\"b"; y`3:"a\"b";||;~C`(a)(?2)``call of group 2, which does not exist~C`(?&zz)``call of group zz, which does not exist~C`(?(2)a|b)``condition on group 2, which does not exist~C`(?(x)a)``The condition at position 1 is not~C`(?(1)a|b|c)(d)``More than two alternatives~C`(?(DEFINE)a|b)``A | in (?(DEFINE)~C`\p{{Foo}``Unknown property \p{{Foo} at position 1~C`a\p``is not followed by~C`[\p{{L]``is not followed by~C`\g{{``A name is missing at position 4~C`\g{{3}``backreference to group 3, which does not exist~C`(a)\g{{-2}``There are not so many groups~')
+  stTmp.append('C`(?-1)(a)``There are not so many groups~C`(?P<<a``after the name~C`(?''a b''c)``A group name may hold only~C`(?|a)``Unsupported group syntax (?|~C`(?1``A group number or name is expected~C`\c``\c at position 1~C`(?P=no)``Named backreference not found: no~C`(?(?a)b)``The condition at position 1~C`(?(0)a|b)``The condition at position 1~C`\p{{sc=Lu}``Unknown property~C`\Qa\E[``which was written as: \Qa\E[')
+  stTmp.split('~')
+  loop x = 1 to 131
+    stResult.setValue(stTmp.getLine(x))
+    stResult.split('`')
+    stPattern.setValue(stResult.getLine(2))
+    st.setValue(stResult.getLine(3))
+    m = 0
+    st1.setValue('')
+    if stResult.getLine(1) = 'F'
+      matchPos = regex.findPos(st, stPattern, 1)
+      st1.setValue('none')
+      if matchPos
+        st1.setValue(matchPos & ':' & regex.getGroup(0))
+        loop count = 1 to regex.groupCounter
+          st1.append('|' & regex.getGroup(count))
+        end
+      end
+      if st1.getValue() = stResult.getLine(4) and st1.length() = len(stResult.getLine(4)) and regex.lastError.length() = 0 then m = 1.
+    elsif ~regex.compileRegex(stPattern) and regex.lastError.instring(stResult.getLine(4))
+      m = 1
+    end
+    if m
+      passCount += 1
+    else
+      errCount += 1
+      stPattern.setValue('1.22 64.' & x & ' Failed')
+      LogIt(stPattern.getValue() & ' ' & stResult.getValue() & ' got ' & st1.getValue() & ' ' & regex.lastError.getValue())
+      stop(stPattern.getValue())
+    end
+  end
+  st.setValue('f(a(b)c) g(d)')
+  count = regex.replace(st, '(\((?:[^()]++|(?1))*+\))', '<<$1>', 1)
+  if count = 2 and st.getValue() = 'f<<(a(b)c)> g<<(d)>'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.132 replace with groups of a recursive pattern Failed: ' & count & ' ' & st.getValue())
+     do TestFailed
+  end
+  st.setValue('(1) 2 (3)')
+  count = regex.matchAllRegex(st, '(\()?\d(?(1)\))')
+  if count = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.133 matchAll with a condition Failed: ' & count & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.codePage = 1252
+  m = regex.findPos('<224>', '\p{{Ll}', 1)
+  regex.codePage = 1251
+  count = regex.findPos('<224>', '\p{{Latin}', 1)
+  matchPos = regex.findPos('<224>', '\p{{Cyrillic}', 1)
+  regex.codePage = 0
+  if m = 1 and count = 0 and matchPos = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.134 codePage: the same byte in two code pages Failed: ' & m & ' ' & count & ' ' & matchPos)
+     do TestFailed
+  end
+  regex.codePage = 1251
+  m = regex.findPos('<224>', '\p{{Cyrillic}', 1)
+  regex.codePage = 1252
+  count = regex.findPos('<224>', '\p{{Cyrillic}', 1)
+  regex.codePage = 0
+  if m = 1 and count = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.135 codePage: a change is seen by the same pattern Failed: ' & m & ' ' & count)
+     do TestFailed
+  end
+  m = regex.compileRegex('a\Q.\E+')
+  if m and regex.compiledPattern.getValue() = 'a\Q.\E+'
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.136 a pattern with \Q is kept as it was given Failed: ' & m & ' ' & regex.compiledPattern.getValue())
+     do TestFailed
+  end
+  st.setValue('x<1,26>')
+  stPattern.setValue('[\cA-\cC]\cz')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.137 \cA is the character 1 Failed: ' & matchPos & ' ' & matchEnd)
+     do TestFailed
+  end
+  st.setValue(all('(', 2000) & 'a' & all(')', 2000))
+  regex.compileRegex('\((?:[^()]++|(?R))*+\)')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 0 and regex.recursionExceeded and timeTaken < 1000
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.138 very deep nesting stops with a message Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  st.setValue('(' & all('ab(c)', 5000) & ')')
+  regex.compileRegex('\((?:[^()]++|(?R))*+\)')
+  startTime = clock()
+  matchPos = regex.findPos(st, 1)
+  timeTaken = clock() - startTime
+  if matchPos = 1 and timeTaken < 300 and regex.getGroup(0) = st.getValue()
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.139 a long list in brackets Failed: ' & matchPos & ' in ' & timeTaken)
+     do TestFailed
+  end
+  matchPos = regex.findPos('xyab', 'ab', 1)
+  if matchPos = 3 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.140 an ordinary search after a recursive one that was stopped Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 8))
+  stPattern.setValue('^((?:(?=\3$)(?=(\2a))|(?!\3$))(?=(\3a|))(?1)|\2$)')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 8
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.141 two groups that grow in turn, one call at a time Failed: ' & matchPos & ' ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a' & all('b', 20))
+  stPattern.setValue('^((?(2)(?:a|(?1)b)|(?:(?=()(?1)$)a|(?1)b)))$')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 21
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.142 a condition on a group that a call sets on the way Failed: ' & matchPos & ' ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 100))
+  regex.compileRegex('^((?:(?=\3$)(?=(\2a))|(?!\3$))(?=(\3a|))(?1)|\2$)')
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 0 and regex.recursionExceeded
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.143 a chain of calls that is too long stops with a message Failed: ' & matchPos & ' ' & regex.recursionExceeded)
+     do TestFailed
+  end
+  st.setValue('b')
+  regex.compileRegex('^((?!(?1))|x)')
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 0 and regex.recursionExceeded and regex.lastError.instring('Endless recursion')
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.144 a loop of calls without an end stops with a message Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  stPattern.setValue('(a|(?>(?1)b))$')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.145 a group that calls itself in an atomic part, where the loop ends Failed: ' & matchPos & ' ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  stPattern.setValue('(?>(?R)a){{0,2}?')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 0 and regex.lastError.length() = 0
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.146 a lazy atomic group is not entered before it is needed Failed: ' & matchPos & ' ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xx abbc')
+  stPattern.setValue('(?(DEFINE)(?<<w>(?=(?&e)c)\w+)(?<<e>a|(?&e)b))(?&w)')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, stPattern, matchPos, matchEnd))
+  if matchPos = 4 and matchEnd = 7
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.147 left recursion called from inside a lookahead of another group Failed: ' & matchPos & ' ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue(all('a', 80) & 'b')
+  regex.compileRegex('((?=(\2a))(?1)|b)')
+  matchPos = regex.findPos(st, 1)
+  if matchPos = 81
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 64.148 many calls at one place, each with other captures Failed: ' & matchPos & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+
+? st.trace('----------------------------> 1.22: published tests of PCRE2')
+  do PublishedTests
+
+? st.trace('----------------------------> 1.22: forms that other engines read differently')
+  m = regex.compileRegex('a\b{{wb}')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.1 a\b{{wb} is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('\B{{ sb }a')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.2 \B{{ sb }a is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('a{{wb}')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\b\{{wb}', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.3 \b\{{wb} on a{{wb} -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a{{"k"')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '\b{{"k"', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 5
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.4 \b{{"k" on a{{"k" -> 2 to 5 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  m = regex.compileRegex('(?xx)a b')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.5 (?xx)a b is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('(?ixx-s:a)')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.6 (?ixx-s:a) is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('a b')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?-xx)a b', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.7 (?-xx)a b on a b -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('ab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?x)(?x)a b', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.8 (?x)(?x)a b on ab -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  m = regex.compileRegex('(a)\2')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.9 (a)\2 is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('\1')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.10 \1 is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('\101')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.11 \101 is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('(a){{0}(b)\3')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.12 (a){{0}(b)\3 is refused Failed: ' & m)
+     do TestFailed
+  end
+  m = regex.compileRegex('(?1)(?(DEFINE)(a)\2)')
+  if ~m
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.13 (?1)(?(DEFINE)(a)\2) is refused Failed: ' & m)
+     do TestFailed
+  end
+  st.setValue('ab')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:\2|(a))(b)', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.14 (?:\2|(a))(b) on ab -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('bb')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(a){{0}(b)\2', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.15 (a){{0}(b)\2 on bb -> 1 to 2 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('aa0')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(a)\10', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 3
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.16 (a)\10 on aa0 -> 1 to 3 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('a')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(?:\2)?a|(b)(c)', matchPos, matchEnd))
+  if matchPos = 1 and matchEnd = 1
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.20 (?:\2)?a|(b)(c) on a -> 1 to 1 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xabc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(abc(?<<!(?=(?1))a))', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.17 (abc(?<<!(?=(?1))a)) on xabc -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  st.setValue('xbbc')
+  matchPos = 1
+  st1.setValue(regex.matchPositions(st, '(a|bb)c(?<<=(?=(?1)c)b*c)', matchPos, matchEnd))
+  if matchPos = 2 and matchEnd = 4
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.18 (a|bb)c(?<<=(?=(?1)c)b*c) on xbbc -> 2 to 4 Failed: ' & matchPos & ' to ' & matchEnd & ' ' & regex.lastError.getValue())
+     do TestFailed
+  end
+  regex.codePage = 1255                                     ! Hebrew
+  m = regex.compileRegex('(?i)[\p{{L}]')
+  matchPos = regex.findPos('<192,224>', 1)
+  regex.codePage = 0
+  if matchPos = 2
+     passCount += 1
+  else
+     errCount += 1
+     stPattern.setValue('1.22 66.19 (?i)[\p{{L}] in another code page Failed: ' & matchPos)
+     do TestFailed
+  end
+  regex.maxRecursionDepth = i
+! <<< version 1.22 tests end
+
  if stout.len() then stout.saveFile('failed regex tests ' & timeStamp() &'.txt').
 
 
 ? stout.trace('regex tests complete: passed ' & passCount & ' failed ' & errcount)
  stop('regex tests complete: passed ' & passCount & ' failed ' & errcount)
+
+NullReferences routine
+  data
+stNull  &StringTheory                                             ! never given an object
+  code
+  stTmp.setValue('findPos|compileRegex|matchAll||findPos|split||findPos|compileRegex|match|compileRegex|matchAll|compileRegex|(|split|compileRegex|findPos|compileRegex|findPos|findPos|compileRegex|')
+  stTmp.split('|')                                                ! the method that lastError must name
+  stPattern.setValue('b+')
+  loop x = 1 to 22
+    st.setValue('abbc')
+    regex.compileRegex(stPattern)
+    st1.free()
+    count = 0
+    matchPos = 1
+    matchEnd = 5
+    case x
+    of 1  ; count = regex.findPos(stNull, 1)
+    of 2  ; count = regex.compileRegex(stNull)
+    of 3  ; count = regex.matchAll(stNull)
+    of 4  ; st1.setValue(regex.getNamedGroup(stNull))
+    of 5  ; count = regex.replace(stNull, 'x', 1)
+    of 6  ; count = regex.split(stNull, 1)
+    of 7  ; regex.debugInfo(stNull, false, false)
+    of 8  ; count = regex.findPos(stNull, stPattern, 1)
+    of 9  ; count = regex.findPos(st, stNull, 1)
+    of 10 ; st1.setValue(regex.match(stNull, 1))
+    of 11 ; st1.setValue(regex.match(st, stNull, 1))
+    of 12 ; count = regex.matchAllRegex(stNull, stPattern)
+    of 13 ; count = regex.matchAllRegex(st, stNull)
+    of 14 ; count = regex.matchAllRegex(stNull, '(')
+    of 15 ; count = regex.split(stNull, stPattern, 1)
+    of 16 ; count = regex.split(st, stNull, 1)
+    of 17 ; count = regex.replace(stNull, stPattern, 'x', 1)
+    of 18 ; count = regex.replace(st, stNull, 'x', 1)
+    of 19 ; st1.setValue(regex.matchPositions(stNull, matchPos, matchEnd))
+    of 20 ; st1.setValue(regex.matchPositions(stNull, stPattern, matchPos, matchEnd))
+    of 21 ; st1.setValue(regex.matchPositions(st, stNull, matchPos, matchEnd))
+    of 22 ; st1.setValue(regex.pad(stNull, 4))
+    end
+    stResult.setValue(regex.lastError)
+    case stTmp.getLine(x)
+    of ''
+      m = choose(stResult.length() = 0)
+    of '('
+      m = choose(stResult.instring('unmatched opening') > 0)
+    of 'compileRegex'
+      m = choose(stResult.instring('[VitRegex.compileRegex] the StringTheory given as the pattern is NULL') = 1)
+    else
+      m = choose(stResult.instring('[VitRegex.' & stTmp.getLine(x) & '] the StringTheory given as the text is NULL') = 1)
+    end
+    if x >= 19 and x <= 21 and (matchPos or matchEnd) then m = 0.    ! matchPositions gives 0 and 0
+    matchPos2 = regex.findPos(st, 1)                                ! the pattern is still there, but not after one that was refused
+    if stTmp.getLine(x) = 'compileRegex' or stTmp.getLine(x) = '('
+      if matchPos2 then m = 0.
+    else
+      if matchPos2 <> 2 or regex.lastError.length() then m = 0.
+    end
+    if m and count = 0 and st1.length() = choose(x = 22, 4, 0) and ~st1.getValue() and st.getValue() = 'abbc'
+       passCount += 1
+    else
+       errCount += 1
+       stText.setValue('1.22 62.' & x & ' Failed')
+       LogIt(stText.getValue() & ': ' & count & ' ' & matchPos & ' ' & matchEnd & ' ' & matchPos2 & ' ' & stResult.getValue() & ' ' & regex.lastError.getValue())
+       stop(stText.getValue())
+    end
+  end
+  exit
+
+! PublishedTests: patterns from the test files of PCRE2, which are in the public domain, with the results given there. Each
+! test has five parts with a ~ after each: the pattern (= for the one before), the text, the start and the end of the
+! match (0 = no match) and what the groups matched (start-end, u = nothing). %41 is the character with the hex code 41.
+PublishedTests routine
+  data
+stAll      &StringTheory
+stDec      &StringTheory
+testNo     long
+partNo     long
+charNo     long
+groupNo    long
+compiled   long
+hexDigits  string('0123456789ABCDEF')
+  code
+  stAll &= new StringTheory
+  stDec &= new StringTheory
+  stAll.append('(?i)The quick brown fox~the quick brown fox~1~19~-~=~The quick brown FOX~1~19~-~=~What do you know about the quick brown fox?~24~42~-~=~What do you know about THE QUICK BROWN FOX?~24~42~-~a*abc?xyz+pqr%7B3%7Dab%7B2,%7Dxy%7B4,5%7Dpq%7B0,6%7DAB%7B0,%7Dzz~abxyzpqrrrabbxyyyypqAzz~1~23~-~=~aabxyzpqrrrabbxyyyypqAzz~1~24~-~=~aaabxyzpqrrrabbxyyyypqAzz~1~25~-~=~aaaabxyzpqrrrabbxyyyypqAzz~1~26~-~=~abcxyzpqrrrabbxyyyypqAzz~1~24~-~=~aabcxyzpqrrrabbxyyyypqAzz~1~25~-~=~aaabcxyzpqrrrabbxyyyypAzz~1~25~-~=~aaabcxyzpqrrrabbxyyyypqAzz~1~26~-~=~aaabcxyzpqrrrabbxyyyypqqAzz~1~27~-~=~aaabcxyzpqrrrabbxyyyypqqqAzz~1~28~-~=~aaabcxyzpqrrrabbxyyyypqqqqAzz~1~29~-~=~aaabcxyzpqrrrabbxyyyypqqqqqAzz~1~30~-~=~aaabcxyzpqrrrabbxyyyypqqqqqqAzz~1~31~-~=~aaaabcxyzpqrrrabbxyyyypqAzz~1~27~-~=~abxyzzpqrrrabbxyyyypqAzz~1~24~-~=~aabxyzzzpqrrrabbxyyyypqAzz~1~26~-~=~aaabxyzzzzpqrrrabbxyyyypqAzz~1~28~-~=~aaaabxyzzzzpqrrrabbxyyyypqAzz')
+  stAll.append('~1~29~-~=~abcxyzzpqrrrabbxyyyypqAzz~1~25~-~=~aabcxyzzzpqrrrabbxyyyypqAzz~1~27~-~=~aaabcxyzzzzpqrrrabbxyyyypqAzz~1~29~-~=~aaaabcxyzzzzpqrrrabbxyyyypqAzz~1~30~-~=~aaaabcxyzzzzpqrrrabbbxyyyypqAzz~1~31~-~=~aaaabcxyzzzzpqrrrabbbxyyyyypqAzz~1~32~-~=~aaabcxyzpqrrrabbxyyyypABzz~1~26~-~=~aaabcxyzpqrrrabbxyyyypABBzz~1~27~-~=~%3E%3E%3EaaabxyzpqrrrabbxyyyypqAzz~4~28~-~=~%3EaaaabxyzpqrrrabbxyyyypqAzz~2~27~-~=~%3E%3E%3E%3EabcxyzpqrrrabbxyyyypqAzz~5~28~-~=~abxyzpqrrabbxyyyypqAzz~0~0~-~=~abxyzpqrrrrabbxyyyypqAzz~0~0~-~=~abxyzpqrrrabxyyyypqAzz~0~0~-~=~aaaabcxyzzzzpqrrrabbbxyyyyyypqAzz~0~0~-~=~aaaabcxyzzzzpqrrrabbbxyyypqAzz~0~0~-~=~aaabcxyzpqrrrabbxyyyypqqqqqqqAzz~0~0~-~^(abc)%7B1,2%7Dzz~abczz~1~5~1-3~=~abcabczz~1~8~4-6~=~zz~0~0~-~=~abcabcabczz~0~0~-~=~%3E%3Eabczz~0~0~-~^(b+?|a)%7B1,2%7D?c~bc~1~2~1-1~=~bbc~1~3~2-2~=~bbbc~1~4~2-3~=~bac~1~3~2-2~=~bbac~1~4~3-3~=~aac~1~3~2-2~=~abbbbbbbbbbbc~1~13~2-12~=~bbbbbb')
+  stAll.append('bbbbbac~1~13~12-12~=~aaac~0~0~-~=~abbbbbbbbbbbac~0~0~-~^(b+|a)%7B1,2%7Dc~bc~1~2~1-1~=~bbc~1~3~1-2~=~bbbc~1~4~1-3~=~bac~1~3~2-2~=~bbac~1~4~3-3~=~aac~1~3~2-2~=~abbbbbbbbbbbc~1~13~2-12~=~bbbbbbbbbbbac~1~13~12-12~=~aaac~0~0~-~=~abbbbbbbbbbbac~0~0~-~^(ba|b*)%7B1,2%7D?bc~babc~1~4~1-2~=~bbabc~1~5~2-3~=~bababc~1~6~3-4~=~bababbc~0~0~-~=~babababc~0~0~-~^\ca\cA\c[;\c:~%01%01%1B;z~1~5~-~^[ab\]cde]~athing~1~1~-~=~bthing~1~1~-~=~]thing~1~1~-~=~cthing~1~1~-~=~dthing~1~1~-~=~ething~1~1~-~=~fthing~0~0~-~=~[thing~0~0~-~=~\thing~0~0~-~^[]cde]~]thing~1~1~-~=~cthing~1~1~-~=~dthing~1~1~-~=~ething~1~1~-~=~athing~0~0~-~=~fthing~0~0~-~^[^ab\]cde]~fthing~1~1~-~=~[thing~1~1~-~=~\thing~1~1~-~=~athing~0~0~-~=~bthing~0~0~-~=~]thing~0~0~-~=~cthing~0~0~-~=~dthing~0~0~-~=~ething~0~0~-~^[^]cde]~athing~1~1~-~=~fthing~1~1~-~=~]thing~0~0~-~=~cthing~0~0~-~=~dthing~0~0~-~=~ething~0~0~-~^\%81~%81~1~1~-~^%FF~%FF~1~1~-~^[0-9]+$~')
+  stAll.append('0~1~1~-~=~1~1~1~-~=~2~1~1~-~=~3~1~1~-~=~4~1~1~-~=~5~1~1~-~=~6~1~1~-~=~7~1~1~-~=~8~1~1~-~=~9~1~1~-~=~10~1~2~-~=~100~1~3~-~=~abc~0~0~-~^.*nter~enter~1~5~-~=~inter~1~5~-~=~uponter~1~7~-~^xxx[0-9]+$~xxx0~1~4~-~=~xxx1234~1~7~-~=~xxx~0~0~-~^.+[0-9][0-9][0-9]$~x123~1~4~-~=~x1234~1~5~-~=~xx123~1~5~-~=~123456~1~6~-~=~123~0~0~-~^.+?[0-9][0-9][0-9]$~x123~1~4~-~=~x1234~1~5~-~=~xx123~1~5~-~=~123456~1~6~-~=~123~0~0~-~^([^!]+)!(.+)=apquxz\.ixr\.zzz\.ac\.uk$~abc!pqr=apquxz.ixr.zzz.ac.uk~1~28~1-3;5-7~=~!pqr=apquxz.ixr.zzz.ac.uk~0~0~-~=~abc!=apquxz.ixr.zzz.ac.uk~0~0~-~=~abc!pqr=apquxz:ixr.zzz.ac.uk~0~0~-~=~abc!pqr=apquxz.ixr.zzz.ac.ukk~0~0~-~(?i)([\da-f:]+)$~0abc~1~4~1-4~=~abc~1~3~1-3~=~fed~1~3~1-3~=~E~1~1~1-1~=~::~1~2~1-2~=~5f03:12C0::932e~1~15~1-15~=~fed def~5~7~5-7~=~Any old stuff~12~13~12-13~=~0zzz~0~0~-~=~gzzz~0~0~-~=~fed ~0~0~-~=~Any old rubbish~0~0~-~^.*\.(\d%7B1,3%7D)\.(\d%7B1,3%7D)\.(\d%7B1,3%7D)')
+  stAll.append('$~.1.2.3~1~6~2-2;4-4;6-6~=~A.12.123.0~1~10~3-4;6-8;10-10~=~.1.2.3333~0~0~-~=~1.2.3~0~0~-~=~1234.2.3~0~0~-~^(\d+)\s+IN\s+SOA\s+(\S+)\s+(\S+)\s*\(\s*$~1 IN SOA non-sp1 non-sp2(~1~25~1-1;10-16;18-24~=~1    IN    SOA    non-sp1    non-sp2   (~1~40~1-1;19-25;30-36~=~1IN SOA non-sp1 non-sp2(~0~0~-~^[a-zA-Z\d][a-zA-Z\d\-]*(\.[a-zA-Z\d][a-zA-Z\d\-]*)*\.$~a.~1~2~u~=~Z.~1~2~u~=~2.~1~2~u~=~ab-c.pq-r.~1~10~5-9~=~sxk.zzz.ac.uk.~1~14~11-13~=~x-.y-.~1~6~3-5~=~-abc.peq.~0~0~-~^\*\.[a-z]([a-z\-\d]*[a-z\d]+)?(\.[a-z]([a-z\-\d]*[a-z\d]+)?)*$~*.a~1~3~u;u;u~=~*.b0-a~1~6~4-6;u;u~=~*.c3-b.c~1~8~4-6;7-8;u~=~*.c-a.b-c~1~9~4-5;6-9;8-9~=~*.0~0~0~-~=~*.a-~0~0~-~=~*.a-b.c-~0~0~-~=~*.c-a.0-c~0~0~-~^(?=ab(de))(abd)(e)~abde~1~4~3-4;1-3;4-4~^(?!(ab)de|x)(abd)(f)~abdf~1~4~u;1-3;4-4~^(?=(ab(cd)))(ab)~abcd~1~2~1-4;3-4;1-2~(?i)^[\da-f](\.[\da-f])*$~a.b.c.d~1~7~6-7~=~A.B.C.D~1~7~6-7~=~a.b.c.1.2.3.C~1~13~12-13~^\".*\"\s*(;.*)')
+  stAll.append('?$~"1234"~1~6~u~=~"abcd" ;~1~8~8-8~=~"" ; rhubarb~1~12~4-12~=~"1234" : things~0~0~-~(?x)   ^    a   (?# begins with a)  b\sc (?# then b c) $ (?# then end)~ab c~1~4~-~=~abc~0~0~-~=~ab cde~0~0~-~(?x)^   a\ b[c ]d       $~a bcd~1~5~-~=~a b d~1~5~-~=~abcd~0~0~-~=~ab d~0~0~-~^(a(b(c)))(d(e(f)))(h(i(j)))(k(l(m)))$~abcdefhijklm~1~12~1-3;2-3;3-3;4-6;5-6;6-6;7-9;8-9;9-9;10-12;11-12;12-12~^(?:a(b(c)))(?:d(e(f)))(?:h(i(j)))(?:k(l(m)))$~abcdefhijklm~1~12~2-3;3-3;5-6;6-6;8-9;9-9;11-12;12-12~^[.^$|()*+?%7B,%7D]+~.^$(*+)|%7B?,?%7D~1~13~-~^a*\w~z~1~1~-~=~az~1~2~-~=~aaaz~1~4~-~=~a~1~1~-~=~aa~1~2~-~=~aaaa~1~4~-~=~a+~1~1~-~=~aa+~1~2~-~^a*?\w~z~1~1~-~=~az~1~1~-~=~aaaz~1~1~-~=~a~1~1~-~=~aa~1~1~-~=~aaaa~1~1~-~=~a+~1~1~-~=~aa+~1~1~-~^a+\w~az~1~2~-~=~aaaz~1~4~-~=~aa~1~2~-~=~aaaa~1~4~-~=~aa+~1~2~-~^a+?\w~az~1~2~-~=~aaaz~1~2~-~=~aa~1~2~-~=~aaaa~1~2~-~=~aa+~1~2~-~^\d%7B8%7D\w%7B2,%7D~1234567890~1~10~-~=~12345678ab')
+  stAll.append('~1~10~-~=~12345678__~1~10~-~=~1234567~0~0~-~^[aeiou\d]%7B4,5%7D$~uoie~1~4~-~=~1234~1~4~-~=~12345~1~5~-~=~aaaaa~1~5~-~=~123456~0~0~-~^[aeiou\d]%7B4,5%7D?~uoie~1~4~-~=~1234~1~4~-~=~12345~1~4~-~=~aaaaa~1~4~-~=~123456~1~4~-~\A(abc|def)=(\1)%7B2,3%7D\Z~abc=abcabc~1~10~1-3;8-10~=~def=defdefdef~1~13~1-3;11-13~=~abc=defdef~0~0~-~^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)\11*(\3\4)\1(?#)2$~abcdefghijkcda2~1~15~1-1;2-2;3-3;4-4;5-5;6-6;7-7;8-8;9-9;10-10;11-11;12-13~=~abcdefghijkkkkcda2~1~18~1-1;2-2;3-3;4-4;5-5;6-6;7-7;8-8;9-9;10-10;11-11;15-16~(cat(a(ract|tonic)|erpillar)) \1()2(3)~cataract cataract23~1~19~1-8;4-8;5-8;18-17;19-19~=~catatonic catatonic23~1~21~1-9;4-9;5-9;20-19;21-21~=~caterpillar caterpillar23~1~25~1-11;4-11;u;24-23;25-25~^From +([^ ]+) +[a-zA-Z][a-zA-Z][a-zA-Z] +[a-zA-Z][a-zA-Z][a-zA-Z] +[0-9]?[0-9] +[0-9][0-9]:[0-9][0-9]~From abcd  Mon Sep 01 12:33:02 1997~1~27~6-9~^From\s+\S+\s+([a-zA-Z]')
+  stAll.append('%7B3%7D\s+)%7B2%7D\d%7B1,2%7D\s+\d\d:\d\d~From abcd  Mon Sep 01 12:33:02 1997~1~27~16-19~=~From abcd  Mon Sep  1 12:33:02 1997~1~27~16-20~=~From abcd  Sep 01 12:33:02 1997~0~0~-~(?s)^12.34~12%0A34~1~5~-~=~12%0D34~1~5~-~\w+(?=\t)~the quick brown%09 fox~11~15~-~foo(?!bar)(.*)~foobar is foolish see?~11~22~14-22~(?:(?!foo)...|^.%7B0,2%7D)bar(.*)~foobar crowbar etc~9~18~15-18~=~barrel~1~6~4-6~=~2barrel~1~7~5-7~=~A barrel~1~8~6-8~^(\D*)(?=\d)(?!123)~abc456~1~3~1-3~=~abc123~0~0~-~^1234(?# test newlines%0A  inside)~1234~1~4~-~(?x)^1234 #comment in extended re%0A  ~1234~1~4~-~(?x)#rhubarb%0A  abcd~abcd~1~4~-~(?x)^abcd#rhubarb~abcd~1~4~-~^(a)\1%7B2,3%7D(.)~aaab~1~4~1-1;4-4~=~aaaab~1~5~1-1;5-5~=~aaaaab~1~5~1-1;5-5~=~aaaaaab~1~5~1-1;5-5~(?!^)abc~the abc~5~7~-~=~abc~0~0~-~(?=^)abc~abc~1~3~-~=~the abc~0~0~-~^[ab]%7B1,3%7D(ab*|b)~aabbbbb~1~4~4-4~^[ab]%7B1,3%7D?(ab*|b)~aabbbbb~1~7~2-7~^[ab]%7B1,3%7D?(ab')
+  stAll.append('*?|b)~aabbbbb~1~2~2-2~^[ab]%7B1,3%7D(ab*?|b)~aabbbbb~1~4~4-4~abc\x0def\x00pqr\x000xyz\x0000AB~abc%0Def%00pqr%000xyz%0000AB~1~20~-~=~abc456 abc%0Def%00pqr%000xyz%0000ABCDE~8~27~-~\0*~%00%00%00%00~1~4~-~^(cow|)\1(bell)~cowcowbell~1~10~1-3;7-10~=~bell~1~4~1-0;1-4~=~cowbell~0~0~-~^\s~ abc~1~1~-~=~%0Aabc~1~1~-~=~%0Dabc~1~1~-~=~%09abc~1~1~-~=~abc~0~0~-~(?x)^a%09b%0A    %0C  c~abc~1~3~-~^(a|)\1*b~ab~1~2~1-1~=~aaaab~1~5~1-1~=~b~1~1~1-0~=~acb~0~0~-~^(a|)\1+b~aab~1~3~1-1~=~aaaab~1~5~1-1~=~b~1~1~1-0~=~ab~0~0~-~^(a|)\1?b~ab~1~2~1-1~=~aab~1~3~1-1~=~b~1~1~1-0~=~acb~0~0~-~^(a|)\1%7B2%7Db~aaab~1~4~1-1~=~b~1~1~1-0~=~ab~0~0~-~=~aab~0~0~-~=~aaaab~0~0~-~^(a|)\1%7B2,3%7Db~aaab~1~4~1-1~=~aaaab~1~5~1-1~=~b~1~1~1-0~=~ab~0~0~-~=~aab~0~0~-~=~aaaaab~0~0~-~ab%7B1,3%7Dbc~abbbbc~1~6~-~=~abbbc~1~5~-~=~abbc~1~4~-~=~abc~0~0~-~=~abbbbbc~0~0~-~([^.]*)\.([^:]*):[T ]+(.*)~track1.title:TBlah blah blah~1~28~1-6;8-12;15-28~(?i')
+  stAll.append(')([^.]*)\.([^:]*):[T ]+(.*)~track1.title:TBlah blah blah~1~28~1-6;8-12;15-28~(?i)([^.]*)\.([^:]*):[t ]+(.*)~track1.title:TBlah blah blah~1~28~1-6;8-12;15-28~^[W-c]+$~WXY_^abc~1~8~-~=~wxy~0~0~-~(?i)^[W-c]+$~WXY_^abc~1~8~-~=~wxy_^ABC~1~8~-~(?i)^[\x3f-\x5F]+$~WXY_^abc~1~8~-~=~wxy_^ABC~1~8~-~(?m)^abc$~abc~1~3~-~=~qqq%0Aabc~5~7~-~=~abc%0Azzz~1~3~-~=~qqq%0Aabc%0Azzz~5~7~-~(?m)\Aabc\Z~abc~1~3~-~=~abc%0A~1~3~-~=~qqq%0Aabc~0~0~-~=~abc%0Azzz~0~0~-~=~qqq%0Aabc%0Azzz~0~0~-~(?s)\A(.)*\Z~abc%0Adef~1~7~7-7~(?m)\A(.)*\Z~abc%0Adef~0~0~-~(?:b)|(?::+)~b::c~1~1~-~=~c::b~2~3~-~[-az]+~az-~1~3~-~=~b~0~0~-~[az-]+~za-~1~3~-~=~b~0~0~-~[a\-z]+~a-z~1~3~-~=~b~0~0~-~[a-z]+~abcdxyz~1~7~-~[\d-]+~12-34~1~5~-~=~aaa~0~0~-~\x5c~\~1~1~-~\x20Z~the Zoo~4~5~-~=~Zulu~0~0~-~^(A)(B)(C)(D)(E)(F)(G)(H)(I)\8\9$~ABCDEFGHIHI~1~11~1-1;2-2;3-3;4-4;5-5;6-6;7-7;8-8;9-9~^([^a])([^\b])([^c]*)([^d]%7B3,4%7D)~baNOTccccd~1~9~1-1;2-2;3-5;6-9~=~')
+  stAll.append('baNOTcccd~1~8~1-1;2-2;3-5;6-8~=~baNOTccd~1~7~1-1;2-2;3-4;5-7~=~bacccd~1~5~1-1;2-2;3-2;3-5~=~anything~0~0~-~=~b%08c~0~0~-~=~baccd~0~0~-~[^a]+~AAAaAbc~1~3~-~(?i)[^a]+~AAAaAbc~6~7~-~[^a]+~bbb%0Accc~1~7~-~[^k]$~abc~3~3~-~=~abk~0~0~-~[^k]%7B2,3%7D$~abc~1~3~-~=~kbc~2~3~-~=~kabc~2~4~-~=~abk~0~0~-~=~akb~0~0~-~=~akk~0~0~-~^\d%7B8,%7D\@.+[^k]$~12345678@a.b.c.d~1~16~-~=~123456789@x.y.z~1~15~-~=~12345678@x.y.uk~0~0~-~=~1234567@a.b.c.d~0~0~-~(a)\1%7B8,%7D~aaaaaaaaa~1~9~1-1~=~aaaaaaaaaa~1~10~1-1~=~aaaaaaa~0~0~-~[^az]~aaaabcd~5~5~-~=~aaAabcd~3~3~-~(?i)[^az]~aaaabcd~5~5~-~=~aaAabcd~5~5~-~P[^*]TAIRE[^*]%7B1,6%7D?LL~xxxxxxxxxxxPSTAIREISLLxxxxxxxxx~12~22~-~P[^*]TAIRE[^*]%7B1,%7D?LL~xxxxxxxxxxxPSTAIREISLLxxxxxxxxx~12~22~-~(\.\d\d[1-9]?)\d+~1.230003938~2~11~2-4~=~1.875000282~2~11~2-5~=~1.235~2~5~2-4~(\.\d\d((?=0)|\d(?=\d)))~1.230003938~2~4~2-4;5-4~=~1.875000282~2~5~2-5;5-5~=~1.235~0~0~-~(?i)\b(foo)\s+(\w+)~F')
+  stAll.append('ood is on the foo table~16~24~16-18;20-24~foo(.*)bar~The food is under the bar in the barn.~5~36~8-33~foo(.*?)bar~The food is under the bar in the barn.~5~25~8-22~(.*)(\d*)~I have 2 numbers: 53147~1~23~1-23;24-23~(.*)(\d+)~I have 2 numbers: 53147~1~23~1-22;23-23~(.*?)(\d*)~I have 2 numbers: 53147~1~0~1-0;1-0~(.*?)(\d+)~I have 2 numbers: 53147~1~8~1-7;8-8~(.*)(\d+)$~I have 2 numbers: 53147~1~23~1-22;23-23~(.*?)(\d+)$~I have 2 numbers: 53147~1~23~1-18;19-23~(.*)\b(\d+)$~I have 2 numbers: 53147~1~23~1-18;19-23~(.*\D)(\d+)$~I have 2 numbers: 53147~1~23~1-18;19-23~^\D*(?!123)~ABC123~1~2~-~^(\D*)(?=\d)(?!123)~ABC445~1~3~1-3~=~ABC123~0~0~-~^[W-]46]~W46]789~1~4~-~=~-46]789~1~4~-~=~Wall~0~0~-~=~Zebra~0~0~-~=~42~0~0~-~=~[abcd]~0~0~-~=~]abcd[~0~0~-~^[W-\]46]~W46]789~1~1~-~=~Wall~1~1~-~=~Zebra~1~1~-~=~Xylophone~1~1~-~=~42~1~1~-~=~[abcd]~1~1~-~=~]abcd[~1~1~-~=~\backslash~1~1~-~=~-46]789~0~0~-~=~well~')
+  stAll.append('0~0~-~\d\d\/\d\d\/\d\d\d\d~01/01/2000~1~10~-~word (?:[a-zA-Z0-9]+ )%7B0,10%7Dotherword~word cat dog elephant mussel cow horse canary baboon snake shark otherword~1~74~-~=~word cat dog elephant mussel cow horse canary baboon snake shark~0~0~-~word (?:[a-zA-Z0-9]+ )%7B0,300%7Dotherword~word cat dog elephant mussel cow horse canary baboon snake shark the quick brown fox and the lazy dog and several other words getting close to thirty by now I hope~0~0~-~^(a)%7B0,1%7D~bcd~1~0~u~=~abc~1~1~1-1~=~aab~1~1~1-1~^(a)%7B0,2%7D~bcd~1~0~u~=~abc~1~1~1-1~=~aab~1~2~2-2~^(a)%7B0,3%7D~bcd~1~0~u~=~abc~1~1~1-1~=~aab~1~2~2-2~=~aaa~1~3~3-3~^(a)%7B0,%7D~bcd~1~0~u~=~abc~1~1~1-1~=~aab~1~2~2-2~=~aaa~1~3~3-3~=~aaaaaaaa~1~8~8-8~^(a)%7B1,1%7D~abc~1~1~1-1~=~aab~1~1~1-1~=~bcd~0~0~-~^(a)%7B1,2%7D~abc~1~1~1-1~=~aab~1~2~2-2~=~bcd~0~0~-~^(a)%7B1,3%7D~abc~1~1~1-1~=~aab~1~2~2-2~=~aaa~1~3~3-3~=~bcd~0~0~-~^(a)%7B1,%7D~abc~1~1~')
+  stAll.append('1-1~=~aab~1~2~2-2~=~aaa~1~3~3-3~=~aaaaaaaa~1~8~8-8~=~bcd~0~0~-~.*\.gif~borfle%0Abib.gif%0Ano~8~14~-~.%7B0,%7D\.gif~borfle%0Abib.gif%0Ano~8~14~-~(?m).*\.gif~borfle%0Abib.gif%0Ano~8~14~-~(?s).*\.gif~borfle%0Abib.gif%0Ano~1~14~-~(?ms).*\.gif~borfle%0Abib.gif%0Ano~1~14~-~.*$~borfle%0Abib.gif%0Ano~16~17~-~(?m).*$~borfle%0Abib.gif%0Ano~1~6~-~(?s).*$~borfle%0Abib.gif%0Ano~1~17~-~(?ms).*$~borfle%0Abib.gif%0Ano~1~17~-~.*$~borfle%0Abib.gif%0Ano%0A~16~17~-~(?m).*$~borfle%0Abib.gif%0Ano%0A~1~6~-~(?s).*$~borfle%0Abib.gif%0Ano%0A~1~18~-~(?ms).*$~borfle%0Abib.gif%0Ano%0A~1~18~-~(.*X|^B)~abcde%0A1234Xyz~7~11~7-11~=~BarFoo~1~1~1-1~=~abcde%0ABar~0~0~-~(?m)(.*X|^B)~abcde%0A1234Xyz~7~11~7-11~=~BarFoo~1~1~1-1~=~abcde%0ABar~7~7~7-7~(?s)(.*X|^B)~abcde%0A1234Xyz~1~11~1-11~=~BarFoo~1~1~1-1~=~abcde%0ABar~0~0~-~(?ms)(.*X|^B)~abcde%0A1234Xyz~1~11~1-11~=~BarFoo~1~1~1-1~=~abcde%0ABar~7~7~7-7~(?s:.*X|^B)~abcde%0A1234X')
+  stAll.append('yz~1~11~-~=~BarFoo~1~1~-~=~abcde%0ABar~0~0~-~^.*B~abc%0AB~0~0~-~(?s)^.*B~abc%0AB~1~5~-~(?m)^.*B~abc%0AB~5~5~-~(?ms)^.*B~abc%0AB~1~5~-~(?ms)^B~abc%0AB~5~5~-~(?s)B$~B%0A~1~1~-~^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]~123456654321~1~12~-~^\d\d\d\d\d\d\d\d\d\d\d\d~123456654321~1~12~-~^[\d][\d][\d][\d][\d][\d][\d][\d][\d][\d][\d][\d]~123456654321~1~12~-~^[abc]%7B12%7D~abcabcabcabc~1~12~-~^[a-c]%7B12%7D~abcabcabcabc~1~12~-~^(a|b|c)%7B12%7D~abcabcabcabc~1~12~12-12~^[abcdefghijklmnopqrstuvwxy0123456789]~n~1~1~-~=~z~0~0~-~a(b*)~a~1~1~2-1~=~ab~1~2~2-2~=~abbbb~1~5~2-5~=~bbbbb~0~0~-~"([^\\"]+|\\.)*"~the "quick" brown fox~5~11~6-10~=~"the \"quick\" brown fox"~1~25~15-24~.*?~abc~1~0~-~a[^a]b~acb~1~3~-~=~a%0Ab~1~3~-~(?s)a[^a]b~acb~1~3~-~=~a%0Ab~1~3~-~^(b+?|a)%7B1,2%7D?c~bbbac~1~5~4-4~=~bbbbac~1~6~5-5~=~bbbbbac~1~7~6-6~^(b+|a)%7B1,2%7D?c~bac~1~3~2-2~=~bbac~1~4~3-3~=~bbbac~1~5~4-4~=~')
+  stAll.append('bbbbac~1~6~5-5~=~bbbbbac~1~7~6-6~(?m)(?!\A)x~a%08x%0A~3~3~-~=~a%0Ax%0A~3~3~-~=~x%0Ab%0A~0~0~-~(A|B)*?CD~CD~1~2~u~(A|B)*CD~CD~1~2~u~(AB)*\1~ABABAB~1~6~3-4~(?%3C!bar)foo~foo~1~3~-~=~catfood~4~6~-~=~arfootle~3~5~-~=~rfoosh~2~4~-~=~barfoo~0~0~-~=~towbarfoo~0~0~-~\w%7B3%7D(?%3C!bar)foo~catfood~1~6~-~=~foo~0~0~-~=~barfoo~0~0~-~=~towbarfoo~0~0~-~(?%3C=(foo)a)bar~fooabar~5~7~1-3~=~bar~0~0~-~=~foobbar~0~0~-~(?m)\Aabc\z~abc~1~3~-~=~abc%0A~0~0~-~=~qqq%0Aabc~0~0~-~=~abc%0Azzz~0~0~-~=~qqq%0Aabc%0Azzz~0~0~-~(?%3E.*\/)foo~/this/is/a/very/long/line/in/deed/with/very/many/slashes/in/and/foo~1~67~-~=~/this/is/a/very/long/line/in/deed/with/very/many/slashes/in/it/you/see/~0~0~-~(?%3E(\.\d\d[1-9]?))\d+~1.230003938~2~11~2-4~=~1.875000282~2~11~2-5~=~1.235~0~0~-~^((?%3E\w+)|(?%3E\s+))*$~now is the time for all good men to come to the aid of the party~1~64~60-64~=~this is not a line with only words and spaces!~')
+  stAll.append('0~0~-~(\d+)(\w)~12345a~1~6~1-5;6-6~=~12345+~1~5~1-4;5-5~((?%3E\d+))(\w)~12345a~1~6~1-5;6-6~=~12345+~0~0~-~((?%3Ea+)b)~aaab~1~4~1-4~(?%3E(a+))b~aaab~1~4~1-3~(?%3Eb)+~aaabbbccc~4~6~-~(?%3Ea+|b+|c+)*c~aaabbbbccccd~1~8~-~((?%3E[^()]+)|\([^()]*\))+~((abc(ade)ufh()()x~3~18~18-18~\(((?%3E[^()]+)|\([^()]+\))+\)~(abc)~1~5~2-4~=~(abc(def)xyz)~1~13~10-12~=~((()aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~0~0~-~(a (?x)b c)d e~a bcd e~1~7~1-4~=~a b cd e~0~0~-~=~abcd e~0~0~-~=~a bcde~0~0~-~(a b(?x)c d (?-x)e f)~a bcde f~1~8~1-8~=~abcdef~0~0~-~a(?i:b)c~abc~1~3~-~=~aBc~1~3~-~=~ABC~0~0~-~=~abC~0~0~-~=~aBC~0~0~-~a(?i:b)*c~aBc~1~3~-~=~aBBc~1~4~-~=~aBC~0~0~-~=~aBBC~0~0~-~a(?=b(?i)c)\w\wd~abcd~1~4~-~=~abCd~1~4~-~=~aBCd~0~0~-~=~abcD~0~0~-~(?i)(?s-i:more.*than).*million~more than million~1~17~-~=~more than MILLION~1~17~-~=~more %0A than Million~1~19~-~=~MORE THAN MILLION~0~0~-~=~more %0A than %0A million~0~0~-')
+  stAll.append('~(?i)(?:(?s-i)more.*than).*million~more than million~1~17~-~=~more than MILLION~1~17~-~=~more %0A than Million~1~19~-~=~MORE THAN MILLION~0~0~-~=~more %0A than %0A million~0~0~-~(?%3Ea(?i)b+)+c~abc~1~3~-~=~aBbc~1~4~-~=~aBBc~1~4~-~=~Abc~0~0~-~=~abAb~0~0~-~=~abbC~0~0~-~(?=a(?i)b)\w\wc~abc~1~3~-~=~aBc~1~3~-~=~Ab~0~0~-~=~abC~0~0~-~=~aBC~0~0~-~(?%3C=a(?i)b)(\w\w)c~abxxc~3~5~3-4~=~aBxxc~3~5~3-4~=~Abxxc~0~0~-~=~ABxxc~0~0~-~=~abxxC~0~0~-~(?:(a)|b)(?(1)A|B)~aA~1~2~1-1~=~bB~1~2~u~=~aB~0~0~-~=~bA~0~0~-~^(a)?(?(1)a|b)+$~aa~1~2~1-1~=~b~1~1~u~=~bb~1~2~u~=~ab~0~0~-~^(?(?=abc)\w%7B3%7D:|\d\d)~abc:~1~4~-~=~12~1~2~-~=~123~1~2~-~=~xyz~0~0~-~^(?(?!abc)\d\d|\w%7B3%7D:)$~abc:~1~4~-~=~12~1~2~-~=~123~0~0~-~=~xyz~0~0~-~(?(?%3C=foo)bar|cat)~foobar~4~6~-~=~cat~1~3~-~=~fcat~2~4~-~=~focat~3~5~-~=~foocat~0~0~-~(?(?%3C!foo)cat|bar)~foobar~4~6~-~=~cat~1~3~-~=~fcat~2~4~-~=~focat~3~5~-~=~foocat~0~0~-~(?x)( \( )? [^()]+ (')
+  stAll.append('?(1) \) |) ~abcd~1~4~u~=~(abcd)~1~6~1-1~=~the quick (abcd) fox~1~10~u~=~(abcd~2~5~u~(?x)( \( )? [^()]+ (?(1) \) ) ~abcd~1~4~u~=~(abcd)~1~6~1-1~=~the quick (abcd) fox~1~10~u~=~(abcd~2~5~u~^(?(2)a|(1)(2))+$~12~1~2~1-1;2-2~=~12a~1~3~1-1;2-2~=~12aa~1~4~1-1;2-2~=~1234~0~0~-~((?i)blah)\s+\1~blah blah~1~9~1-4~=~BLAH BLAH~1~9~1-4~=~Blah Blah~1~9~1-4~=~blaH blaH~1~9~1-4~=~blah BLAH~0~0~-~=~Blah blah~0~0~-~=~blaH blah~0~0~-~((?i)blah)\s+(?i:\1)~blah blah~1~9~1-4~=~BLAH BLAH~1~9~1-4~=~Blah Blah~1~9~1-4~=~blaH blaH~1~9~1-4~=~blah BLAH~1~9~1-4~=~Blah blah~1~9~1-4~=~blaH blah~1~9~1-4~((?i)blah)\s+(?m)A(?i:\1)~blah ABLAH~1~10~1-4~=~blah aBLAH~0~0~-~(?%3Ea*)*~a~1~1~-~=~aa~1~2~-~=~aaaa~1~4~-~(abc|)+~abc~1~3~4-3~=~abcabc~1~6~7-6~=~abcabcabc~1~9~10-9~=~xyz~1~0~1-0~([a]*?)*~a~1~0~1-0~=~aaaa~1~0~1-0~([ab]*?)*~a~1~0~1-0~=~b~1~0~1-0~=~abab~1~0~1-0~=~baba~1~0~1-0~([^a]*?)*~b~1~0~1-0~=~bbbb~1~0~1-0~=~aaa~1~0~1-0')
+  stAll.append('~([^ab]*?)*~c~1~0~1-0~=~cccc~1~0~1-0~=~baba~1~0~1-0~(?%3Ea*)*~aaabcde~1~3~-~((?%3Ea*))*~aaaaa~1~5~6-5~=~aabbaa~1~2~3-2~((?%3Ea*?))*~aaaaa~1~0~1-0~=~aabbaa~1~0~1-0~(?x)(?(?=[^a-z]+[a-z])  \d%7B2%7D-[a-z]%7B3%7D-\d%7B2%7D  |  \d%7B2%7D-\d%7B2%7D-\d%7B2%7D ) ~12-sep-98~1~9~-~=~12-09-98~1~8~-~=~sep-12-98~0~0~-~(?%3C=(foo))bar\1~foobarfoo~4~9~1-3~=~foobarfootling~4~9~1-3~=~foobar~0~0~-~=~barfoo~0~0~-~(?i:saturday|sunday)~saturday~1~8~-~=~sunday~1~6~-~=~Saturday~1~8~-~=~Sunday~1~6~-~=~SATURDAY~1~8~-~=~SUNDAY~1~6~-~=~SunDay~1~6~-~(a(?i)bc|BB)x~abcx~1~4~1-3~=~aBCx~1~4~1-3~=~bbx~1~3~1-2~=~BBx~1~3~1-2~=~abcX~0~0~-~=~aBCX~0~0~-~=~bbX~0~0~-~=~BBX~0~0~-~^([ab](?i)[cd]|[ef])~ac~1~2~1-2~=~aC~1~2~1-2~=~bD~1~2~1-2~=~elephant~1~1~1-1~=~Europe~1~1~1-1~=~frog~1~1~1-1~=~France~1~1~1-1~=~Africa~0~0~-~^(ab|a(?i)[b-c](?m-i)d|x(?i)y|z)~ab~1~2~1-2~=~aBd~1~3~1-3~=~xy~1~2~1-2~=~xY~1~2~1-2~=~zebra~1~1~1-1~=~Zambesi~')
+  stAll.append('1~1~1-1~=~aCD~0~0~-~=~XY~0~0~-~(?m)(?%3C=foo\n)^bar~foo%0Abar~5~7~-~=~bar~0~0~-~=~baz%0Abar~0~0~-~(?%3C=(?%3C!foo)bar)baz~barbaz~4~6~-~=~barbarbaz~7~9~-~=~koobarbaz~7~9~-~=~baz~0~0~-~=~foobarbaz~0~0~-~^(a\1?)%7B4%7D$~aaaaa~1~5~5-5~=~aaaaaaa~1~7~7-7~=~aaaaaaaaaa~1~10~7-10~=~a~0~0~-~=~aa~0~0~-~=~aaa~0~0~-~=~aaaaaaaa~0~0~-~=~aaaaaaaaa~0~0~-~=~aaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaaaa~0~0~-~^(a\1?)(a\1?)(a\2?)(a\3?)$~aaaa~1~4~1-1;2-2;3-3;4-4~=~aaaaa~1~5~1-1;2-3;4-4;5-5~=~aaaaaa~1~6~1-1;2-3;4-4;5-6~=~aaaaaaa~1~7~1-1;2-3;4-6;7-7~=~aaaaaaaaaa~1~10~1-1;2-3;4-6;7-10~=~a~0~0~-~=~aa~0~0~-~=~aaa~0~0~-~=~aaaaaaaa~0~0~-~=~aaaaaaaaa~0~0~-~=~aaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaaa~0~0~-~=~aaaaaaaaaaaaaaaa~0~0~-~.%7B1%7D~abbbbc~1~1~-~.%7B3,4%7D~abbbbc~1~4~-~ab')
+  stAll.append('%7B0,%7Dbc~abbbbc~1~6~-~ab%7B1,%7Dbc~abbbbc~1~6~-~ab%7B3,4%7Dbc~abbbbc~1~6~-~ab%7B4,5%7Dbc~abq~0~0~-~=~abbbbc~0~0~-~ab%7B0,1%7Dbc~abc~1~3~-~ab%7B0,1%7Dc~abc~1~3~-~\ba\b~a-~1~1~-~=~-a~2~2~-~=~-a-~2~2~-~\by\b~xy~0~0~-~=~yz~0~0~-~=~xyz~0~0~-~\Ba\B~a-~0~0~-~=~-a~0~0~-~=~-a-~0~0~-~\By\b~xy~2~2~-~\by\B~yz~1~1~-~\By\B~xyz~2~2~-~\w~a~1~1~-~\W~-~1~1~-~=~a~0~0~-~a\sb~a b~1~3~-~a\Sb~a-b~1~3~-~=~a b~0~0~-~\D~-~1~1~-~=~1~0~0~-~[\w]~a~1~1~-~[\W]~-~1~1~-~=~a~0~0~-~a[\s]b~a b~1~3~-~a[\S]b~a-b~1~3~-~=~a b~0~0~-~[\d]~1~1~1~-~[\D]~-~1~1~-~=~1~0~0~-~()ef~def~2~3~2-1~a\(*b~ab~1~2~-~=~a((b~1~4~-~a\\b~a\b~1~3~-~(a)b(c)~abc~1~3~1-1;3-3~a%7B1,%7Db%7B1,%7Dc~aabbabc~5~7~-~a.+?c~abcabc~1~3~-~(a+|b)*~ab~1~2~2-2~(a+|b)%7B0,%7D~ab~1~2~2-2~(a+|b)%7B1,%7D~ab~1~2~2-2~(a+|b)?~ab~1~1~1-1~(a+|b)%7B0,1%7D~ab~1~1~1-1~([abc])*bcd~abcd~1~4~1-1~(a|b|c|d|e)f~ef~1~2~1-1~(abc|)ef~abcdef~5~6~5-4~(a|b)c*d~abcd~2~4~2-2~(ab|ab*)bc~abc~')
+  stAll.append('1~3~1-1~a([bc]*)c*~abc~1~3~2-3~a([bc]+)(c*d)~abcd~1~4~2-3;4-4~a([bc]*)(c+d)~abcd~1~4~2-2;3-4~a[bcd]+dcdcde~abcde~0~0~-~=~adcdcde~0~0~-~(ab|a)b*c~abc~1~3~1-2~((a)(b)c)(d)~abcd~1~4~1-3;1-1;2-2;4-4~[a-zA-Z_][a-zA-Z0-9_]*~alpha~1~5~-~(bc+d$|ef*g.|h?i(j|k))~effgz~1~5~1-5;u~=~ij~1~2~1-2;2-2~=~reffgz~2~6~2-6;u~=~effg~0~0~-~=~bcdd~0~0~-~((((((((((a))))))))))~a~1~1~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~((((((((((a))))))))))\10~aa~1~2~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~(((((((((a)))))))))~a~1~1~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~multiple words of text~aa~0~0~-~=~uh-uh~0~0~-~(.*)c(.*)~abcde~1~5~1-2;4-5~\((.*), (.*)\)~(a, b)~1~6~2-2;5-5~a(bc)d~abcd~1~4~2-3~a[-]?c~ac~1~2~-~(abc)\1~abcabc~1~6~1-3~([a-c]*)\1~abcabc~1~6~1-3~(a)|\1~a~1~1~1-1~=~ab~1~1~1-1~(([a-c])b*?\2)*~ababbbcbc~1~5~4-5;4-4~(([a-c])b*?\2)%7B3%7D~ababbbcbc~1~9~7-9;7-7~(?i)abc~ABC~1~3~-~=~XABCY~2~4~-~=~ABABC~3~5~-~=~aaxabxbaxbbx~0')
+  stAll.append('~0~-~=~XBC~0~0~-~=~AXC~0~0~-~=~ABX~0~0~-~(?i)ab*c~ABC~1~3~-~(?i)ab*bc~ABC~1~3~-~=~ABBC~1~4~-~(?i)ab*?bc~ABBBBC~1~6~-~(?i)ab%7B0,%7D?bc~ABBBBC~1~6~-~(?i)ab+?bc~ABBC~1~4~-~(?i)ab+bc~ABC~0~0~-~=~ABQ~0~0~-~=~ABBBBC~1~6~-~(?i)ab%7B1,%7D?bc~ABBBBC~1~6~-~(?i)ab%7B1,3%7D?bc~ABBBBC~1~6~-~(?i)ab%7B3,4%7D?bc~ABBBBC~1~6~-~(?i)ab%7B4,5%7D?bc~ABQ~0~0~-~=~ABBBBC~0~0~-~(?i)ab??bc~ABBC~1~4~-~=~ABC~1~3~-~(?i)ab%7B0,1%7D?bc~ABC~1~3~-~(?i)ab??c~ABC~1~3~-~x?(x|b)~xb~1~2~2-2~x??(x|b)~x~1~1~1-1~(?i)x?(x|b)~Xb~1~2~2-2~(?i)x??(x|b)~X~1~1~1-1~x%7B,2%7D(x|b)~xb~1~2~2-2~x%7B,2%7D?(x|b)~x~1~1~1-1~(?i)x%7B,2%7D(x|b)~Xb~1~2~2-2~(?i)x%7B,2%7D?(x|b)~X~1~1~1-1~[^b]?([^b]|b)~xb~1~2~2-2~[^b]??([^b]|b)~x~1~1~1-1~(?i)[^b]?([^b]|b)~Xb~1~2~2-2~(?i)[^b]??([^b]|b)~X~1~1~1-1~[^b]%7B,2%7D([^b]|b)~xb~1~2~2-2~[^b]%7B,2%7D?([^b]|b)~x~1~1~1-1~(?i)[^b]%7B,2%7D([^b]|b)~Xb~1~2~2-2~(?i)[^b]%7B,2%7D?([^b]|b)~X~1~1~1-1~(?i)ab%7B0,1%7D?c~ABC')
+  stAll.append('~1~3~-~(?i)^abc$~ABC~1~3~-~=~ABBBBC~0~0~-~=~ABCC~0~0~-~(?i)^abc~ABCC~1~3~-~(?i)^~ABC~1~0~-~(?i)$~ABC~4~3~-~(?i)a.c~ABC~1~3~-~=~AXC~1~3~-~(?i)a.*?c~AXYZC~1~5~-~(?i)a.*c~AABC~1~4~-~=~AXYZD~0~0~-~(?i)a[bc]d~ABD~1~3~-~(?i)a[b-d]e~ACE~1~3~-~=~ABC~0~0~-~=~ABD~0~0~-~(?i)a[b-d]~AAC~2~3~-~(?i)a[-b]~A-~1~2~-~(?i)a[b-]~A-~1~2~-~(?i)a]~A]~1~2~-~(?i)a[]]b~A]B~1~3~-~(?i)a[^bc]d~AED~1~3~-~(?i)a[^-b]c~ADC~1~3~-~=~ABD~0~0~-~=~A-C~0~0~-~(?i)a[^]b]c~ADC~1~3~-~(?i)ab|cd~ABC~1~2~-~=~ABCD~1~2~-~(?i)()ef~DEF~2~3~2-1~(?i)$b~A]C~0~0~-~=~B~0~0~-~(?i)a\(b~A(B~1~3~-~(?i)a\(*b~AB~1~2~-~=~A((B~1~4~-~(?i)a\\b~A\b~1~3~-~=~a\B~1~3~-~(?i)((a))~ABC~1~1~1-1;1-1~(?i)(a)b(c)~ABC~1~3~1-1;3-3~(?i)a+b+c~AABBABC~5~7~-~(?i)a%7B1,%7Db%7B1,%7Dc~AABBABC~5~7~-~(?i)a.+?c~ABCABC~1~3~-~(?i)a.*?c~ABCABC~1~3~-~(?i)a.%7B0,5%7D?c~ABCABC~1~3~-~(?i)(a+|b)*~AB~1~2~2-2~(?i)(a+|b)%7B0,%7D~AB~1~2~2-2~(?i)(a+|b)+~AB~1~2~2-2~(?i)(a+|b)%7B1,%7D~AB~1')
+  stAll.append('~2~2-2~(?i)(a+|b)?~AB~1~1~1-1~(?i)(a+|b)%7B0,1%7D~AB~1~1~1-1~(?i)(a+|b)%7B0,1%7D?~AB~1~0~u~(?i)[^ab]*~CDE~1~3~-~(?i)([abc])*d~ABBBCD~1~6~5-5~(?i)([abc])*bcd~ABCD~1~4~1-1~(?i)a|b|c|d|e~E~1~1~-~(?i)(a|b|c|d|e)f~EF~1~2~1-1~(?i)abcd*efg~ABCDEFG~1~7~-~(?i)ab*~XABYABBBZ~2~3~-~=~XAYABBBZ~2~2~-~(?i)(ab|cd)e~ABCDE~3~5~3-4~(?i)[abhgefdc]ij~HIJ~1~3~-~(?i)^(ab|cd)e~ABCDE~0~0~-~(?i)(abc|)ef~ABCDEF~5~6~5-4~(?i)(a|b)c*d~ABCD~2~4~2-2~(?i)(ab|ab*)bc~ABC~1~3~1-1~(?i)a([bc]*)c*~ABC~1~3~2-3~(?i)a([bc]*)(c*d)~ABCD~1~4~2-3;4-4~(?i)a([bc]+)(c*d)~ABCD~1~4~2-3;4-4~(?i)a([bc]*)(c+d)~ABCD~1~4~2-2;3-4~(?i)a[bcd]*dcdcde~ADCDCDE~1~7~-~(?i)(ab|a)b*c~ABC~1~3~1-2~(?i)((a)(b)c)(d)~ABCD~1~4~1-3;1-1;2-2;4-4~(?i)[a-zA-Z_][a-zA-Z0-9_]*~ALPHA~1~5~-~(?i)^a(bc+|b[eh])g|.h$~ABH~2~3~u~(?i)(bc+d$|ef*g.|h?i(j|k))~EFFGZ~1~5~1-5;u~=~IJ~1~2~1-2;2-2~=~REFFGZ~2~6~2-6;u~=~ADCDCDE~0~0~-~=~EFFG~0~0~-~=~BCDD~0~0~-~(?i)((((((((((a))))))))))~')
+  stAll.append('A~1~1~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~(?i)((((((((((a))))))))))\10~AA~1~2~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~(?i)(((((((((a)))))))))~A~1~1~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~(?i)(?:(?:(?:(?:(?:(?:(?:(?:(?:(a))))))))))~A~1~1~1-1~(?i)(?:(?:(?:(?:(?:(?:(?:(?:(?:(a|b|c))))))))))~C~1~1~1-1~(?i)multiple words of text~AA~0~0~-~=~UH-UH~0~0~-~(?i)multiple words~MULTIPLE WORDS, YEAH~1~14~-~(?i)(.*)c(.*)~ABCDE~1~5~1-2;4-5~(?i)\((.*), (.*)\)~(A, B)~1~6~2-2;5-5~(?i)abcd~ABCD~1~4~-~(?i)a(bc)d~ABCD~1~4~2-3~(?i)a[-]?c~AC~1~2~-~(?i)([a-c]*)\1~ABCABC~1~6~1-3~a(?!b).~abad~3~4~-~a(?=d).~abad~3~4~-~a(?=c|d).~abad~3~4~-~a(?:b|c|d)(.)~ace~1~3~3-3~a(?:b|c|d)*(.)~ace~1~3~3-3~a(?:b|c|d)+?(.)~ace~1~3~3-3~=~acdbcdbe~1~3~3-3~a(?:b|c|d)+(.)~acdbcdbe~1~8~8-8~a(?:b|c|d)%7B2%7D(.)~acdbcdbe~1~4~4-4~a(?:b|c|d)%7B4,5%7D(.)~acdbcdbe~1~7~7-7~a(?:b|c|d)%7B4,5%7D?(.)~acdbcdbe~1~6~6-6~a(?:b|c|d)%7B6,7%7D(.)~acdbcd')
+  stAll.append('be~1~8~8-8~a(?:b|c|d)%7B6,7%7D?(.)~acdbcdbe~1~8~8-8~a(?:b|c|d)%7B5,6%7D(.)~acdbcdbe~1~8~8-8~a(?:b|c|d)%7B5,6%7D?(.)~acdbcdbe~1~7~7-7~a(?:b|c|d)%7B5,7%7D(.)~acdbcdbe~1~8~8-8~a(?:b|c|d)%7B5,7%7D?(.)~acdbcdbe~1~7~7-7~a(?:b|(c|e)%7B1,2%7D?|d)+?(.)~ace~1~3~2-2;3-3~^(.+)?B~AB~1~2~1-1~^([^a-z])|(\^)$~.~1~1~1-1;u~^[%3C%3E]&~%3C&OUT~1~2~-~^(a\1?)%7B4%7D$~AB~0~0~-~^(a(?(1)\1))%7B4%7D$~aaaaaaaaaa~1~10~7-10~=~aaaaaaaaa~0~0~-~=~aaaaaaaaaaa~0~0~-~(?%3C=a)b~ab~2~2~-~=~cb~0~0~-~=~b~0~0~-~(?%3C!c)b~ab~2~2~-~=~b~1~1~-~(?:..)*a~aba~1~3~-~(?:..)*?a~aba~1~1~-~^(?:b|a(?=(.)))*\1~abc~1~2~2-2~^()%7B3,5%7D~abc~1~0~1-0~^(a+)*ax~aax~1~3~1-1~^((a|b)+)*ax~aax~1~3~1-1;1-1~^((a|bc)+)*ax~aax~1~3~1-1;1-1~(a|x)*ab~cab~2~3~u~(a)*ab~cab~2~3~u~(?i:a)b~ab~1~2~-~((?i:a))b~ab~1~2~1-1~(?i:a)b~Ab~1~2~-~((?i:a))b~Ab~1~2~1-1~(?i:a)b~aB~0~0~-~(?i)(?:(?-i)a)b~ab~1~2~-~(?i)((?-i)a)b~ab~1~2~1-1~(?i)(?:(?-i)a)b~aB~1~2~-~(?i)((?-i)a)b~a')
+  stAll.append('B~1~2~1-1~(?i)(?:(?-i)a)b~Ab~0~0~-~=~AB~0~0~-~(?i)(?-i:a)b~ab~1~2~-~(?i)((?-i:a))b~ab~1~2~1-1~(?i)(?-i:a)b~aB~1~2~-~(?i)((?-i:a))b~aB~1~2~1-1~(?i)(?-i:a)b~AB~0~0~-~=~Ab~0~0~-~(?i)((?-i:a.))b~AB~0~0~-~=~a%0AB~0~0~-~(?i)((?s-i:a.))b~a%0AB~1~3~1-2~(?:c|d)(?:)(?:a(?:)(?:b)(?:b(?:))(?:b(?:)(?:b)))~cabbbb~1~6~-~(?:c|d)(?:)(?:aaaaaaaa(?:)(?:bbbbbbbb)(?:bbbbbbbb(?:))(?:bbbbbbbb(?:)(?:bbbbbbbb)))~caaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb~1~41~-~(?i)(ab)\d\1~Ab4ab~1~5~1-2~=~ab4Ab~1~5~1-2~foo\w*\d%7B4%7Dbaz~foobar1234baz~1~13~-~x(%7E%7E)*(?:(?:F)?)?~x%7E%7E~1~3~2-3~^a(?#xxx)%7B3%7Dc~aaac~1~4~-~(?x)^a (?#xxx) (?#yyy) %7B3%7Dc~aaac~1~4~-~(?%3C![cd])b~B%0AB~0~0~-~=~dbcb~0~0~-~(?%3C![cd])[ab]~dbaacb~3~3~-~(?%3C!(c|d))[ab]~dbaacb~3~3~u~(?%3C!cd)[ab]~cdaccb~6~6~-~^(?:a?b?)*$~a~1~1~-~=~ab~1~2~-~=~aaa~1~3~-~=~dbcb~0~0~-~=~a--~0~0~-~=~aa--~0~0~-~((?s)^a(.))((?m)^b$)~a%0Ab%0Ac%0A~1~3~1-2;2-2;3-3~((?m)^b$)~a%')
+  stAll.append('0Ab%0Ac%0A~3~3~3-3~(?m)^(b)~a%0Ab%0A~3~3~3-3~((?m)^b)~a%0Ab%0A~3~3~3-3~\n((?m)^b)~a%0Ab%0A~2~3~3-3~((?s).)c(?!.)~a%0Ab%0Ac%0A~4~5~4-4~((?s)b.)c(?!.)~a%0Ab%0Ac%0A~3~5~3-4~()^b~a%0Ab%0Ac%0A~0~0~-~((?m)^b)~a%0Ab%0Ac%0A~3~3~3-3~(x)?(?(1)a|b)~a~0~0~-~(x)?(?(1)b|a)~a~1~1~u~()?(?(1)b|a)~a~1~1~u~()?(?(1)a|b)~a~1~1~1-0~^(\()?blah(?(1)(\)))$~(blah)~1~6~1-1;6-6~=~blah~1~4~u;u~=~a~0~0~-~=~blah)~0~0~-~=~(blah~0~0~-~^(\(+)?blah(?(1)(\)))$~(blah)~1~6~1-1;6-6~=~blah~1~4~u;u~=~blah)~0~0~-~=~(blah~0~0~-~(?(?!a)b|a)~a~1~1~-~(?(?=a)b|a)~a~0~0~-~(?(?=a)a|b)~a~1~1~-~(?=(a+?))(\1ab)~aaab~2~4~2-2;2-4~(\w+:)+~one:~1~4~1-4~$(?%3C=^(a))~a~2~1~1-1~^(?=(a+?))\1ab~aaab~0~0~-~([\w:]+::)?(\w+)$~abcd~1~4~u;1-4~=~xy:z:::abcd~1~11~1-7;8-11~^[^bcd]*(c+)~aexycd~1~5~5-5~(a*)b+~caab~2~4~2-3~([\w:]+::)?(\w+)$~abcd:~0~0~-~([[:]+)~a:[b]:~2~3~2-3~([[=]+)~a=[b]=~2~3~2-3~([[.]+)~a.[b].~2~3~2-3~a\Z~aaab~0~0~-~=~a%0Ab%0A~0~0~-~b\Z~a%')
+  stAll.append('0Ab%0A~3~3~-~=~a%0Ab~3~3~-~b\z~a%0Ab~3~3~-~^(?%3E(?(1)\.|())[^\W_](?%3E[a-z0-9-]*[^\W_])?)+$~a~1~1~1-0~=~abc~1~3~1-0~=~a-b~1~3~1-0~=~0-9~1~3~1-0~=~a.b~1~3~1-0~=~5.6.7~1~5~1-0~=~the.quick.brown.fox~1~19~1-0~=~a100.b200.300c~1~14~1-0~=~12-ab.1245~1~10~1-0~=~.a~0~0~-~=~-a~0~0~-~=~a-~0~0~-~=~a.~0~0~-~=~a_b~0~0~-~=~a.-~0~0~-~=~a..~0~0~-~=~ab..bc~0~0~-~=~the.quick.brown.fox-~0~0~-~=~the.quick.brown.fox.~0~0~-~=~the.quick.brown.fox_~0~0~-~=~the.quick.brown.fox+~0~0~-~(?%3E.*)(?%3C=(abcd|wxyz))~alphabetabcd~1~12~9-12~=~endingwxyz~1~10~7-10~=~a rather long string that doesn%27t end with one of them~0~0~-~word (?%3E(?:(?!otherword)[a-zA-Z0-9]+ )%7B0,30%7D)otherword~word cat dog elephant mussel cow horse canary baboon snake shark otherword~1~74~-~=~word cat dog elephant mussel cow horse canary baboon snake shark~0~0~-~word (?%3E[a-zA-Z0-9]+ )%7B0,30%7Dotherword~word cat dog elephant mussel cow hors')
+  stAll.append('e canary baboon snake shark the quick brown fox and the lazy dog and several other words getting close to thirty by now I hope~0~0~-~(?%3C=\d%7B3%7D(?!999))foo~999foo~4~6~-~=~123999foo~7~9~-~=~123abcfoo~0~0~-~(?%3C=(?!...999)\d%7B3%7D)foo~999foo~4~6~-~=~123999foo~7~9~-~=~123abcfoo~0~0~-~(?%3C=\d%7B3%7D(?!999)...)foo~123abcfoo~7~9~-~=~123456foo~7~9~-~=~123999foo~0~0~-~(?%3C=\d%7B3%7D...)(?%3C!999)foo~123abcfoo~7~9~-~=~123456foo~7~9~-~=~123999foo~0~0~-~(?isx)%3Ca[\s]+href[\s]*=[\s]*          # find %3Ca href=%0A ([\"\%27])?                       # find single or double quote%0A (?(1) (.*?)\1 | ([^\s]+))       # if quote found, match up to next matching%0A                                 # quote, otherwise match up to next space%0A~%3Ca href=abcd xyz~1~12~u;u;9-12~=~%3Ca href="abcd xyz pqr" cats~1~22~9-9;10-21;u~=~%3Ca href=%27abcd xyz pqr%27 cats~1~22~9-9;10-21;u~(?isx)%3Ca\s+href\s*=\s*                #')
+  stAll.append(' find %3Ca href=%0A (["%27])?                         # find single or double quote%0A (?(1) (.*?)\1 | (\S+))          # if quote found, match up to next matching%0A                                 # quote, otherwise match up to next space%0A~%3Ca href=abcd xyz~1~12~u;u;9-12~=~%3Ca href="abcd xyz pqr" cats~1~22~9-9;10-21;u~=~%3Ca href       =       %27abcd xyz pqr%27 cats~1~36~23-23;24-35;u~(?isx)%3Ca\s+href(?%3E\s*)=(?%3E\s*)        # find %3Ca href=%0A (["%27])?                         # find single or double quote%0A (?(1) (.*?)\1 | (\S+))          # if quote found, match up to next matching%0A                                 # quote, otherwise match up to next space%0A~%3Ca href=abcd xyz~1~12~u;u;9-12~=~%3Ca href="abcd xyz pqr" cats~1~22~9-9;10-21;u~=~%3Ca href       =       %27abcd xyz pqr%27 cats~1~36~23-23;24-35;u~(Z()|A)*~ZABCDEFG~1~2~2-2;2-1~(Z(())|A)*~ZABCDEFG~1~2~2-2;2-1;2-1~(')
+  stAll.append('(?%3EZ)+|A)*~ZABCDEFG~1~2~2-2~((?%3E)+|A)*~ZABCDEFG~1~0~1-0~[[:blank:]]+~%3E %09%0A%0C%0D%0B%3C~2~3~-~(?x)a%0Bb~ab~1~2~-~(?m)(?!\A)x~a%0Axb%0A~3~3~-~(?m)(?!^)x~a%0Axb%0A~0~0~-~abc\Qabc\Eabc~abcabcabc~1~9~-~abc\Q(*+|\Eabc~abc(*+|abc~1~10~-~(?x)   abc\Q abc\Eabc~abc abcabc~1~10~-~=~abcabcabc~0~0~-~(?x)abc#comment%0A    \Q#not comment%0A    literal\E~abc#not comment%0A    literal~1~27~-~(?x)abc#comment%0A    \Q#not comment%0A    literal~abc#not comment%0A    literal~1~27~-~(?x)abc#comment%0A    \Q#not comment%0A    literal\E #more comment%0A    ~abc#not comment%0A    literal~1~27~-~(?x)abc#comment%0A    \Q#not comment%0A    literal\E #more comment~abc#not comment%0A    literal~1~27~-~\Qabc\$xyz\E~abc\$xyz~1~8~-~\Qabc\E\$\Qxyz\E~abc$xyz~1~7~-~\Gabc~abc~1~3~-~=~xyzabc~0~0~-~\Gabc.~abc1abc2xyzabc3~1~4~-~abc.~abc1abc2xyzabc3~1~4~-~a(?x: b c )d~XabcdY~2~5~-~=~Xa b c d Y~0~0~-~((?x)x y z | a b c)')
+  stAll.append('~XabcY~2~4~2-4~=~AxyzB~2~4~2-4~(?i)AB(?-i)C~XabCY~2~4~-~=~XabcY~0~0~-~((?i)AB(?-i)C|D)E~abCE~1~4~1-3~=~DE~1~2~1-1~=~abcE~0~0~-~=~abCe~0~0~-~=~dE~0~0~-~=~De~0~0~-~(.*)\d+\1~abc123abc~1~9~1-3~=~abc123bc~2~8~2-3~(?s)(.*)\d+\1~abc123abc~1~9~1-3~=~abc123bc~2~8~2-3~((.*))\d+\1~abc123abc~1~9~1-3;1-3~=~abc123bc~2~8~2-3;2-3~[z\Qa-d]\E]~z~1~1~-~=~a~1~1~-~=~-~1~1~-~=~d~1~1~-~=~]~1~1~-~=~b~0~0~-~(a+)*b~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~0~0~-~(?i)reg(?:ul(?:[a%E4]|ae)r|ex)~REGular~1~7~-~=~regulaer~1~8~-~=~Regex~1~5~-~=~regul%E4r~1~7~-~%C5%E6%E5%E4[%E0-%FF%C0-%DF]+~%C5%E6%E5%E4%E0~1~5~-~=~%C5%E6%E5%E4%FF~1~5~-~=~%C5%E6%E5%E4%C0~1~5~-~=~%C5%E6%E5%E4%DF~1~5~-~ab cd (?x) de fg~ab cd defg~1~10~-~ab cd(?x) de fg~ab cddefg~1~9~-~=~abcddefg~0~0~-~(?%3C![^f]oo)(bar)~foobarX~4~6~4-6~=~boobarX~0~0~-~(?%3C![^f])X~offX~4~4~-~=~onyX~0~0~-~(?%3C=[^f])X~onyX~4~4~-~=~offX~0~0~-~(?')
+  stAll.append('m)(?%3C=C\n)^~A%0AC%0AC%0A~5~4~-~(?:(?(1)a|b)(X))+~bXaX~1~4~4-4~(?:(?(1)\1a|b)(X|Y))+~bXXaYYaY~1~8~8-8~=~bXYaXXaX~1~2~2-2~()()()()()()()()()(?:(?(10)\10a|b)(X|Y))+~bXXaYYaY~1~2~1-0;1-0;1-0;1-0;1-0;1-0;1-0;1-0;1-0;2-2~[[,abc,]+]~abc]~1~4~-~=~a,b]~1~4~-~=~[a,b,c]~1~7~-~(?x)(?-x: )~A B~2~2~-~(?x)(?-x: \s*#\s*)~A # B~2~4~-~=~#~0~0~-~=~A s#s B~0~0~-~(?x-is)(?:(?-ixs) \s*#\s*) include~A #include~2~10~-~=~A#include~0~0~-~=~A #Include~0~0~-~a*b*\w~aaabbbb~1~7~-~=~aaaa~1~4~-~=~a~1~1~-~a*b?\w~aaabbbb~1~5~-~=~aaaa~1~4~-~=~a~1~1~-~a*b%7B0,4%7D\w~aaabbbb~1~7~-~=~aaaa~1~4~-~=~a~1~1~-~a*b%7B0,%7D\w~aaabbbb~1~7~-~=~aaaa~1~4~-~=~a~1~1~-~a*\d*\w~0a~1~2~-~=~a~1~1~-~(?x)a*b *\w~a~1~1~-~(?x)a*b#comment%0A  *\w~a~1~1~-~(?x)a* b *\w~a~1~1~-~^\w+=.*(\\\n.*)*~abc=xyz\%0Apqr~1~8~u~(?=(\w+))\1:~abcd:~1~5~1-4~^(?=(\w+))\1:~abcd:~1~5~1-4~^\Eabc~abc~1~3~-~^[\Eabc]~a~1~1~-~=~E~0~0~-~^[a-\Ec]~b~1~1~-~=~-~0~0~-~=~E~0~0~')
+  stAll.append('-~^[a\E\E-\Ec]~b~1~1~-~=~-~0~0~-~=~E~0~0~-~^[\E\Qa\E-\Qz\E]+~b~1~1~-~=~-~0~0~-~^[a\Q]bc\E]~a~1~1~-~=~]~1~1~-~=~c~1~1~-~^[a-\Q\E]~a~1~1~-~=~-~1~1~-~^(a()*)*~aaaa~1~4~4-4;5-4~^(?:a(?:(?:))*)*~aaaa~1~4~-~^(a()+)+~aaaa~1~4~4-4;5-4~^(?:a(?:(?:))+)+~aaaa~1~4~-~(a)%7B0,3%7D(?(1)b|(c|))*D~abbD~1~4~1-1;u~=~ccccD~1~5~u;5-4~=~D~1~1~u;1-0~(.*(.)?)*~abcd~1~4~5-4;u~(?x)( (A | (?(1)0|) )*   )~abcd~1~0~1-0;1-0~(?x)( ( (?(1)0|) )*   )~abcd~1~0~1-0;1-0~(?x)(  (?(1)0|)*   )~abcd~1~0~1-0~[[:abcd:xyz]]~a]~1~2~-~=~:]~1~2~-~[abc[:x\]pqr]~a~1~1~-~=~[~1~1~-~=~:~1~1~-~=~]~1~1~-~=~p~1~1~-~.*[op][xyz]~fooabcfoo~0~0~-~(?(?=b).*b|^d)~abc~2~2~-~(?(?=.*b).*b|^d)~abc~1~2~-~^%25((?(?=[a])[^%25])|b)*%25$~%25ab%25~1~4~4-3~(?i)a(?-i)b|c~XabX~2~3~-~=~XAbX~2~3~-~=~CcC~2~2~-~=~XABX~0~0~-~[\x00-\xff\s]+~%0A%0B%0C%0D~1~4~-~(?i)[^a]*~12abc~1~2~-~=~12ABC~1~2~-~(?i)[^a]*+~12abc~1~2~-~=~12ABC~1~2~-~(?i)[^a]*?X~12abc~0~0~-~=~12ABC~0~')
+  stAll.append('0~-~(?i)[^a]+?X~12abc~0~0~-~=~12ABC~0~0~-~(?i)[^a]?X~12aXbcX~4~4~-~=~12AXBCX~4~4~-~=~BCX~2~3~-~(?i)[^a]??X~12aXbcX~4~4~-~=~12AXBCX~4~4~-~=~BCX~2~3~-~(?i)[^a]?+X~12aXbcX~6~7~-~=~12AXBCX~6~7~-~=~BCX~2~3~-~(?i)[^a]%7B2,3%7D~abcdef~2~4~-~=~ABCDEF~2~4~-~(?i)[^a]%7B2,3%7D?~abcdef~2~3~-~=~ABCDEF~2~3~-~(?i)[^a]%7B2,3%7D+~abcdef~2~4~-~=~ABCDEF~2~4~-~((a|)+)+Z~Z~1~1~1-0;1-0~(a)b|(a)c~ac~1~2~u;1-1~(?%3E(a))b|(a)c~ac~1~2~u;1-1~(?=(a))ab|(a)c~ac~1~2~u;1-1~((?%3E(a))b|(a)c)~ac~1~2~1-2;u;1-1~((?%3E(a))b|(a)c)++~ac~1~2~1-2;u;1-1~(?:(?%3E(a))b|(a)c)++~ac~1~2~u;1-1~(?=(?%3E(a))b|(a)c)(..)~ac~1~2~u;1-1;1-2~(?%3E(?%3E(a))b|(a)c)~ac~1~2~u;1-1~(?:(?%3E([ab])))+a=~=ba=~2~4~2-2~(?%3E([ab]))+a=~=ba=~2~4~2-2~((?%3E(a+)b)+(aabab))~aaaabaaabaabab~1~14~1-14;6-8;10-14~(?%3Ea+|ab)+?c~aabc~0~0~-~(?%3Ea+|ab)+c~aabc~0~0~-~(?:a+|ab)+c~aabc~1~4~-~(?(?=(a))a)~a~1~1~1-1~(?(?=(a))a)(b)~ab~1~2~1-1;2-2~^(?:a|ab)++c~aaaabc~0~0~-')
+  stAll.append('~^(?%3Ea|ab)++c~aaaabc~0~0~-~^[:a[:digit:]]+~aaaa444:::Z~1~10~-~^[:a[:digit:]:b]+~aaaa444:::bbbZ~1~13~-~(?i)(?%3C=a%7B2%7D)b~xaabc~4~4~-~=~xabc~0~0~-~(?i)(?%3C!a%7B2%7D)b~xabc~3~3~-~=~xaabc~0~0~-~(?%3C=a\h)c~xa c~4~4~-~(?%3C=[^a]%7B2%7D)b~axxbc~4~4~-~=~aAAbc~4~4~-~=~xaabc~0~0~-~(?i)(?%3C=[^a]%7B2%7D)b~axxbc~4~4~-~=~aAAbc~0~0~-~=~xaabc~0~0~-~(?%3C=a\H)c~abc~3~3~-~(?%3C=a\V)c~abc~3~3~-~(?%3C=a\v)c~a%0Ac~3~3~-~(?(?=c)c|d)++Y~XcccddYX~2~7~-~(?(?=c)c|d)*+Y~XcccddYX~2~7~-~^(a%7B2,3%7D)%7B2,%7D+a~aaaaaaa~1~7~4-6~=~aaaaaa~0~0~-~=~aaaaaaaaa~0~0~-~^(a%7B2,3%7D)++a~aaaaaa~0~0~-~^(a%7B2,3%7D)*+a~aaaaaa~0~0~-~\H\h\V\v~X X%0A~1~4~-~=~X%09X%0B~1~4~-~=~%A0 X%0A~0~0~-~\H*\h+\V?\v%7B3,4%7D~%09 %A0X%0A%0B%0C%0D%0A~1~8~-~=~%09 %A0%0A%0B%0C%0D%0A~1~7~-~=~%09 %A0%0A%0B%0C~1~6~-~=~%09 %A0%0A%0B~0~0~-~\H%7B3,4%7D~XY  ABCDE~5~8~-~=~XY  PQR ST~5~7~-~.\h%7B3,4%7D.~XY  AB    PQRS~6~11~-~\h*X\h?\H+Y\H?Z~%3EXNNNYZ~2~')
+  stAll.append('7~-~=~%3E  X NYQZ~2~9~-~=~%3EXYZ~0~0~-~=~%3E  X NY Z~0~0~-~\v*X\v?Y\v+Z\V*\x0a\V+\x0b\V%7B2,3%7D\x0c~%3EXY%0AZ%0AA%0BNN%0C~2~11~-~=~%3E%0A%0DX%0AY%0A%0BZZZ%0AAAA%0BNNN%0C~2~20~-~(foo)\Kbar~foobar~4~6~1-3~(foo)(\Kbar|baz)~foobar~4~6~1-3;4-6~=~foobaz~1~6~1-3;4-6~(foo\Kbar)baz~foobarbaz~4~9~1-6~abc\K|def\K~Xabcdefghi~5~4~-~ab\Kc|de\Kf~Xabcdefghi~4~4~-~(?=C)~ABCDECBA~3~2~-~^abc\K~abcdef~4~3~-~=~defabcxyz~0~0~-~^(a(b))\1\g1\g%7B1%7D\g-1\g%7B-1%7D\g%7B-2%7DZ~ababababbbabZXXXX~1~13~1-2;2-2~(?%3CA%3Etom|bon)-\g%7BA%7D~tom-tom~1~7~1-3~=~bon-bon~1~7~1-3~(?%27abc%27\w+):\k%3Cabc%3E%7B2%7D~a:aaxyz~1~4~1-1~=~ab:ababxyz~1~7~1-2~=~a:axyz~0~0~-~=~ab:abxyz~0~0~-~(?%27abc%27\w+):\g%7Babc%7D%7B2%7D~a:aaxyz~1~4~1-1~=~ab:ababxyz~1~7~1-2~=~a:axyz~0~0~-~=~ab:abxyz~0~0~-~(?x)^(?%3Cab%3Ea)? (?(%3Cab%3E)b|c) (?(%27ab%27)d|e)~abd~1~3~1-1~=~ce~1~2~u~^(a.)\g-1Z~aXaXZ~1~5~1-2~^(a.)\g%7B-1%7DZ~aXaXZ~1~5~1-2~(?x)^(?(DE')
+  stAll.append('FINE) (?%3CA%3E a) (?%3CB%3E b) )  (?&A) (?&B) ~abcd~1~2~u;u~(?%3Call%3E(?:(?:a(?&all))|(b))(c?))~aabc~1~4~1-4;u;5-4~(a(b)|(c))(?1)~abc~1~3~1-2;2-2;u~=~cab~1~3~1-1;u;1-1~(?1)(a(b)|(c))~abc~1~3~3-3;u;3-3~=~cab~1~3~2-3;3-3;u~(?x)(?%3CNAME%3E(?&NAME_PAT))\s+(?%3CADDR%3E(?&ADDRESS_PAT))%0A  (?(DEFINE)%0A  (?%3CNAME_PAT%3E[a-z]+)%0A  (?%3CADDRESS_PAT%3E\d+)%0A  )~metcalfe 33~1~11~1-8;10-11;u;u~(?(DEFINE)(?%3Cbyte%3E2[0-4]\d|25[0-5]|1\d\d|[1-9]?\d))\b(?&byte)(\.(?&byte))%7B3%7D~1.2.3.4~1~7~u;6-7~=~131.111.10.206~1~14~u;11-14~=~10.0.0.0~1~8~u;7-8~=~10.6~0~0~-~=~455.3.4.5~0~0~-~\b(?&byte)(\.(?&byte))%7B3%7D(?(DEFINE)(?%3Cbyte%3E2[0-4]\d|25[0-5]|1\d\d|[1-9]?\d))~1.2.3.4~1~7~6-7;u~=~131.111.10.206~1~14~11-14;u~=~10.0.0.0~1~8~7-8;u~=~10.6~0~0~-~=~455.3.4.5~0~0~-~^(\w++|\s++)*$~now is the time for all good men to come to the aid of the party~1~64~60-64~=~this is not a line with only words and spaces')
+  stAll.append('!~0~0~-~(\d++)(\w)~12345a~1~6~1-5;6-6~=~12345+~0~0~-~a++b~aaab~1~4~-~(a++b)~aaab~1~4~1-4~(a++)b~aaab~1~4~1-3~([^()]++|\([^()]*\))+~((abc(ade)ufh()()x~3~18~18-18~\(([^()]++|\([^()]+\))+\)~(abc)~1~5~2-4~=~(abc(def)xyz)~1~13~10-12~=~((()aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~0~0~-~^([^()]|\((?1)*\))*$~abc~1~3~3-3~=~a(b)c~1~5~5-5~=~a(b(c))d~1~8~8-8~=~a(b(c)d~0~0~-~(?i)^(?:((.)(?1)\2|)|((.)(?3)\4|.))$~1221~1~4~1-4;1-1;u;u~=~Satanoscillatemymetallicsonatas~1~31~u;u;1-31;1-1~=~AmanaplanacanalPanama~1~21~u;u;1-21;1-1~=~AblewasIereIsawElba~1~19~u;u;1-19;1-1~=~Thequickbrownfox~0~0~-~^(\d+|\((?1)([+*-])(?1)\)|-(?1))$~12~1~2~1-2;u~=~(((2+2)*-3)-7)~1~14~1-14;12-12~=~-12~1~3~1-3;u~=~((2+2)*-3)-7)~0~0~-~^(x(y|(?1)%7B2%7D)z)~xyz~1~3~1-3;2-2~=~xxyzxyzz~1~8~1-8;2-7~=~xxyzz~0~0~-~=~xxyzxyzxyzz~0~0~-~(?x)((%3C (?: (?(R) \d++  | [^%3C%3E]*+) | (?2)) * %3E))~%3C%3E~1~2~1-2;1-2~=~%3Cabcd%3E~1~6~1-6;1-6~=')
+  stAll.append('~%3Cabc %3C123%3E hij%3E~1~15~1-15;1-15~=~%3Cabc %3Cdef%3E hij%3E~6~10~6-10;6-10~=~%3Cabc%3C%3Edef%3E~1~10~1-10;1-10~=~%3Cabc%3C%3E~5~6~5-6;5-6~=~%3Cabc~0~0~-~(?i)^\W*+(?:((.)\W*+(?1)\W*+\2|)|((.)\W*+(?3)\W*+\4|\W*+.\W*+))\W*+$~1221~1~4~1-4;1-1;u;u~=~Satan, oscillate my metallic sonatas!~1~37~u;u;1-36;1-1~=~A man, a plan, a canal: Panama!~1~31~u;u;1-30;1-1~=~Able was I ere I saw Elba.~1~26~u;u;1-25;1-1~=~The quick brown fox~0~0~-~^((.)(?1)\2|.)$~a~1~1~1-1;u~=~aba~1~3~1-3;1-1~=~aabaa~1~5~1-5;1-1~=~abcdcba~1~7~1-7;1-1~=~pqaabaaqp~1~9~1-9;1-1~=~ablewasiereisawelba~1~19~1-19;1-1~=~rhubarb~0~0~-~=~the quick brown fox~0~0~-~(a)(?%3C=b(?1))~baz~2~2~2-2~=~caz~0~0~-~(?%3C=b(?1))(a)~zbaaz~4~4~4-4~=~aaa~0~0~-~(?%3CX%3Ea)(?%3C=b(?&X))~baz~2~2~2-2~(?(DEFINE)(A))B(?1)C~BAC~1~3~u~(?(DEFINE)((A)\2))B(?1)C~BAAC~1~4~u;u~(?x)(?%3Cpn%3E \( ( [^()]++ | (?&pn) )* \) )~(ab(cd)ef)~1~10~1-10;8-9~(?%3Ea\Kb)~ab~2~')
+  stAll.append('2~-~((?%3Ea\Kb))~ab~2~2~1-2~(a\Kb)~ab~2~2~1-2~^a\Kcz|ac~ac~1~2~-~(?%3Ea\Kbz|ab)~ab~1~2~-~^(?&t)(?(DEFINE)(?%3Ct%3Ea\Kb))$~ab~2~2~u~^([^()]|\((?1)*\))*$~a(b(c)d)e~1~9~9-9~(?P%3CL1%3E(?P%3CL2%3E0)(?P%3EL1)|(?P%3EL2))~0~1~1~1-1;u~=~00~1~2~1-2;1-1~=~0000~1~4~1-4;1-1~(?P%3CL1%3E(?P%3CL2%3E0)|(?P%3EL2)(?P%3EL1))~0~1~1~1-1;1-1~=~00~1~1~1-1;1-1~=~0000~1~1~1-1;1-1~(?&t)(?#()(?(DEFINE)(?%3Ct%3Ea))~bac~2~2~u~(?i:([^b]))(?1)~aa~1~2~1-1~=~aA~1~2~1-1~=~ab~0~0~-~=~aB~0~0~-~=~Ba~0~0~-~=~ba~0~0~-~^(?&t)*+(?(DEFINE)(?%3Ct%3Ea))\w$~aaaaaaX~1~7~u~=~aaaaaa~0~0~-~^(?&t)*(?(DEFINE)(?%3Ct%3Ea))\w$~aaaaaaX~1~7~u~=~aaaaaa~1~6~u~^(a)*+(\w)~aaaaX~1~5~4-4;5-5~=~YZ~1~1~u;1-1~=~aaaa~0~0~-~^(?:a)*+(\w)~aaaaX~1~5~5-5~=~YZ~1~1~1-1~=~aaaa~0~0~-~^(a)++(\w)~aaaaX~1~5~4-4;5-5~=~aaaa~0~0~-~=~YZ~0~0~-~^(?:a)++(\w)~aaaaX~1~5~5-5~=~aaaa~0~0~-~=~YZ~0~0~-~^(a)?+(\w)~aaaaX~1~2~1-1;2-2~=~YZ~1~1~u;1-1~^(?:a)?+(\w)~aaaaX~1~2~2-2~=~YZ~')
+  stAll.append('1~1~1-1~^(a)%7B2,%7D+(\w)~aaaaX~1~5~4-4;5-5~=~aaa~0~0~-~=~YZ~0~0~-~^(?:a)%7B2,%7D+(\w)~aaaaX~1~5~5-5~=~aaa~0~0~-~=~YZ~0~0~-~(a|)*(?1)b~b~1~1~1-0~=~ab~1~2~2-1~=~aab~1~3~3-2~(a)++(?1)b~ab~0~0~-~=~aab~0~0~-~(a)*+(?1)b~ab~0~0~-~=~aab~0~0~-~(?1)(?:(b))%7B0%7D~b~1~1~u~(?x)(foo ( \( ((?:(?%3E [^()]+ )|(?2))*) \) ) )~foo(bar(baz)+baz(bop))~1~22~1-22;4-22;5-21~\A.*?(a|bc)~ba~1~2~2-2~\A.*?(?:a|bc)++~ba~1~2~-~\A.*?(a|bc)++~ba~1~2~2-2~\A.*?(?:a|bc|d)~ba~1~2~-~(?:(b))++~beetle~1~1~1-1~^(a)(?1)+ab~aaaab~1~5~1-1~^(a)(?1)++ab~aaaab~0~0~-~(?(DEFINE)(a))?b(?1)~backgammon~1~2~u~^\N+~abc%0Adef~1~3~-~^\N%7B1,%7D~abc%0Adef~1~3~-~(?(R)a+|(?R)b)~aaaabcde~1~5~-~(?(R)a+|((?R))b)~aaaabcde~1~5~1-4~((?(R)a+|(?1)b))~aaaabcde~1~5~1-5~((?(R1)a+|(?1)b))~aaaabcde~1~5~1-5~((?(R)a|(?1)))*~aaa~1~3~3-3~((?(R)a|(?1)))+~aaa~1~3~3-3~(a)(?2)%7B2%7D(.)~abcd~1~4~1-1;4-4~(another)?(\1?)test~hello world test~13~16~u;13-12~((?:a?)*)*')
+  stAll.append('c~aac~1~3~3-2~((?%3Ea?)*)*c~aac~1~3~3-2~(?%3E.*?a)(?%3C=ba)~aba~2~3~-~(?:.*?a)(?%3C=ba)~aba~1~3~-~(?s)(?%3E.*?a)b~aab~2~3~-~(?%3E.*?a)b~aab~2~3~-~(?s)(?%3E^a)b~aab~0~0~-~(?%3E.*?)(?%3C=(abcd)|(wxyz))~alphabetabcd~13~12~9-12;u~=~endingwxyz~11~10~u;7-10~(?%3E.*)(?%3C=(abcd)|(wxyz))~alphabetabcd~1~12~9-12;u~=~endingwxyz~1~10~u;7-10~(?%3E.*)foo~abcdfooxyz~0~0~-~(?%3E.*?)foo~abcdfooxyz~5~7~-~a(?=bc).|abd~abd~1~3~-~=~abc~1~2~-~a(?%3Ebc)d|abd~abceabd~5~7~-~^(a)?(?(1)a|b)+$~a~0~0~-~\A.*?(?:a|bc)~ba~1~2~-~^\d*\w%7B4%7D~1234~1~4~-~=~123~0~0~-~^[^b]*\w%7B4%7D~aaaa~1~4~-~=~aaa~0~0~-~(?i)^[^b]*\w%7B4%7D~aaaa~1~4~-~=~aaa~0~0~-~^a*\w%7B4%7D~aaaa~1~4~-~=~aaa~0~0~-~(?i)^a*\w%7B4%7D~aaaa~1~4~-~=~aaa~0~0~-~^A\xABz~A%ABz~1~3~-~^A\xABCz~A%ABCz~1~4~-~(?x) ^ a + + b $ ~aaaab~1~5~-~(?x) ^ a + #comment%0A  + b $ ~aaaab~1~5~-~(?x) ^ a + #comment%0A  #comment%0A  + b $ ~aaaab~1~5~-~(?x) ^ (?%3E a + ) b $ ~aaaab~1~')
+  stAll.append('5~-~(?x) ^ ( a + ) + + \w $ ~aaaab~1~5~1-4~(?:a\Kb)*+~ababc~4~4~-~(?%3Ea\Kb)*~ababc~4~4~-~(?:a\Kb)*~ababc~4~4~-~(a\Kb)*+~ababc~4~4~3-4~(a\Kb)*~ababc~4~4~3-4~(?:x|(?:(xx|yy)+|x|x|x|x|x)|a|a|a)bc~acb~0~0~-~\A(?:[^\"]++|\"(?:[^\"]*+|\"\")*+\")++~NON QUOTED "QUOT""ED" AFTER "NOT MATCHED~1~28~-~\A(?:[^\"]++|\"(?:[^\"]++|\"\")*+\")++~NON QUOTED "QUOT""ED" AFTER "NOT MATCHED~1~28~-~\A(?:[^\"]++|\"(?:[^\"]++|\"\")++\")++~NON QUOTED "QUOT""ED" AFTER "NOT MATCHED~1~28~-~\A([^\"1]++|[\"2]([^\"3]*+|[\"4][\"5])*+[\"6])++~NON QUOTED "QUOT""ED" AFTER "NOT MATCHED~1~28~22-28;21-20~^\w+(?%3E\s*)(?%3C=\w)~test test~1~3~-~(?P%3CName%3Ea)?(?P%3CName2%3Eb)?(?(%3CName%3E)c|d)*l~acl~1~3~1-1;u~=~bdl~1~3~u;1-1~=~adl~2~3~u;u~=~bcl~3~3~u;u~[\Qa]\E]+~aa]]~1~4~-~[\Q]a\E]+~aa]]~1~4~-~A((((((((a))))))))\8B~AaaB~1~4~2-2;2-2;2-2;2-2;2-2;2-2;2-2;2-2~A(((((((((a)))))))))\9B~AaaB~1~4~2-2;2-2;2-2;2-2;2-2;2-2;2-2;2-2;2-2~(?1')
+  stAll.append(')(?#?%27)%7B8%7D(a)~baaaaaaaaac~2~10~10-10~((((((((((((x))))))))))))\12~xx~1~2~1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1;1-1~(?1)()((((((\1++))\x85)+)|))~%85%85~1~2~1-0;1-2;1-2;1-2;2-2;2-1;2-1~(?%3CDEFINE%3Eb)(?(DEFINE)(a+))(?&DEFINE)~bbbb~1~2~1-1;u~=~baaab~0~0~-~(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[,;:])(?=.%7B8,16%7D)(?!.*[\s])~   Fred:099~4~3~-~(?=.*X)X$~  X~3~3~-~(?s)(?=.*?)b~aabc~3~3~-~(?i)(Z)(a)\2%7B1,2%7D?(?-i)\1X~ZaAAZX~1~6~1-1;2-2~a+(?:|b)a~aaaa~1~4~-~(?x)(?(DEFINE)(?%3Cm%3E 1? (?=(?%3Ccond%3E2)?) 1 2 (?(%27cond%27)|3)))%0A    \A%0A    ()%0A    (?&m)%0A    \Z~123~1~3~u;u;1-0~(?x)^(?: %0A(?: A| (1? (?=(?%3Ccond%3E2)?) (1) 2 (?(%27cond%27)|3)) )%0A(Z)%0A)+$~AZ123Z~1~6~3-5;u;3-3;6-6~=~AZ12Z~0~0~-~(?x)^ (?(DEFINE) ( (?!(a)\2b)..) )   ()(?1)  ~acb~1~2~u;u;1-0~=~aab~0~0~-~(?%3Eab|abab)%7B1,5%7D?M~abababababababababababM~13~23~-~(?%3Eab|abab)%7B2%7D?M~abababM~3~7~-~((?(?=(a))a)+k)~')
+  stAll.append('bbak~3~4~3-4;3-3~((?(?=(a))a|)+k)~bbak~3~4~3-4;3-3~(?(?!(b))a|b)+k~ababbalbbadabak~12~15~13-13~(?!(b))c|b~Ab~2~2~u~=~Ac~2~2~u~(?=(b))b|c~Ab~2~2~2-2~=~Ac~2~2~u~^(.|(.)(?1)\2)$~a~1~1~1-1;u~=~aba~1~3~1-3;1-1~=~abcba~1~5~1-5;1-1~=~ababa~1~5~1-5;1-1~=~abcdcba~1~7~1-7;1-1~^((.)(?1)\2|.?)$~a~1~1~1-1;u~=~aba~1~3~1-3;1-1~=~abba~1~4~1-4;1-1~=~abcba~1~5~1-5;1-1~=~ababa~1~5~1-5;1-1~=~abccba~1~6~1-6;1-1~=~abcdcba~1~7~1-7;1-1~=~abcddcba~1~8~1-8;1-1~^(.)(\1|a(?2))~bab~1~3~1-1;2-3~^(.|(.)(?1)?\2)$~abcba~1~5~1-5;1-1~^(?(?=(a))abc|def)~abc~1~3~1-1~^(?(?!(a))def|abc)~abc~1~3~1-1~^(?1)\d%7B3%7D(a)~a123a~1~5~5-5~[[:digit:]-]+~12-24~1~5~-~(?(DEFINE)(?%3Coptional_a%3Ea?)X)^(?&optional_a)a$~aa~1~2~u~=~a~1~1~u~^(a?)b(?1)a~abaa~1~4~1-1~=~aba~1~3~1-1~=~baa~1~3~1-0~=~ba~1~2~1-0~^(a?)+b(?1)a~abaa~1~4~2-1~=~aba~1~3~2-1~=~baa~1~3~1-0~=~ba~1~2~1-0~^(a?)++b(?1)a~abaa~1~4~2-1~=~aba~1~3~2-1~=~baa~1~3~1-0~=~ba~1~2~1-0~^(a?')
+  stAll.append(')+b~b~1~1~1-0~=~ab~1~2~2-1~=~aaab~1~4~4-3~(?=a+)a(a+)++b~aab~1~3~2-2~(?%3C=\G.)~abc~2~1~-~(?ix)   (?%3Cword%3E \w+ )*    \.   ~pokus.~1~6~1-5~(?ix)(?(DEFINE) (?%3Cword%3E \w+ ) ) (?&word)*   \.~pokus.~1~6~u~(?ix)(?(DEFINE) (?%3Cword%3E \w+ ) ) ( (?&word)* )   \.~pokus.~1~6~u;1-5~(?ix)(?&word)*  (?(DEFINE) (?%3Cword%3E \w+ ) )  \.~pokus.~1~6~u~(?ix)(?&word)*  \. (?%3Cword%3E \w+ )~pokus.hokus~1~11~7-11~(?:a|ab)%7B1%7D+c~abc~0~0~-~(a|ab)%7B1%7D+c~abc~0~0~-~(a+)%7B1%7D+a~aaaa~0~0~-~(?(DEFINE)(a|ab))(?1)%7B1%7D+c~abc~0~0~-~(?:a|(?=b)|.)*\z~abc~1~3~-~(?:a|(?=b)|.)*~abc~1~1~-~(?%3C=(?=.(?%3C=x)))~abx~3~2~-~(?%3C=(?=(?%3C=a)))b~ab~2~2~-~^(?%3CA%3Ea)(?(%3CA%3E)b)((?%3C=b).*)$~abc~1~3~1-1;3-3~^(a\1?)%7B4%7D$~aaaa~1~4~4-4~=~aaaaaa~1~6~5-6~^((\1+)|\d)+133X$~111133X~1~7~2-3;2-3~(?i)^(?%3E.*?([A-Z])(?!.*\1))%7B26%7D~The quick brown fox jumps over the lazy dog.~1~43~43-43~=~Jackdaws love my big sphinx')
+  stAll.append(' of quartz.~1~37~37-37~=~Pack my box with five dozen liquor jugs.~1~39~39-39~=~The quick brown fox jumps over the lazy cat.~0~0~-~=~Hackdaws love my big sphinx of quartz.~0~0~-~=~Pack my fox with five dozen liquor jugs.~0~0~-~(?%3C=X(?(DEFINE)(A))).~AXYZ~3~3~u~(?%3C=X(?(DEFINE)(.*))Y).~AXYZ~4~4~u~(?%3C=X(?(DEFINE)(Y))(?1)).~AXYZ~4~4~u~(?(DEFINE)(?%3Cfoo%3Ebar))(?%3C![-a-z0-9])word~word~1~4~u~a%7B1,2,3%7Db~a%7B1,2,3%7Db~1~9~-~a%7B65536~%3Ea%7B65536%3C~2~8~-~a\K.(?0)*~abac~4~4~-~(a\K.(?1)*)~abac~4~4~1-4~(?%3C=ab?c)...~abcdefgacxyz~4~6~-~(?%3C=PQR|ab?c)...~abcdefgacxyzPQR123~4~6~-~(?%3C=ab?c|PQR)...~abcdefgacxyzPQR123~4~6~-~(?%3C=PQ|ab?c)...~abcdefgacxyzPQR123~4~6~-~(?%3C=ab?c|PQ)...~abcdefgacxyzPQR123~4~6~-~(?(?%3C=ab?c)d|e)~abcdefg~4~4~-~=~acdefg~3~3~-~=~axdefg~4~4~-~(?%3C=\d%7B2,3%7D|ABC).~ABCD~4~4~-~(?%3C=\R)X~%0AX~2~2~-~=~a%0AX~3~3~-~=~a%0D%0AX~4~4~-~a%7B,3%7DB~XBBB~2~2~-~=~XaBBB~2~3~-')
+  stAll.append('~=~XaaBBB~2~4~-~=~XaaaBBB~2~5~-~=~XaaaaBBB~3~6~-~a%7B,%7DB~Xa%7B,%7DBBB~2~6~-~=~XBBB~0~0~-~=~XaBBB~0~0~-~X%7B~ZZX%7B%7DYY~3~4~-~X%7BA~ZZX%7BABC%7D~3~5~-~X%7B%7D~ZZX%7B%7DYZ~3~5~-~X%7B1234~ZZX%7B123456~3~8~-~X%7B12ABC%7D~ZZX%7B12ABC%7DY~3~10~-~X%7B1,~ZZX%7B1,...~3~6~-~X%7B,9~ZZX%7B,9%7Dabc~3~6~-~X%7B,9]~ZZX%7B,9]..~3~7~-~(A)(?-1)(?+1)(B)~xxAABBzz~3~6~3-3;6-6~(A)((?-2)B)~XAABX~2~4~2-2;3-4~a%7B 1,2 %7D~Xaaaaa~2~3~-~A%7B,%7DB~A%7B,%7DB~1~5~-~A%7B , %7DB~A%7B , %7DB~1~7~-~A%7B ,3%7D~AAAAAACC~1~3~-~A%7B 3, %7D~BBAAAAAACC~3~8~-~(?%3C!a?)~a~0~0~-~\Qab*\E%7B2,%7D~ab***z~1~5~-~[\Qabc\E-z]+~abcdwxyz~1~8~-~[\Qa-\Ez]+~xz-zaax~2~6~-~a%7B(?#XYZ),2%7D~xa%7B,2%7Dx~2~6~-~=~xaax~0~0~-~(?%3C=PQ|Pc.b?)(.?)(b?)~Pc.b~4~4~4-4;5-4~(?(?%3C=aa.b|ab)b).b~aaab~3~4~-~(?(?%3C=a(?:a.b|b))b).b~aaab~3~4~-~(?=a)b?a~a~1~1~-~(?=a)b?a.~ab~1~2~-~\w(?R)*\w~grtgt~1~4~-~=~abcdef~1~6~-~=~abcdefg~1~6~-~=~.a.bc.d.~4~5~-~=~.a.b.c.~0')
+  stAll.append('~0~-~(?s)^.%7B4%7D~abcdef~1~4~-~=~abcde~1~4~-~=~abcd~1~4~-~=~abc~0~0~-~=~ab~0~0~-~=~a~0~0~-~cat|dog|elephant~this sentence eventually mentions a cat~37~39~-~=~this sentences rambles on and on for a while and then reaches elephant~63~70~-~(?i)cat|dog|elephant~this sentence eventually mentions a CAT cat~37~39~-~=~this sentences rambles on and on for a while to elephant ElePhant~49~56~-~(a)(b)(c)\2~abcb~1~4~1-1;2-2;3-3~(a)bc|(a)(b)\2~abc~1~3~1-1;u;u~=~aba~1~3~u;1-1;2-2~^abc|def~abcdef~1~3~-~.*((abc)$|(def))~defabc~1~6~4-6;4-6;u~[^aeiou ]%7B3,%7D~co-processors, and for~3~5~-~(?%3C!bar|cattle)foo~foo~1~3~-~=~catfoo~4~6~-~=~the barfoo~0~0~-~=~and cattlefoo~0~0~-~(?m)a$~a~1~1~-~=~a%0A~1~1~-~(?m)(?%3C=foo\n)^bar~foo%0Abarbar~5~7~-~=~rhubarb~0~0~-~=~barbell~0~0~-~=~abc%0Abarton~0~0~-~(?m)^(?%3C=foo\n)bar~foo%0Abarbar~5~7~-~=~rhubarb~0~0~-~=~barbell~0~0~-~=~abc%0Abarton~0~0~-~(?m)(?%3E^abc)~abc~1~')
+  stAll.append('3~-~=~def%0Aabc~5~7~-~=~defabc~0~0~-~(?%3C=bullock|donkey)-cart~the bullock-cart~12~16~-~=~a donkey-cart race~9~13~-~=~cart~0~0~-~=~horse-and-cart~0~0~-~(?%3E.*)(?%3C=(abcd)|(xyz))~alphabetabcd~1~12~9-12;u~=~endingxyz~1~9~u;7-9~(?%3C=ab(?i)x(?-i)y|(?i)z|b)ZZ~abxyZZ~5~6~-~=~abXyZZ~5~6~-~=~ZZZ~2~3~-~=~zZZ~2~3~-~=~bZZ~2~3~-~=~BZZ~2~3~-~=~ZZ~0~0~-~=~abXYZZ~0~0~-~=~zzz~0~0~-~=~bzz~0~0~-~(?%3C!(foo)a)bar~bar~1~3~u~=~foobbar~5~7~u~=~fooabar~0~0~-~^(xa|=?\1a)%7B2%7D$~xa=xaa~1~6~3-6~=~xa=xaaa~0~0~-~^(xa|=?\1a)+$~xa=xaa~1~6~3-6~=~xa=xaaa~0~0~-~(a)bc(d)~abcd~1~4~1-1;4-4~(.%7B20%7D)~abcdefghijklmnopqrstuvwxyz~1~20~1-20~(.%7B15%7D)~abcdefghijklmnopqrstuvwxyz~1~15~1-15~(.%7B16%7D)~abcdefghijklmnopqrstuvwxyz~1~16~1-16~\Biss\B~Mississippi~2~4~-~(?%3C=[Ms])iss~Mississippi~2~4~-~^iss~ississippi~1~3~-~.*iss~abciss%0Axyzisspqr~1~6~-~.i.~Mississippi~1~3~-~=~Missouri river~1~3~-~^.is~Mississippi~1~3~-~^ab\n~a')
+  stAll.append('b%0Aab%0Acd~1~3~-~(?m)^ab\n~ab%0Aab%0Acd~1~3~-~a?b?~a~1~1~-~=~b~1~1~-~=~ab~1~2~-~|-~abcd~1~0~-~=~-abc~1~0~-~(?x)\(             # ( at start%0A  (?:           # Non-capturing bracket%0A  (?%3E[^()]+)    # Either a sequence of non-brackets (no backtracking)%0A  |             # Or%0A  (?R)          # Recurse - i.e. nested bracketed string%0A  )*            # Zero or more contents%0A  \)            # Closing )%0A  ~(abcd)~1~6~-~=~(abcd)xyz~1~6~-~=~xyz(abcd)~4~9~-~=~(ab(xy)cd)pqr~1~10~-~=~(ab(xycd)pqr~4~9~-~=~() abc ()~1~2~-~=~12(abcde(fsh)xyz(foo(bar))lmno)89~3~31~-~=~abcd~0~0~-~=~abcd)~0~0~-~=~(abcd~0~0~-~(?x)\(  ( (?%3E[^()]+) | (?R) )* \) ~(ab(xy)cd)pqr~1~10~8-9~=~1(abcd)(x(y)z)pqr~2~7~3-6~(?x)\(  (?: (?%3E[^()]+) | (?R) ) \) ~(abcd)~1~6~-~=~(ab(xy)cd)~4~7~-~=~(a(b(c)d)e)~5~7~-~=~((ab))~1~6~-~=~()~0~0~-~(?x)\(  (?: (?%3E[^()]+) | (?R) )? \) ~()~1~2~-~=~12(abcde(fsh)xyz(foo(bar))lmno)89~9~')
+  stAll.append('13~-~(?x)\(  ( (?%3E[^()]+) | (?R) )* \) ~(ab(xy)cd)~1~10~8-9~(?x)\( ( ( (?%3E[^()]+) | (?R) )* ) \) ~(ab(xy)cd)~1~10~2-9;8-9~(?x)\( (123)? ( ( (?%3E[^()]+) | (?R) )* ) \) ~(ab(xy)cd)~1~10~u;2-9;8-9~=~(123ab(xy)cd)~1~13~2-4;5-12;11-12~(?x)\( ( (123)? ( (?%3E[^()]+) | (?R) )* ) \) ~(ab(xy)cd)~1~10~2-9;u;8-9~=~(123ab(xy)cd)~1~13~2-12;2-4;11-12~(?x)\( (((((((((( ( (?%3E[^()]+) | (?R) )* )))))))))) \) ~(ab(xy)cd)~1~10~2-9;2-9;2-9;2-9;2-9;2-9;2-9;2-9;2-9;2-9;8-9~(?x)\( ( ( (?%3E[^()%3C%3E]+) | ((?%3E[^()]+)) | (?R) )* ) \) ~(abcd(xyz%3Cp%3Eqrs)123)~1~20~2-19;17-19;u~(?x)\( ( ( (?%3E[^()]+) | ((?R)) )* ) \) ~(ab(cd)ef)~1~10~2-9;8-9;4-7~=~(ab(cd(ef)gh)ij)~1~16~2-15;14-15;4-13~(?i)[[:upper:]]~A~1~1~-~=~a~1~1~-~(?i)[[:lower:]]~A~1~1~-~=~a~1~1~-~(?i)((?-i)[[:lower:]])[[:lower:]]~ab~1~2~1-1~=~aB~1~2~1-1~=~Ab~0~0~-~=~AB~0~0~-~(main(O)?)+~mainmain~1~8~5-8;u~=~mainOmain~1~9~6-9;5-5~^(a(b)?)+$~aba~1~3~')
+  stAll.append('3-3;2-2~^(aa(bb)?)+$~aabbaa~1~6~5-6;3-4~^(aa|aa(bb))+$~aabbaa~1~6~5-6;3-4~^(aa(bb)??)+$~aabbaa~1~6~5-6;3-4~^(?:aa(bb)?)+$~aabbaa~1~6~3-4~^(aa(b(b))?)+$~aabbaa~1~6~5-6;3-4;4-4~^(?:aa(b(b))?)+$~aabbaa~1~6~3-4;4-4~^(?:aa(b(?:b))?)+$~aabbaa~1~6~3-4~^(?:aa(bb(?:b))?)+$~aabbbaa~1~7~3-5~^(?:aa(b(?:bb))?)+$~aabbbaa~1~7~3-5~^(?:aa(?:b(b))?)+$~aabbaa~1~6~4-4~^(?:aa(?:b(bb))?)+$~aabbbaa~1~7~4-5~^(aa(b(bb))?)+$~aabbbaa~1~7~6-7;3-5;4-5~^(aa(bb(bb))?)+$~aabbbbaa~1~8~7-8;3-6;5-6~a(?i)b~ab~1~2~-~=~aB~1~2~-~=~AB~0~0~-~(a(?i)b)~ab~1~2~1-2~=~aB~1~2~1-2~=~AB~0~0~-~x*+\w~xxxxx~0~0~-~\N%7B4%7D~abcdefg~1~4~-~(?x)%3C (?: (?(R) \d++  | [^%3C%3E]*+) | (?R)) * %3E~%3C%3E~1~2~-~=~%3Cabcd%3E~1~6~-~=~%3Cabc %3C123%3E hij%3E~1~15~-~=~%3Cabc %3Cdef%3E hij%3E~6~10~-~=~%3Cabc%3C%3Edef%3E~1~10~-~=~%3Cabc%3C%3E~5~6~-~=~%3Cabc~0~0~-~x(ab|(bc|(de|(?R))))~xab~1~3~2-3;u;u~=~xbc~1~3~2-3;2-3;u~=~xde~1~3~2-3;2-3;2-3~=~xxab~1~4~2-')
+  stAll.append('4;2-4;2-4~=~xxxab~1~5~2-5;2-5;2-5~=~xyab~0~0~-~^(abc)def(?1)~abcdefabc~1~9~1-3~^(a|b|c)=(?1)+~a=a~1~3~1-1~=~a=b~1~3~1-1~=~a=bc~1~4~1-1~^(a|b|c)=((?1))+~a=a~1~3~1-1;3-3~=~a=b~1~3~1-1;3-3~=~a=bc~1~4~1-1;4-4~a(?P%3Cname1%3Eb|c)d(?P%3Clongername2%3Ee)~abde~1~4~2-2;4-4~=~acde~1~4~2-2;4-4~(?i)^\W*(?:(?P%3Cone%3E(?P%3Ctwo%3E.)\W*(?P%3Eone)\W*(?P=two)|)|(?P%3Cthree%3E(?P%3Cfour%3E.)\W*(?P%3Ethree)\W*(?P=four)|\W*.\W*))\W*$~1221~1~4~1-4;1-1;u;u~=~Satan, oscillate my metallic sonatas!~1~37~u;u;1-36;1-1~=~A man, a plan, a canal: Panama!~1~31~u;u;1-30;1-1~=~Able was I ere I saw Elba.~1~26~u;u;1-25;1-1~=~The quick brown fox~0~0~-~ab(?P%3Cone%3Ecd)ef(?P%3Ctwo%3Egh)~abcdefgh~1~8~3-4;7-8~([ab]%7B,%7Dc|xy)~Note: that %7B,%7D does NOT introduce a quantifier~0~0~-~([ab]%7B1,4%7Dc|xy)%7B4,5%7D?123~aacaacaacaacaac123~1~18~13-15~^(?:\d)%7B3,5%7DX~123X~1~4~-~=~1234X~1~5~-~=~12345X~1~6~-~=~1X~0~0~-~line\nbreak~')
+  stAll.append('this is a line%0Abreak~11~20~-~=~line one%0Athis is a line%0Abreak in the second line~20~29~-~(?i)(?-i)AbCd~AbCd~1~4~-~=~abcd~0~0~-~[^()]*(?:\((?R)\)[^()]*)*~(this(and)that~1~0~-~=~(this(and)that)~1~15~-~=~(this(and)that)stuff~1~20~-~[^()]*(?:\((?%3E(?R))\)[^()]*)*~(this(and)that~1~0~-~=~(this(and)that)~1~15~-~[^()]*(?:\((?R)\))*[^()]*~(this(and)that~1~0~-~=~(this(and)that)~1~15~-~(?:\((?R)\))*[^()]*~(this(and)that~1~0~-~=~(this(and)that)~1~0~-~=~((this))~1~8~-~(?:\((?R)\))|[^()]*~(this(and)that~1~0~-~=~(this(and)that)~1~0~-~=~(this)~1~6~-~=~((this))~1~8~-~(?s)\w+(.)(.)?def~abc%0Adef~1~7~4-4;u~=~abc%0Ddef~1~7~4-4;u~=~abc%0D%0Adef~1~8~4-4;5-5~^a+A\d~aaaA5~1~5~-~=~aaaa5~0~0~-~(?i)^a*A\d~aaaA5~1~5~-~=~aaaa5~1~5~-~=~a5~1~2~-~^(?P%3Eabc)(?%3Cabc%3Ex|y)~xx~1~2~2-2~=~xy~1~2~2-2~=~yy~1~2~2-2~=~yx~1~2~2-2~^(?P%3Eabc)(?P%3Cabc%3Ex|y)~xx~1~2~2-2~=~xy~1~2~2-2~=~yy~1~2~2-2~=~yx~1~2~2-2~^(((?P=abc)|X)')
+  stAll.append('(?%3Cabc%3Ex|y))+~XxXxxx~1~6~5-6;5-5;6-6~=~XxXyyx~1~6~5-6;5-5;6-6~=~XxXyxx~1~4~3-4;3-3;4-4~^(?1)(abc)~abcabc~1~6~4-6~^(?:(?:\1|X)(a|b))+~Xaaa~1~4~4-4~=~Xaba~1~2~2-2~(?i)^\W*(?:(?%3Cone%3E(?%3Ctwo%3E.)\W*(?&one)\W*\k%3Ctwo%3E|)|(?%3Cthree%3E(?%3Cfour%3E.)\W*(?&three)\W*\k%27four%27|\W*.\W*))\W*$~1221~1~4~1-4;1-1;u;u~=~Satan, oscillate my metallic sonatas!~1~37~u;u;1-36;1-1~=~A man, a plan, a canal: Panama!~1~31~u;u;1-30;1-1~=~Able was I ere I saw Elba.~1~26~u;u;1-25;1-1~=~The quick brown fox~0~0~-~(?=(?%27abc%27\w+))\k%3Cabc%3E:~abcd:~1~5~1-4~(?x)((abc (?(R) (?(R1)1) (?(R2)2) X  |  (?1)  (?2)   (?R) ))) ~abcabc1Xabc2XabcXabcabc~1~17~1-17;1-17~(?x)(?%3CA%3E (?%27B%27 abc (?(R) (?(R&A)1) (?(R&B)2) X  |  (?1)  (?2)   (?R) ))) ~abcabc1Xabc2XabcXabcabc~1~17~1-17;1-17~(?&abc)X(?%3Cabc%3EP)~abcPXP123~4~6~6-6~(?1)X(?%3Cabc%3EP)~abcPXP123~4~6~6-6~(?:a(?&abc)b)*(?%3Cabc%3Ex)~123axbaxbaxbx456~4~13~1')
+  stAll.append('3-13~=~123axbaxbaxb456~5~5~5-5~(?:a(?&abc)b)%7B1,5%7D(?%3Cabc%3Ex)~123axbaxbaxbx456~4~13~13-13~(?:a(?&abc)b)%7B2,5%7D(?%3Cabc%3Ex)~123axbaxbaxbx456~4~13~13-13~(?:a(?&abc)b)%7B2,%7D(?%3Cabc%3Ex)~123axbaxbaxbx456~4~13~13-13~(abc)(?i:(?1))~defabcabcxyz~4~9~4-6~=~DEFabcABCXYZ~0~0~-~(abc)(?:(?i)(?1))~defabcabcxyz~4~9~4-6~=~DEFabcABCXYZ~0~0~-~.+foo~afoo~1~4~-~=~%0D%0Afoo~0~0~-~=~%0Afoo~0~0~-~(?s).+foo~afoo~1~4~-~=~%0D%0Afoo~1~5~-~=~%0Afoo~1~4~-~(?m)^X~XABC~1~1~-~(ab|c)(?-1)~abc~1~3~1-2~xy(?+1)(abc)~xyabcabc~1~8~6-8~=~xyabc~0~0~-~^(abc)?(?(-1)X|Y)~abcX~1~4~1-3~=~Y~1~1~u~=~abcY~0~0~-~^((?(+1)X|Y)(abc))+~YabcXabc~1~8~5-8;6-8~=~YabcXabcXabc~1~12~9-12;10-12~=~XabcXabc~0~0~-~^(?(+1)X|Y)(.)~Y!~1~2~2-2~(?%3CA%3Etom|bon)-\k%7BA%7D~tom-tom~1~7~1-3~=~bon-bon~1~7~1-3~=~tom-bon~0~0~-~\H++X~XXXX~0~0~-~\H+\hY~XXXX Y~1~6~-~^(?+1)(?%3Ca%3Ex|y)%7B0%7Dz~xzxx~1~2~u~=~yzyy~1~2~u~=~xxz~0~0~-~TA]~The ACTA] comes~7~9')
+  stAll.append('~-~(?1)[]a()b](abc)~abcbabc~1~7~5-7~=~abcXabc~0~0~-~(?1)[^]a()b](abc)~abcXabc~1~7~5-7~=~abcbabc~0~0~-~(?2)[]a()b](abc)(xyz)~xyzbabcxyz~1~10~5-7;8-10~^"((?(?=[a])[^"])|b)*"$~"ab"~1~4~4-3~(?%3C=abc)123~xyzabc123pqr~7~9~-~\babc\b~+++abc+++~4~6~-~a?b?~xyz~1~0~-~=~xyzabc~1~0~-~^a?b?~xyz~1~0~-~=~xyzabc~1~0~-~^(?%3Cname%3Ea|b\g%3Cname%3Ec)~aaaa~1~1~1-1~=~bacxxx~1~3~1-3~=~bbaccxxx~1~5~1-5~=~bbbacccxx~1~7~1-7~^(?%3Cname%3Ea|b\g%27name%27c)~aaaa~1~1~1-1~=~bacxxx~1~3~1-3~=~bbaccxxx~1~5~1-5~=~bbbacccxx~1~7~1-7~^(a|b\g%3C1%3Ec)~aaaa~1~1~1-1~=~bacxxx~1~3~1-3~=~bbaccxxx~1~5~1-5~=~bbbacccxx~1~7~1-7~^(a|b\g%271%27c)~aaaa~1~1~1-1~=~bacxxx~1~3~1-3~=~bbaccxxx~1~5~1-5~=~bbbacccxx~1~7~1-7~^(a|b\g%27-1%27c)~aaaa~1~1~1-1~=~bacxxx~1~3~1-3~=~bbaccxxx~1~5~1-5~=~bbbacccxx~1~7~1-7~(^(a|b\g%3C-1%3Ec))~aaaa~1~1~1-1;1-1~=~bacxxx~1~3~1-3;1-3~=~bbaccxxx~1~5~1-5;1-5~=~bbbacccxx~1~7~1-7;1-7~(?-i:\g%3Cname%3E)(?i:(?%3Cname%')
+  stAll.append('3Ea))~XaaX~2~3~3-3~=~XAAX~2~3~3-3~(?i:\g%3Cname%3E)(?-i:(?%3Cname%3Ea))~XaaX~2~3~3-3~=~XAAX~0~0~-~(?-i:\g%3C+1%3E)(?i:(a))~XaaX~2~3~3-3~=~XAAX~2~3~3-3~(?%3C=b(?1)|zzz)(a)~xbaax~4~4~4-4~=~xzzzax~5~5~5-5~i(?(DEFINE)(?%3Cs%3Ea))~i~1~1~u~()i(?(1)a)~ia~1~2~1-0~^(ab(c\1)d|x)%7B2%7D$~xabcxd~1~6~2-6;4-5~(?P%3CL1%3E(?P%3CL2%3E0|)|(?P%3EL2)(?P%3EL1))~abcd~1~0~1-0;1-0~=~0abc~1~1~1-1;1-1~A\NB.~ACBD~1~4~-~=~A%0AB~0~0~-~=~ACB%0A~0~0~-~(?s)A\NB.~ACBD~1~4~-~=~ACB%0A~1~4~-~=~A%0AB~0~0~-~\s*\R~ %0A~1~2~-~=~ %0D~1~2~-~=~ %0D%0A~1~3~-~\S*\R~a%0A~1~2~-~X\h*\R~X %0A~1~3~-~X\H*\R~X%0D%0A~1~3~-~X\H+\R~X%0D%0A~1~3~-~X\H++\R~X%0D%0A~0~0~-~(?m)abc$~abc~1~3~-~=~abc%0A~1~3~-~abc\z~abc~1~3~-~abc\Z~abc~1~3~-~abc\b~abc~1~3~-~abc\B~abc~0~0~-~(?s)(\R*)(.)~%0D%0A~1~1~1-0;1-1~=~%0D%0D%0A%0A%0D~1~5~1-4;5-5~=~%0D%0D%0A%0A%0D%0A~1~5~1-4;5-5~(?s)(\R)*(.)~%0D%0A~1~1~u;1-1~=~%0D%0D%0A%0A%0D~1~5~4-4;5-5~=~%0D%0D%0A%0A%0D%0A~1~5~4')
+  stAll.append('-4;5-5~(?s)((?%3E\r\n|\n|\x0b|\f|\r|\x85)*)(.)~%0D%0A~1~1~1-0;1-1~=~%0D%0D%0A%0A%0D~1~5~1-4;5-5~=~%0D%0D%0A%0A%0D%0A~1~5~1-4;5-5~^.*?(?(?=a)a|bc)~ba~1~2~-~^(?%3Ea+)(?%3E(z+))\w~aaaazzzzb~1~9~5-8~=~aazz~0~0~-~(.)(\1|a(?2))~bab~1~3~1-1;2-3~(.)((?(1)c|a)|a(?2))~baa~0~0~-~^(..)\1%7B2,3%7Dx~abababx~1~7~1-2~=~ababababx~1~9~1-2~^(..)\1%7B2,3%7D?x~abababx~1~7~1-2~=~ababababx~1~9~1-2~^(..)(\1%7B2,3%7D)ab~abababab~1~8~1-2;3-6~^\R%7B2,3%7Dx~%0D%0Dx~1~3~-~=~%0D%0D%0Dx~1~4~-~^\R%7B2,3%7D?x~%0D%0Dx~1~3~-~=~%0D%0D%0Dx~1~4~-~^\R?x~x~1~1~-~=~%0Dx~1~2~-~^\R+x~%0Dx~1~2~-~^(?(?=a)aa|bb)~bb~1~2~-~[ab]*~aaaa~1~4~-~[ab]*?~aaaa~1~0~-~[ab]?~aaaa~1~1~-~[ab]??~aaaa~1~0~-~[ab]+~aaaa~1~4~-~[ab]+?~aaaa~1~1~-~[ab]%7B2,3%7D~aaaa~1~3~-~[ab]%7B2,3%7D?~aaaa~1~2~-~[ab]%7B2,%7D~aaaa~1~4~-~[ab]%7B2,%7D?~aaaa~1~2~-~(?:b(?R)a|a+)~baa~1~3~-~=~bbaaa~1~5~-~=~baaa~1~4~-~(?:b(?0)a|a+)~baa~1~3~-~(?%3Cr%3Eb(?&r)a|x)a+~xaa~1~3~1-1~=~b')
+  stAll.append('xaaa~1~5~1-3~(?:b(?R)a|[ac]+)~baa~1~3~-~[A-[!xxx!]]+~A]]]~1~4~-~^(?(?=abc)\w%7B3%7D:|\d\d)$~abc:~1~4~-~=~12~1~2~-~=~123~0~0~-~=~xyz~0~0~-~(?(?=ab)ab)~abxxx~1~2~-~=~ca~1~0~-~=~cd~1~0~-~a*?b*?~ab~1~0~-~.*\d~aaa~0~0~-~(?(?!)a|b)~bbb~1~1~-~=~aaa~0~0~-~(?(R))*+~abcd~1~0~-~ab%7B3cd~ab%7B3cd~1~6~-~ab%7B3,cd~ab%7B3,cd~1~7~-~ab%7B3,4a%7Dcd~ab%7B3,4a%7Dcd~1~10~-~%7B4,5a%7Dbc~%7B4,5a%7Dbc~1~8~-~^(a(b))\1\g1\g%7B1%7D\g-1\g%7B-1%7D\g%7B-02%7DZ~ababababbbabZXXXX~1~13~1-2;2-2~(?:ab)?(?:ab)(?:ab)~abab~1~4~-~=~ababab~1~6~-~=~aba~0~0~-~()\Q\E*]~a[bc]d~5~5~5-4~([ab])...(?%3C=\1)z~a11az~1~5~1-1~=~b11bz~1~5~1-1~=~b11az~0~0~-~([ab])(\1)...(?%3C=\2)z~aa11az~1~6~1-1;2-2~(?%3CA%3E[ab])...(?%3C=\k%27A%27)z~a11az~1~5~1-1~=~b11bz~1~5~1-1~=~b11az~0~0~-~((\g+1X)?([ab]))+~aaXbbXa~1~7~5-7;5-6;7-7~(R?)%7B65%7D~(R?)%7B65%7D~1~0~1-0~(?i)^a+?x~aaa~0~0~-~(?i)^[^a]%7B3,%7D?x~bbb~0~0~-~=~cc~0~0~-~^X\S~X~0~0~-~^X\W~X~0~0~-~^X\')
+  stAll.append('H~X~0~0~-~^X\h~X~0~0~-~^X\V~X~0~0~-~^X\v~X~0~0~-~^X\h~XY~0~0~-~^X\V~X%0A~0~0~-~^X\v~XX~0~0~-~(?s)^X.+?~X~0~0~-~^X\R+?~XX~0~0~-~^X\H+?~X~0~0~-~^X\h+?~X~0~0~-~^X\V+?~X~0~0~-~=~X%0A~0~0~-~^X\D+?~X~0~0~-~=~X9~0~0~-~^X\S+?~X~0~0~-~=~X%0A~0~0~-~^X\W+?~X~0~0~-~=~XX~0~0~-~^X.+?Z~XY%0A~0~0~-~^X\R+?Z~X%0AX~0~0~-~=~X%0A%0D%0A~0~0~-~=~X%0A%0DY~0~0~-~=~X%0A%0AY~0~0~-~=~X%0A%0CY~0~0~-~^X\H+?Z~XY%09~0~0~-~=~XYY~0~0~-~^X\h+?Z~X%09%09~0~0~-~=~X%09Y~0~0~-~^X\V+?Z~XY%0A~0~0~-~=~XYY~0~0~-~^X\v+?Z~X%0A%0A~0~0~-~=~X%0AY~0~0~-~^X\D+?Z~XY9~0~0~-~=~XYY~0~0~-~^X\d+?Z~X99~0~0~-~=~X9Y~0~0~-~^X\S+?Z~XY%0A~0~0~-~=~XYY~0~0~-~^X\s+?Z~X%0A%0A~0~0~-~=~X%0AY~0~0~-~^X\W+?Z~X.A~0~0~-~=~X++~0~0~-~^X\w+?Z~Xa.~0~0~-~=~Xaa~0~0~-~(?s)^X.%7B1,3%7DZ~Xa.bd~0~0~-~^X\h+Z~X%09%09~0~0~-~=~X%09Y~0~0~-~^X\V+Z~XY%0A~0~0~-~=~XYY~0~0~-~^(b+|a)%7B1,2%7D?bc~bbc~1~3~1-1~^(b*|ba)%7B1,2%7D?bc~babc~1~4~1-2~=~bbabc~1~5~2-3~=~bababc~1~6~3-4~=~babab')
+  stAll.append('bc~0~0~-~=~babababc~0~0~-~(?(?=^))b~abc~2~2~-~(?(?=^)|)b~abc~2~2~-~(?(?=^)|^)b~bbc~1~1~-~=~abc~0~0~-~(?(1)^())+b~abc~2~2~u~(?(1)^()|^)+b~bbc~1~1~u~=~abc~0~0~-~(?(1)^()|^)*b~bbc~1~1~u~=~abc~2~2~u~=~xbc~2~2~u~(?(1)^a()|^a)+b~abc~1~2~u~=~bbc~0~0~-~(?(1)^|^(a))+b~abc~1~2~1-1~=~bbc~0~0~-~(?(1)^a()|^a)*b~abc~1~2~u~=~bbc~1~1~u~=~xbc~2~2~u~abc\rdef~abc%0Adef~0~0~-~(?%3C=(?=.(?%3C=x)))~bxyz~2~1~-~=~xyz~1~0~-~\A\s*(a|(?:[^`]%7B28500%7D)%7B4%7D)~a~1~1~1-1~\A\s*((?:[^`]%7B28500%7D)%7B4%7D|a)~a~1~1~1-1~(a)?a~manm~2~2~u~(?(DEFINE)(?%3Csneaky%3Eb\K))a(?=(?&sneaky))~zz~0~0~-~a|(?(DEFINE)(?%3Csneaky%3E\Ka))(?%3C=(?&sneaky))b~zz~0~0~-~a|(?(DEFINE)(?%3Csneaky%3E\K\Ga))(?%3C=(?&sneaky))b~ab~1~1~u~=~zz~0~0~-~[Aa]%7B2%7D~aabcd~1~2~-~(?i)A%7B2%7D~aabcd~1~2~-~[Aa]%7B2,3%7D~aabcd~1~2~-~(?%3Ethis line\s*((?R)|)\K)~this line this line this line~30~29~11-29~(\g%7B+1%7DZ|(A))+~BAAZCD~2~4~3-4;2-2~((foo)|(bar))*~fooba')
+  stAll.append('r~1~6~4-6;1-3;4-6~(?:(f)(o)(o)|(b)(a)(r))*~foobar~1~6~1-1;2-2;3-3;4-4;5-5;6-6~((Z)+|A)*~ZABCDEFG~1~2~2-2;1-1~a\z~a~1~1~-~(?:|(?0).)(?(R)|\z)~abcd~1~4~-~a?(?=bc|)d~bd~2~2~-~a?(?=bc|)\bd~bd~0~0~-~(((?%3C=123?456456|ABC)))(?%3C=\2)..~ABCDEFG~4~5~4-3;4-3~=~12345645678910~10~11~10-9;10-9~[^\S\W]%7B6%7D~.abc def..~0~0~-~a%7B\Q1\E,2%7D~xa%7B1,2%7Dx~2~7~-~=~xaax~0~0~-~a%7B\E1,2%7D~xa%7B1,2%7Dx~2~7~-~=~xaax~0~0~-~[a[]~[~1~1~-~[\Q\n\E]~\~1~1~-~=~n~1~1~-~=~%0A~0~0~-~=~Q~0~0~-~(a+)\1%7B2,%7D+\x00a~aaa%00a~1~5~1-1~=~xaaaaaa%00a~2~9~2-3~(a+)\1%7B2,%7D+\x1da~aaa%1Da~1~5~1-1~=~xaaaaaa%1Da~2~9~2-3~(?i)(a+)\1%7B2,%7D+\x00a~AaA%00a~1~5~1-1~(?i)(a+)\1%7B2,%7D+\x1ea~aAa%1Ea~1~5~1-1~A\KBC~_ABC_~3~4~-~(aa|a)%7B2,%7D+b~aab~1~3~2-2~=~aaaaab~1~6~5-5~=~aa~0~0~-~(aa|a|(?=b))%7B2,%7D+~aa~1~2~2-2~=~aab~1~2~3-2~')
+  stAll.split('~')
+  loop partNo = 1 to stAll.records() - 4 by 5
+    testNo += 1
+    loop x = partNo to partNo + 1                                 ! the pattern, then the text
+      st1.setValue(stAll.getLine(x))
+      if x = partNo and st1.getValue() = '=' then cycle.
+      stDec.free()
+      charNo = 1
+      loop while charNo <= st1.length()
+        if st1.sub(charNo, 1) = '%'
+          stDec.append(chr(instring(st1.sub(charNo + 1, 1), hexDigits, 1, 1) * 16 + instring(st1.sub(charNo + 2, 1), hexDigits, 1, 1) - 17))
+          charNo += 3
+        else
+          stDec.append(st1.sub(charNo, 1))
+          charNo += 1
+        end
+      end
+      if x = partNo
+        compiled = regex.compileRegex(stDec)
+      else
+        st.setValue(stDec)
+      end
+    end
+    matchPos = 0
+    matchEnd = 0
+    st1.free()
+    if compiled
+      matchPos = regex.findPos(st, 1)
+      if matchPos
+        get(regex.matchGroups, 1)
+        matchEnd = regex.matchGroups.endPos
+        loop groupNo = 2 to records(regex.matchGroups)
+          get(regex.matchGroups, groupNo)
+          if groupNo > 2 then st1.append(';').
+          if regex.matchGroups.startPos
+            st1.append(regex.matchGroups.startPos & '-' & regex.matchGroups.endPos)
+          else
+            st1.append('u')
+          end
+        end
+      end
+    end
+    if ~st1.length() then st1.setValue('-').
+    if compiled and matchPos = stAll.getLine(partNo + 2) and matchEnd = stAll.getLine(partNo + 3) and st1.getValue() = stAll.getLine(partNo + 4)
+       passCount += 1
+    else
+       errCount += 1
+       stPattern.setValue('1.22 65.' & testNo & ' published test Failed: ' & matchPos & ' ' & matchEnd & ' ' & st1.getValue() & ' ' & regex.lastError.getValue())
+       do TestFailed
+    end
+  end
+  dispose(stAll)
+  dispose(stDec)
+
+! TestFailed: stPattern holds the name of the test, the word Failed, and what was found
+TestFailed routine
+  LogIt(stPattern.getValue())
+  stop(stPattern.sub(1, stPattern.instring('Failed') + 5))
 
 logIt  procedure(string pTxt)
   code
