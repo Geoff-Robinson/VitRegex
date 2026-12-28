@@ -2,33 +2,13 @@
 ! VitRegex.inc - Powerful Regular Expression Engine for Clarion
 !
 ! Copyright (c) 2026 Geoff Robinson (vitessegr AT gmail DOT com)
-!
 ! written with some assistance from Claude and Gemini
 !
-! released under The MIT License (MIT)
+! Released under the MIT License - see LICENSE
+! Requires CapeSoft StringTheory
 !
-! Permission is hereby granted, free of charge, to any person obtaining a copy
-! of this software and associated documentation files (the "Software"), to deal
-! in the Software without restriction, including without limitation the rights
-! to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-! copies of the Software, and to permit persons to whom the Software is
-! furnished to do so, subject to the following conditions:
-!
-! The above copyright notice and this permission notice shall be included in
-! all copies or substantial portions of the Software.
-!
-! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-! IMPLIED, INCLUDING BUT not LIMITED to THE WARRANTIES OF MERCHANTABILITY,
-! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-! THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-! LIABILITY, WHETHER IN AN ACTION of CONTRACT, TORT OR OTHERWISE, ARISING
-! FROM, OUT of OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
-! IN THE SOFTWARE.
-!
-!===============================================================================
-! requires Capesoft's StringTheory
-!===============================================================================
-! 2026-12-28 version 1.22 - see version history in clw file or docs
+! Version 1.22. Release notes: CHANGELOG.md. Manual: docs/manual.
+! Earlier change notes from this header: docs/source-history.md
 !===============================================================================
 !
 ! QUEUE INDEXING CONVENTIONS
