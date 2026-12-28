@@ -15,6 +15,6 @@ The VitRegex manual by Geoff Robinson, one page per section.
 11. [Error Messages Reference](11-error-messages-reference.md)
 12. [Gemini Review of Optimisations](12-gemini-review-of-optimisations.md)
 13. [Gemini Review of Searching](13-gemini-review-of-searching.md)
-14. [Version History](../CHANGELOG.md)
+14. [Version History](../../CHANGELOG.md)
 
 [Appendices](appendices.md)
