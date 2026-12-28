@@ -1,5 +1,5 @@
 *.clw text eol=crlf
-*.inc text eol=crlf
+*.inc text eol=crlf linguist-language=Clarion
 *.txt text eol=crlf
 *.cwproj text eol=crlf
 *.sln text eol=crlf
