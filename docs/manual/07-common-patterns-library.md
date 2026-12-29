@@ -15,26 +15,26 @@ https://uibakery.io/regex-library
 Basic Email:
   pattern = '\w+@\w+\.\w+'
 
-Matches: 'user@example.com'
-Limitations: Doesn't handle all valid email formats
+  Matches: 'user@example.com'
+  Limitations: Doesn't handle all valid email formats
 
 Standard Email:
   pattern = '[\w.%+-]+@[\w.-]+\.[a-zA-Z]{{2,}'
 
-Matches: 'user.name+tag@example.co.uk'
-More comprehensive
+  Matches: 'user.name+tag@example.co.uk'
+  More comprehensive
 
 With Capture Groups:
   pattern = '([\w.%+-]+)@([\w.-]+\.[a-zA-Z]{{2,})'
 
-Group 1: Local part (before @)
-Group 2: Domain
+  Group 1: Local part (before @)
+  Group 2: Domain
 
 Named Groups:
   pattern = '(?<<local>[\w.%+-]+)@(?<<domain>[\w.-]+\.[a-zA-Z]{{2,})'
 
-Extract: regex.getNamedGroup('local')
-         regex.getNamedGroup('domain')
+  Extract: regex.getNamedGroup('local')
+           regex.getNamedGroup('domain')
 
 Example Usage:
   text.setValue('Contact: john.doe@example.com')
@@ -48,16 +48,16 @@ Complex Version:
    '^[a-z0-9!#$%&''*+/=?^_`{{|}~-]+(?:\.[a-z0-9!#$%&''*+/=?^_`{{|}~-]+)*@' & |
    '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
 
-Gemini tells me that this pattern is the official W3C recommendation for
-validating email addresses (based on the RFC 5322 specification). It is
-highly robust and correctly handles edge cases like special characters in
-the local part and complex domain structures. *
+  Gemini tells me that this pattern is the official W3C recommendation for
+  validating email addresses (based on the RFC 5322 specification). It is
+  highly robust and correctly handles edge cases like special characters in
+  the local part and complex domain structures. *
 
-* It is a common practical form of RFC 5322, not the W3C's own pattern. It
-  knows lower case only: put (?i) in front to accept capitals.
+  * It is a common practical form of RFC 5322, not the W3C's own pattern. It
+    knows lower case only: put (?i) in front to accept capitals.
 
-See "8.1 Email Address Validation" in Section 8 PRACTICAL USAGE EXAMPLES for
-implementation discussion on this.
+  See "8.1 Email Address Validation" in Section 8 PRACTICAL USAGE EXAMPLES for
+  implementation discussion on this.
 ```
 
 ## 7.2 Phone Numbers
@@ -74,45 +74,45 @@ US Phone - With Parentheses:
 US Phone - Optional Country Code:
   pattern = '(\+1\s?)?\(?\d{{3}\)?[\s.-]?\d{{3}[\s.-]?\d{{4}'
 
-Matches: '555-123-4567'
-         '(555) 123-4567'
-         '+1 555-123-4567'
-         '5551234567'
+  Matches: '555-123-4567'
+           '(555) 123-4567'
+           '+1 555-123-4567'
+           '5551234567'
 
 With Capture Groups:
   pattern = '(?<<area>\d{{3})-(?<<prefix>\d{{3})-(?<<line>\d{{4})'
 
-Extract parts:
-  area   = regex.getNamedGroup('area')
-  prefix = regex.getNamedGroup('prefix')
-  line   = regex.getNamedGroup('line')
+  Extract parts:
+    area   = regex.getNamedGroup('area')
+    prefix = regex.getNamedGroup('prefix')
+    line   = regex.getNamedGroup('line')
 
 International Format:
   pattern = '\+\d{{1,3}(?:[\s.-]?\(?\d{{1,4}\)?){{2,6}'
 
-Handles various international formats
+  Handles various international formats
 
 International Phone - Rough:
   pattern = '\+?\d[\d\s\-\(\)]{{7,}'
 
-Matches most international phone numbers loosely
+  Matches most international phone numbers loosely
 
 NZ/AU Format:
   pattern = '0800[\s\-]?\d{{3}[\s\-]?\d{{3,4}|04\d{{2}[\s\-]?\d{{3}[\s\-]?\d{{3}|' & |
             '0\d{{1,2}[\s\-]?\d{{3,4}[\s\-]?\d{{3,4}'
 
-Matches: '09 123 4567', '021-555-1234', '0412 345 678', '0800 123 456'
-(the 0800 alternative comes first: the general one alone would match only
-'00 123 456' of an 0800 number)
+  Matches: '09 123 4567', '021-555-1234', '0412 345 678', '0800 123 456'
+  (the 0800 alternative comes first: the general one alone would match only
+  '00 123 456' of an 0800 number)
 
 Normalization Example:
   text.setValue('My number is (555) 123-4567')
   pattern = '\((\d{{3})\)\s?(\d{{3})-(\d{{4})'
 
-if regex.match(text, pattern, 1)
-  normalized = regex.getGroup(1) & regex.getGroup(2) & regex.getGroup(3)
-  ! Result: '5551234567'
-end
+  if regex.match(text, pattern, 1)
+    normalized = regex.getGroup(1) & regex.getGroup(2) & regex.getGroup(3)
+    ! Result: '5551234567'
+  end
 ```
 
 ## 7.3 URLs
@@ -130,10 +130,10 @@ URL with Path:
 Complete URL:
   pattern = '(https?://)?([\w.-]+)(\.[\w.]+)(/[\w./?=&-]*)?'
 
-Group 1: Protocol (optional)
-Group 2: Domain name
-Group 3: TLD
-Group 4: Path (optional)
+  Group 1: Protocol (optional)
+  Group 2: Domain name
+  Group 3: TLD
+  Group 4: Path (optional)
 
 Named Groups:
   pattern = '(?<<protocol>https?://)?(?<<domain>[\w.-]+)' & |
@@ -143,12 +143,12 @@ Extract URL Components:
   text.setValue('Visit https://www.example.com/page?id=123')
   pattern = '(https?://)?([\w.-]+)(\.[\w.]+)(/[\w./?=&-]*)?'
 
-if regex.match(text, pattern, 1)
-  protocol = regex.getGroup(1)  ! 'https://'
-  domain   = regex.getGroup(2)  ! 'www.example'
-  tld      = regex.getGroup(3)  ! '.com'
-  path     = regex.getGroup(4)  ! '/page?id=123'
-end
+  if regex.match(text, pattern, 1)
+    protocol = regex.getGroup(1)  ! 'https://'
+    domain   = regex.getGroup(2)  ! 'www.example'
+    tld      = regex.getGroup(3)  ! '.com'
+    path     = regex.getGroup(4)  ! '/page?id=123'
+  end
 
 Full URL (comprehensive character set):
   pattern = 'https?://[\w\-._~:/?#\[\]@!$&''()*+,;=%]+'
@@ -156,7 +156,7 @@ Full URL (comprehensive character set):
 Domain Only:
   pattern = '(?<<=://)([\w.-]+)'
 
-Extracts just domain name using lookbehind
+  Extracts just domain name using lookbehind
 ```
 
 ## 7.4 Dates and Times
@@ -179,14 +179,14 @@ You can add a little validation:
 Date - With Validation:
   pattern = '(0[1-9]|1[0-2])/(0[1-9]|[12]\d|3[01])/\d{{4}'
 
-Validates: Month 01-12, Day 01-31
+  Validates: Month 01-12, Day 01-31
 
 Date - Multiple Formats:
   pattern = '\d{{1,2}[-/]\d{{1,2}[-/]\d{{2,4}'
 
-Matches: '12/25/2024'
-         '12-25-24'
-         '1/1/2024'
+  Matches: '12/25/2024'
+           '12-25-24'
+           '1/1/2024'
 
 UK Date (DD/MM/YYYY or DD-MM-YYYY):
   pattern = '\d{{1,2}[\/\-]\d{{1,2}[\/\-]\d{{2,4}'
@@ -194,10 +194,10 @@ UK Date (DD/MM/YYYY or DD-MM-YYYY):
 Date with Named Groups:
   pattern = '(?<<month>\d{{2})/(?<<day>\d{{2})/(?<<year>\d{{4})'
 
-Extract:
-  month = regex.getNamedGroup('month')
-  day   = regex.getNamedGroup('day')
-  year  = regex.getNamedGroup('year')
+  Extract:
+    month = regex.getNamedGroup('month')
+    day   = regex.getNamedGroup('day')
+    year  = regex.getNamedGroup('year')
 
 Time - 24 Hour:
   pattern = '(?:[01]\d|2[0-3]):[0-5]\d'
@@ -226,19 +226,19 @@ Date Conversion Example:
   ! Result: 'Date: 12/25/2024'
 ```
 
-Jane's date matcher from ClarionHub
+Jane's date matcher from ClarionHub\
 see: https://clarionhub.com/t/stringtheory-regex-help-finding-date-in-text/8689
 
 ```
-pattern = '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?' & |
-          '|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|'   & |
-          'Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
+  pattern = '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?' & |
+            '|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|'   & |
+            'Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
 
-actually this is an interesting example as Jane actually gave two regex patterns:
+  actually this is an interesting example as Jane actually gave two regex patterns:
 
-'\d{{1,2}\/\d{{1,2}\/\d{{2,4}'
+  '\d{{1,2}\/\d{{1,2}\/\d{{2,4}'
 
-'\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
+  '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b'
 ```
 
 we can combine the two into one regex using the alternation operator (\|). It is best
@@ -249,22 +249,22 @@ out of order and keeps everything neatly contained as two distinct options...
 and then do a test to find all matches:
 
 ```
-stPattern.setValue('(?:\d{{1,2}\/\d{{1,2}\/\d{{2,4})|(?:\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|' & |
-                   'Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|' &|
-                   'Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b)')
+  stPattern.setValue('(?:\d{{1,2}\/\d{{1,2}\/\d{{2,4})|(?:\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|' & |
+                     'Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|' &|
+                     'Nov(?:ember)?|Dec(?:ember)?)\s+\d{{1,2}(?:st|nd|rd|th)?(?:,\s*)?\s+\d{{4}\b)')
 
-if ~regex.compileRegex(stPattern) then stop('compile failed : ' & regex.lasterror.getValue()); <error handling>.
+  if ~regex.compileRegex(stPattern) then stop('compile failed : ' & regex.lasterror.getValue()); <error handling>.
 
-st.setValue('and neither 1/3/2026 extracts the date submitted as either Sep 10, 2025 or October 16th, 2025 or 09/10/2025.')
+  st.setValue('and neither 1/3/2026 extracts the date submitted as either Sep 10, 2025 or October 16th, 2025 or 09/10/2025.')
 
-matches = regex.matchAll(st) ! uses pre-compiled regex pattern
-st.join('" , "')             ! combine the matched dates from the lines queue into the main string
-st.enclose('"','"')          ! quotes at start and end
-if matches = 4 and st.getValue() = '"1/3/2026" , "Sep 10, 2025" , "October 16th, 2025" , "09/10/2025"'
-  stop('happy days')
-else
-  stop('test failed')
-end
+  matches = regex.matchAll(st) ! uses pre-compiled regex pattern
+  st.join('" , "')             ! combine the matched dates from the lines queue into the main string
+  st.enclose('"','"')          ! quotes at start and end
+  if matches = 4 and st.getValue() = '"1/3/2026" , "Sep 10, 2025" , "October 16th, 2025" , "09/10/2025"'
+    stop('happy days')
+  else
+    stop('test failed')
+  end
 ```
 
 ## 7.5 Credit Cards
@@ -280,10 +280,10 @@ Mastercard:
   pattern = '5[1-5]\d{{14}'
   or:      '5[1-5]\d{{2}-?\d{{4}-?\d{{4}-?\d{{4}'
 
-actually Mastercard expanded their BIN range a few years ago and they now
-also use the 2221-2720 range.
+  actually Mastercard expanded their BIN range a few years ago and they now
+  also use the 2221-2720 range.
 
-Updated Pattern: '5[1-5]\d{{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d{{2}|7[01]\d|720)\d{{12}'
+  Updated Pattern: '5[1-5]\d{{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d{{2}|7[01]\d|720)\d{{12}'
 
 American Express:
   pattern = '3[47]\d{{13}'
@@ -292,18 +292,18 @@ American Express:
 Any 16-digit Card (format only):
   pattern = '\d{{4}[\s-]?\d{{4}[\s-]?\d{{4}[\s-]?\d{{4}'
 
-Matches format, but doesn't validate Luhn algorithm
+  Matches format, but doesn't validate Luhn algorithm
 
 Extract Card Number:
   text.setValue('Card: 4111-1111-1111-1111')
   pattern = '(\d{{4})-?(\d{{4})-?(\d{{4})-?(\d{{4})'
 
-if regex.match(text, pattern, 1)
-  ! Normalize: remove separators
-  card = regex.getGroup(1) & regex.getGroup(2) & |
-         regex.getGroup(3) & regex.getGroup(4)
-  ! Result: '4111111111111111'
-end
+  if regex.match(text, pattern, 1)
+    ! Normalize: remove separators
+    card = regex.getGroup(1) & regex.getGroup(2) & |
+           regex.getGroup(3) & regex.getGroup(4)
+    ! Result: '4111111111111111'
+  end
 
 Mask Card Number:
   text.setValue('4111-1111-1111-1111')
@@ -328,12 +328,12 @@ IPv4 - With Validation:
   pattern = '(25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)(\.' & |
             '(25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)){{3}'
 
-Checks that each octet is 0-255. In a longer text it can still match a part
-of a wrong address: 256.1.1.1 gives 56.1.1.1. To prevent that, put (?<![\d.])
-in front of the pattern and (?![\d.]) behind it. In Clarion:
+  Checks that each octet is 0-255. In a longer text it can still match a part
+  of a wrong address: 256.1.1.1 gives 56.1.1.1. To prevent that, put (?<![\d.])
+  in front of the pattern and (?![\d.]) behind it. In Clarion:
 
-pattern = '(?<<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)\.){{3}' & |
-          '(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)(?![\d.])'
+    pattern = '(?<<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)\.){{3}' & |
+              '(?:25[0-5]|2[0-4]\d|1\d{{2}|[1-9]?\d)(?![\d.])'
 
 IPv4 - Non-capturing (0-255 per octet, leading zeros allowed):
   pattern = '(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.)'  & |
@@ -342,19 +342,19 @@ IPv4 - Non-capturing (0-255 per octet, leading zeros allowed):
 IPv4 - With Groups:
   pattern = '(\d{{1,3})\.(\d{{1,3})\.(\d{{1,3})\.(\d{{1,3})'
 
-Extract octets:
-  octet1 = regex.getGroup(1)
-  octet2 = regex.getGroup(2)
-  octet3 = regex.getGroup(3)
-  octet4 = regex.getGroup(4)
+  Extract octets:
+    octet1 = regex.getGroup(1)
+    octet2 = regex.getGroup(2)
+    octet3 = regex.getGroup(3)
+    octet4 = regex.getGroup(4)
 
 Private IP Ranges:
   pattern = '(10\.\d{{1,3}\.\d{{1,3}\.\d{{1,3})|' & |
             '(172\.(1[6-9]|2\d|3[01])\.\d{{1,3}\.\d{{1,3})|' & |
             '(192\.168\.\d{{1,3}\.\d{{1,3})'
 
-Matches: 10.x.x.x, 172.16-31.x.x, 192.168.x.x
-(put (?<<![\d.])(?: in front and )(?![\d.]) behind, or 110.1.2.3 gives 10.1.2.3)
+  Matches: 10.x.x.x, 172.16-31.x.x, 192.168.x.x
+  (put (?<<![\d.])(?: in front and )(?![\d.]) behind, or 110.1.2.3 gives 10.1.2.3)
 
 IPv6 - Basic:
   pattern = '([0-9a-fA-F]{{1,4}:){{7}[0-9a-fA-F]{{1,4}'
@@ -366,7 +366,7 @@ IPv6 - Simplified:
 IP in URL:
   pattern = '(?<<=://)\d{{1,3}\.\d{{1,3}\.\d{{1,3}\.\d{{1,3}'
 
-Extract IP from: 'http://192.168.1.1/page'
+  Extract IP from: 'http://192.168.1.1/page'
 ```
 
 ## 7.7 HTML/XML Tags
@@ -376,7 +376,7 @@ Basic Tag:
   pattern = '<<\w+>'
   Matches: '<div>', '<span>', '<p>'
 
-Note: In Clarion string literals, << represents a single < character.
+  Note: In Clarion string literals, << represents a single < character.
 
 Opening Tag (with optional attributes):
   pattern = '<<[A-Za-z][A-Za-z0-9]*(?:\s[^>]*)?>'
@@ -389,7 +389,7 @@ Opening and Closing Pair:
   pattern = '<<(\w+)>.*?<</\1>'
   Matches: '<div>content</div>'
 
-Note: Uses backreference \1 to match same tag name
+  Note: Uses backreference \1 to match same tag name
 
 Tag with Attributes:
   pattern = '<<\w+[^>]*>'
@@ -398,20 +398,20 @@ Tag with Attributes:
 Extract Tag Name:
   pattern = '<<(\w+)[^>]*>'
 
-Group 1: Tag name
+  Group 1: Tag name
 
 Extract Attribute Value:
   pattern = 'class="([^"]*)"'
 
-Group 1: Class value
+  Group 1: Class value
 
 Complete Tag Pattern (Named Groups):
   pattern = '<<(?<<tag>\w+)(?<<attrs>[^>]*)>(?<<content>.*?)<</\k<<tag>>'
 
-Named Groups:
-  tag     = Tag name
-  attrs   = Attributes
-  content = Content
+  Named Groups:
+    tag     = Tag name
+    attrs   = Attributes
+    content = Content
 
 HTML Comment:
   pattern = '<<!--[\s\S]*?-->'
@@ -424,7 +424,7 @@ Remove All Tags:
 Extract All Links:
   pattern = '<<a\s+[^>]*href="([^"]*)"[^>]*>'
 
-Find all <a> tags and extract href values
+  Find all <a> tags and extract href values
 
 Self-Closing Tags:
   pattern = '<<\w+[^>]*/>'
@@ -456,31 +456,31 @@ Filename Only:
 Filename Without Extension:
   pattern = '[^\\/]+(?=\.[^\\/]*$)'
 
-Matches the name part before the last extension
+  Matches the name part before the last extension
 
 File Extension:
   pattern = '\.(\w+)$'
 
-Group 1: Extension
+  Group 1: Extension
 
-Example:
-  text.setValue('file.txt')
-  if regex.match(text, '\.(\w+)$', 1)
-    ext = regex.getGroup(1)  ! 'txt'
-  end
+  Example:
+    text.setValue('file.txt')
+    if regex.match(text, '\.(\w+)$', 1)
+      ext = regex.getGroup(1)  ! 'txt'
+    end
 
 File Extension - Using \K (extension only, no dot):
   pattern = '\.\K\w+$'
 
-Returns 'txt' not '.txt'
+  Returns 'txt' not '.txt'
 
 Path Components:
   pattern = '(?<<drive>[A-Z]:)?(?<<path>.*\\)?(?<<name>[\w\s.-]+)$'
 
-Extract:
-  drive = regex.getNamedGroup('drive')  ! 'C:'
-  path  = regex.getNamedGroup('path')   ! '\folder\subfolder\'
-  name  = regex.getNamedGroup('name')   ! 'file.txt'
+  Extract:
+    drive = regex.getNamedGroup('drive')  ! 'C:'
+    path  = regex.getNamedGroup('path')   ! '\folder\subfolder\'
+    name  = regex.getNamedGroup('name')   ! 'file.txt'
 
 Change Extension:
   text.setValue('document.doc')
@@ -490,9 +490,9 @@ Change Extension:
 Extract Directory:
   pattern = '^(.*\\)'
 
-Group 1: Directory path
+  Group 1: Directory path
 
-Example: 'C:\Folder\File.txt' -> 'C:\Folder\'
+  Example: 'C:\Folder\File.txt' -> 'C:\Folder\'
 ```
 
 ## 7.9 Numbers
@@ -577,8 +577,8 @@ C-style block comment:
   pattern = '/\*[\s\S]*?\*/'
   Matches: '/* multi-line comment */'
 
-Note: [\s\S] also matches line ends, so a comment over many lines is found
-whole, without the dot-all mode (?s).
+  Note: [\s\S] also matches line ends, so a comment over many lines is found
+  whole, without the dot-all mode (?s).
 
 HTML comment:
   pattern = '<<!--[\s\S]*?-->'
@@ -586,7 +586,7 @@ HTML comment:
 Extract content between XML tags:
   pattern = '<<tagname>([^<<]*)<</tagname>'
 
-Replace tagname with the actual tag name sought.
+  Replace tagname with the actual tag name sought.
 
 Trailing whitespace (for cleanup):
   text.setValue(source)
@@ -595,16 +595,16 @@ Trailing whitespace (for cleanup):
 Strip blank lines:
   regex.replace(text, '(\r?\n){{2,}', '<13,10>', 1)
 
-! Removes the empty lines: two or more line ends in a row become one.
-! (A line that holds only spaces, or an empty first line, stays.)
-! To keep a single blank line instead:
-!   regex.replace(text, '(\r?\n){{3,}', '<13,10,13,10>', 1)
+  ! Removes the empty lines: two or more line ends in a row become one.
+  ! (A line that holds only spaces, or an empty first line, stays.)
+  ! To keep a single blank line instead:
+  !   regex.replace(text, '(\r?\n){{3,}', '<13,10,13,10>', 1)
 
 Extract key=value pairs:
   pattern = '(\w+)\s*=\s*([^\r\n]+)'
 
-Group 1: Key
-Group 2: Value
+  Group 1: Key
+  Group 2: Value
 ```
 
 ## 7.12 Using \\k in Patterns
@@ -617,28 +617,28 @@ See section 5.8 for full details.
 Extract value after a label (label not included in result):
   pattern = 'Label:\s*\K.+'
 
-Example: 'Error: file not found' with pattern 'Error:\s*\K.+'
-         Returns: 'file not found'
+  Example: 'Error: file not found' with pattern 'Error:\s*\K.+'
+           Returns: 'file not found'
 
 Extract file extension without the dot:
   pattern = '\.\K\w+$'
 
-Example: 'archive.tar.gz' -> 'gz'
+  Example: 'archive.tar.gz' -> 'gz'
 
 Extract method name after dot operator:
   pattern = '\.\K[A-Za-z_]\w*'
 
-Example: 'obj.getValue()' -> 'getValue'
+  Example: 'obj.getValue()' -> 'getValue'
 
 Extract value inside brackets without the brackets:
   pattern = '\(\K[^)]+(?=\))'
 
-Example: 'func(arg1)' -> 'arg1'
+  Example: 'func(arg1)' -> 'arg1'
 
 Extract text after last separator:
   pattern = '.*[/\\]\K[^/\\]+'
 
-Example: 'C:\path\to\file.txt' -> 'file.txt'
+  Example: 'C:\path\to\file.txt' -> 'file.txt'
 ```
 
 ## 7.13 Validation Patterns
@@ -654,7 +654,7 @@ A fixed STRING is filled with spaces, and they are part of the text that is
 searched. Use clip() when the pattern ends in $ or \\z:
 
 ```
-if regex.findPos(clip(myString), '^\d+$', 1)
+  if regex.findPos(clip(myString), '^\d+$', 1)
 
 Integer in range 1-9999:
   pattern = '^[1-9]\d{{0,3}$'
@@ -677,7 +677,7 @@ Starts with a letter:
 No leading or trailing spaces:
   pattern = '^\S.*\S$|^\S$'
 
-Note: The second alternative handles single-character inputs.
+  Note: The second alternative handles single-character inputs.
 
 Non-empty (at least one non-space character):
   pattern = '\S'
@@ -685,5 +685,5 @@ Non-empty (at least one non-space character):
 Fixed-length string (exactly N characters):
   pattern = '^.{{N}$'  ! where N is the required length
 
-Example for exactly 8 characters: '^.{{8}$'
+  Example for exactly 8 characters: '^.{{8}$'
 ```

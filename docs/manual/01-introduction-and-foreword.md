@@ -1,8 +1,8 @@
 # 1. Introduction and Foreword
 
 I think it may have been Clarion 5 that introduced match() and strPos()
-into the Clarion language and with those commands Regular Expressions - regex
-- were now available to Clarion programmers.
+into the Clarion language and with those commands Regular Expressions - regex -
+were now available to Clarion programmers.
 
 Well, kind of.
 
@@ -20,14 +20,14 @@ coming up with further ways to optimise the code and kept stumbling across
 You typically see Clarion code something like:
 
 ```
-loop x = 1 to size(myString)
+  loop x = 1 to size(myString)
 ```
 
 but with a regex engine you often have to go one \*past\* the end of the string,
 so:
 
 ```
-loop x = 1 to size(myString)+1
+  loop x = 1 to size(myString)+1
 ```
 
 to allow for zero-width assertions (^, \\b, \\B)
@@ -74,33 +74,33 @@ Clarion ecosystem.
 
 Features:
 
-Complete regex syntax - Character classes, quantifiers, groups, alternation, backreferences
-Advanced patterns - Named groups, lookahead/lookbehind, atomic groups, inline modifiers
-Blazing fast - Literal prefix optimization, bitmap character classes (O(1) lookup), smart
-required token analysis
-Versatile operations - Match, MatchAll, Split, Replace with group substitutions
-Battle-tested - 150+ unit tests plus stress testing suite
-Well-documented - Comprehensive guide with examples and pattern library
-Free & open - MIT License
+- Complete regex syntax - Character classes, quantifiers, groups, alternation, backreferences
+- Advanced patterns - Named groups, lookahead/lookbehind, atomic groups, inline modifiers
+- Blazing fast - Literal prefix optimization, bitmap character classes (O(1) lookup), smart
+  required token analysis
+- Versatile operations - Match, MatchAll, Split, Replace with group substitutions
+- Battle-tested - 150+ unit tests plus stress testing suite
+- Well-documented - Comprehensive guide with examples and pattern library
+- Free & open - MIT License
 
 Perfect for:
 
-Data validation (emails, phones, URLs, credit cards)
-Log file parsing and analysis
-Text extraction and transformation
-Input sanitization
-CSV/TSV processing
+- Data validation (emails, phones, URLs, credit cards)
+- Log file parsing and analysis
+- Text extraction and transformation
+- Input sanitization
+- CSV/TSV processing
 
 Simple to use:
 
+```
 regex VitRegex
 text  StringTheory
 
-```
-text.setValue('Error: 404 at line 123')
-if regex.Match(text, 'ERROR:(\d+)')  *
-  errorCode = regex.GetGroup(1)  ! Returns '404'
-end
+  text.setValue('Error: 404 at line 123')
+  if regex.Match(text, 'ERROR:(\d+)')  *
+    errorCode = regex.GetGroup(1)  ! Returns '404'
+  end
 ```
 
 Download now and bring the power of regular expressions to your Clarion projects!
@@ -143,13 +143,13 @@ Looking through the code carefully, I don't see any actual concerns.
 
 The code appears well-designed with:
 
-Proper queue indexing conventions (consistently documented and followed)
-Good error handling and boundary checks
-Memory management via object pooling
-Recursion depth guard
-Correct zero-width match handling in Split and Replace
-Proper cleanup at all return points (e.g., lowerText returned to pool)
-Bitmap optimizations correctly implemented
+- Proper queue indexing conventions (consistently documented and followed)
+- Good error handling and boundary checks
+- Memory management via object pooling
+- Recursion depth guard
+- Correct zero-width match handling in Split and Replace
+- Proper cleanup at all return points (e.g., lowerText returned to pool)
+- Bitmap optimizations correctly implemented
 
 Your CompileRegex coalescing ensures shallow recursion depths.
 
@@ -195,6 +195,6 @@ anyway I hope VitRegex serves you well.
 
 Cheers
 
-Geoff Robinson
-5th March 2026
+Geoff Robinson\
+5th March 2026\
 vitessegr AT gmail DOT com

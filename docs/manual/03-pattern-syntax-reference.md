@@ -8,11 +8,11 @@
 Any character in a pattern that is not a metacharacter matches itself. A
 sequence of literal characters matches that exact sequence in the text:
 
-Pattern   Matches
--------   -----------------------------------------
-hello     The exact text: hello
-abc123    The exact text: abc123
-Hello!    The exact text: Hello! (case sensitive by default)
+  Pattern   Matches
+  -------   -----------------------------------------
+  hello     The exact text: hello
+  abc123    The exact text: abc123
+  Hello!    The exact text: Hello! (case sensitive by default)
 ```
 
 ### Metacharacters
@@ -21,16 +21,16 @@ Hello!    The exact text: Hello! (case sensitive by default)
 The following characters have special meaning in a regex pattern. To match
 them literally, precede them with a backslash:
 
-. ^ $ * + ? { } [ ] | ( ) \
+  . ^ $ * + ? { } [ ] | ( ) \
 
 Examples of escaping metacharacters:
 
-Pattern   Matches
--------   -----------------------------------------
-\d+\.\d+  A decimal number such as: 3.14159
-\$\d+     A dollar amount such as: $42
-\(foo\)   The literal text: (foo)
-1\+1      The literal text: 1+1
+  Pattern   Matches
+  -------   -----------------------------------------
+  \d+\.\d+  A decimal number such as: 3.14159
+  \$\d+     A dollar amount such as: $42
+  \(foo\)   The literal text: (foo)
+  1\+1      The literal text: 1+1
 ```
 
 THE DOT (.)
@@ -39,10 +39,10 @@ THE DOT (.)
 A dot matches any single character except a line break (CR or LF, ASCII 13
 and 10). In dot-all mode (?s), a dot matches them too:
 
-Pattern   Matches
--------   -----------------------------------------
-a.c       'abc', 'a1c', 'a c', 'a-c', etc.
-.+        One or more of any character but a line break
+  Pattern   Matches
+  -------   -----------------------------------------
+  a.c       'abc', 'a1c', 'a c', 'a-c', etc.
+  .+        One or more of any character but a line break
 ```
 
 ### Consecutive Literals Are Merged
@@ -63,14 +63,14 @@ defined inside the brackets.
 ### Basic Classes
 
 ```
-Pattern      Matches
--------      -----------------------------------------------
-[abc]        A single character: a, b, or c
-[0-9]        A single digit: 0 through 9
-[a-z]        A lowercase letter
-[A-Z]        An uppercase letter
-[a-zA-Z]     Any letter, upper or lower case
-[a-zA-Z0-9_] Any word character (same as \w)
+  Pattern      Matches
+  -------      -----------------------------------------------
+  [abc]        A single character: a, b, or c
+  [0-9]        A single digit: 0 through 9
+  [a-z]        A lowercase letter
+  [A-Z]        An uppercase letter
+  [a-zA-Z]     Any letter, upper or lower case
+  [a-zA-Z0-9_] Any word character (same as \w)
 
 Note that special characters generally lose their meaning inside a
 character class so:
@@ -83,11 +83,11 @@ character class so:
 A caret ^ immediately after the opening bracket negates the class,
 it matches any character NOT in the set:
 
-Pattern    Matches
--------    -----------------------------------------------
-[^abc]     Any character except a, b, or c
-[^0-9]     Any character that is not a digit
-[^\r\n]    Any character that is not a CR or LF
+  Pattern    Matches
+  -------    -----------------------------------------------
+  [^abc]     Any character except a, b, or c
+  [^0-9]     Any character that is not a digit
+  [^\r\n]    Any character that is not a CR or LF
 ```
 
 ### Combining Ranges and Escapes Inside Classes
@@ -99,23 +99,23 @@ Escape sequences such as \d, \w, \s, \h and \v, and their negated forms \D, \W,
 error there. Any other letter or digit after a \ that has no meaning in a class
 is a compile error too, as outside a class (\b inside a class is a backspace):
 
-Pattern         Matches
--------         -----------------------------------------------
-[\d\w]          Any digit or word character
-[a-f0-9]        A hexadecimal digit
-[\x41-\x5A]     Uppercase ASCII letters A-Z (via hex codes)
-[\d\s]          A digit or whitespace character
-[^\d\s]         Anything that is not a digit and not whitespace
+  Pattern         Matches
+  -------         -----------------------------------------------
+  [\d\w]          Any digit or word character
+  [a-f0-9]        A hexadecimal digit
+  [\x41-\x5A]     Uppercase ASCII letters A-Z (via hex codes)
+  [\d\s]          A digit or whitespace character
+  [^\d\s]         Anything that is not a digit and not whitespace
 
 Tip: to match a literal '-' or ']', place them carefully:
 
-[-abc]          Matches '-', 'a', 'b', or 'c' (hyphen at the start).
-[abc-]          Matches 'a', 'b', 'c', or '-' (hyphen at the end).
-[\d-/]          Matches a digit, '-' or '/' (a hyphen after a set such as
-                \d or [:alpha:] is an ordinary character).
-[][]            Matches ']' or '[' (closing bracket at the start).
-[^[]            Matches anything except '[' (inside a class '[' is an
-                ordinary character, unless it opens a POSIX name).
+  [-abc]          Matches '-', 'a', 'b', or 'c' (hyphen at the start).
+  [abc-]          Matches 'a', 'b', 'c', or '-' (hyphen at the end).
+  [\d-/]          Matches a digit, '-' or '/' (a hyphen after a set such as
+                  \d or [:alpha:] is an ordinary character).
+  [][]            Matches ']' or '[' (closing bracket at the start).
+  [^[]            Matches anything except '[' (inside a class '[' is an
+                  ordinary character, unless it opens a POSIX name).
 ```
 
 ### Posix Character Classes
@@ -125,20 +125,20 @@ VitRegex supports (from version 1.05 onwards) standard POSIX character
 classes inside bracket expressions. These must be enclosed in their own
 set of brackets within the character class.
 
-[[:digit:]]     Matches any digit (equivalent to [0-9] or \d)
-[[:alpha:]]     Matches any letter (equivalent to [a-zA-Z])
-[[:alnum:]]     Matches any letter or digit (equivalent to [a-zA-Z0-9])
-[[:space:]]     Matches any whitespace character (equivalent to \s)
-[[:blank:]]     Matches space or tab characters only
-[[:lower:]]     Matches any lowercase letter (equivalent to [a-z])
-[[:upper:]]     Matches any uppercase letter (equivalent to [A-Z])
-[[:xdigit:]]    Matches any hexadecimal digit (equivalent to [0-9A-Fa-f])
-[[:punct:]]     Matches any punctuation character
-[[:word:]]      Matches any word character (equivalent to \w)
-[[:cntrl:]]     Matches any control character (codes 0 to 31, and 127)
-[[:graph:]]     Matches any visible ASCII character (codes 33 to 126)
-[[:print:]]     Matches any visible ASCII character or a space (32 to 126)
-[[:ascii:]]     Matches any ASCII character (codes 0 to 127)
+  [[:digit:]]     Matches any digit (equivalent to [0-9] or \d)
+  [[:alpha:]]     Matches any letter (equivalent to [a-zA-Z])
+  [[:alnum:]]     Matches any letter or digit (equivalent to [a-zA-Z0-9])
+  [[:space:]]     Matches any whitespace character (equivalent to \s)
+  [[:blank:]]     Matches space or tab characters only
+  [[:lower:]]     Matches any lowercase letter (equivalent to [a-z])
+  [[:upper:]]     Matches any uppercase letter (equivalent to [A-Z])
+  [[:xdigit:]]    Matches any hexadecimal digit (equivalent to [0-9A-Fa-f])
+  [[:punct:]]     Matches any punctuation character
+  [[:word:]]      Matches any word character (equivalent to \w)
+  [[:cntrl:]]     Matches any control character (codes 0 to 31, and 127)
+  [[:graph:]]     Matches any visible ASCII character (codes 33 to 126)
+  [[:print:]]     Matches any visible ASCII character or a space (32 to 126)
+  [[:ascii:]]     Matches any ASCII character (codes 0 to 127)
 
 A name that is not in this list is a compile error. A ^ straight after
 the first colon negates the name: [[:^digit:]] matches any character
@@ -150,8 +150,8 @@ To match a [ itself in a class such as [[=>=], write it as \[ .
 
 POSIX classes can be freely mixed with other characters or ranges:
 
-[A-Z[:digit:]_] Matches an uppercase letter, a digit, or an underscore.
-[^[:space:]]    Matches any non-whitespace character.
+  [A-Z[:digit:]_] Matches an uppercase letter, a digit, or an underscore.
+  [^[:space:]]    Matches any non-whitespace character.
 
 POSIX character classes were added to VitRegex for backwards compatibility
 with other tools so if users are copying and pasting complex patterns from
@@ -178,28 +178,28 @@ sequence, character class, or group) must or may repeat.
 ### Basic Quantifiers
 
 ```
-Quantifier  Meaning
-----------  ---------------------------------------------------
-*           0 or more times (greedy)
-+           1 or more times (greedy)
-?           0 or 1 time    (greedy)
-{n}         Exactly n times
-{n,}        At least n times
-{n,m}       Between n and m times, inclusive
-{,m}        At most m times
+  Quantifier  Meaning
+  ----------  ---------------------------------------------------
+  *           0 or more times (greedy)
+  +           1 or more times (greedy)
+  ?           0 or 1 time    (greedy)
+  {n}         Exactly n times
+  {n,}        At least n times
+  {n,m}       Between n and m times, inclusive
+  {,m}        At most m times
 
 Blanks may stand next to a brace or the comma: {2, 4} is {2,4}.
 
 Examples:
 
-Pattern     Matches
--------     -----------------------------------------------
-\d*         Zero or more digits (including empty string)
-\d+         One or more digits: 1, 42, 999
-colou?r     Either: colour  or  color
-\d{4}       Exactly four digits: 2026
-\d{2,4}     Two, three, or four digits
-.{1,100}    One to one hundred characters, but no line breaks
+  Pattern     Matches
+  -------     -----------------------------------------------
+  \d*         Zero or more digits (including empty string)
+  \d+         One or more digits: 1, 42, 999
+  colou?r     Either: colour  or  color
+  \d{4}       Exactly four digits: 2026
+  \d{2,4}     Two, three, or four digits
+  .{1,100}    One to one hundred characters, but no line breaks
 ```
 
 GREEDY vs LAZY vs POSSESSIVE
@@ -211,31 +211,31 @@ to satisfy it:
 Greedy (default): Match as many characters as possible, then backtrack if
 the overall match requires it. This is the standard mode.
 
-Pattern   Text          Matches
--------   ----------    -------
-".+"      "a" "b" "c"  "a" "b" "c"  (the longest possible match)
+  Pattern   Text          Matches
+  -------   ----------    -------
+  ".+"      "a" "b" "c"  "a" "b" "c"  (the longest possible match)
 
 Lazy (append ?): Match as few characters as possible, then expand if needed.
 
-Pattern   Text          Matches
--------   ----------    -------
-".+?"     "a" "b" "c"  "a"          (the shortest possible match)
+  Pattern   Text          Matches
+  -------   ----------    -------
+  ".+?"     "a" "b" "c"  "a"          (the shortest possible match)
 
 Possessive (append +): Match as many as possible and never backtrack,
 even if the overall match fails. More efficient but less flexible.
 
-Pattern   Text          Matches
--------   ----------    -------
-\d++      123abc        123          (possessive -- no backtracking)
+  Pattern   Text          Matches
+  -------   ----------    -------
+  \d++      123abc        123          (possessive -- no backtracking)
 
 Syntax summary:
 
-Greedy      Lazy        Possessive   Meaning
-----------  ----------  ----------   -------
-*           *?          *+           0 or more
-+           +?          ++           1 or more
-?           ??          ?+           0 or 1
-{n,m}       {n,m}?      {n,m}+       n to m times
+  Greedy      Lazy        Possessive   Meaning
+  ----------  ----------  ----------   -------
+  *           *?          *+           0 or more
+  +           +?          ++           1 or more
+  ?           ??          ?+           0 or 1
+  {n,m}       {n,m}?      {n,m}+       n to m times
 
 A possessive quantifier on a group is the same as an atomic group around the
 greedy one: (abc|ab){2,3}+ is (?>(abc|ab){2,3}). The repetitions may still
@@ -253,17 +253,17 @@ currently at a specific position in the string.  In other words Anchors are
 (so they do \*not\* consume any characters).
 
 ```
-^     Matches the start of the string (or start of a line in Multiline mode).
-$     Matches the end of the string, or just before a line end that ends the
-      string (or the end of a line in Multiline mode). See also \z.
-\A    Matches the absolute start of the string ONLY (ignores Multiline mode).
-\z    Matches the absolute end of the string ONLY (ignores Multiline mode).
-\Z    Matches the absolute end of the string, or just before a final newline.
-\G    Matches the position where the previous match ended (or the starting
-      position if it is the first match attempt). Enforces contiguous matching.
-\b    Word boundary: the position between a word char (\w) and non-word (\W).
-\B    Non-word boundary: a position that is NOT a word boundary.
-      (\b{wb} and the other kinds of boundary with a name are a compile error.)
+  ^     Matches the start of the string (or start of a line in Multiline mode).
+  $     Matches the end of the string, or just before a line end that ends the
+        string (or the end of a line in Multiline mode). See also \z.
+  \A    Matches the absolute start of the string ONLY (ignores Multiline mode).
+  \z    Matches the absolute end of the string ONLY (ignores Multiline mode).
+  \Z    Matches the absolute end of the string, or just before a final newline.
+  \G    Matches the position where the previous match ended (or the starting
+        position if it is the first match attempt). Enforces contiguous matching.
+  \b    Word boundary: the position between a word char (\w) and non-word (\W).
+  \B    Non-word boundary: a position that is NOT a word boundary.
+        (\b{wb} and the other kinds of boundary with a name are a compile error.)
 
 Examples:
   ^Hello       Matches "Hello" only if it is at the very beginning.
@@ -294,11 +294,11 @@ and not after a line end that ends the text (as in PCRE and Perl).
 \b matches at any position where one side is a word character (\w) and the
 other side is a non-word character (\W) or the start/end of the string:
 
-Pattern   Text          Matches
--------   ----------    -------------------------------------------
-\bcat\b   'the cat sat' 'cat' (not part of a longer word)
-\bcat\b   'concatenate' no match (cat is embedded in a word)
-\d+\b     'abc123 def'  '123' (ends at word boundary)
+  Pattern   Text          Matches
+  -------   ----------    -------------------------------------------
+  \bcat\b   'the cat sat' 'cat' (not part of a longer word)
+  \bcat\b   'concatenate' no match (cat is embedded in a word)
+  \d+\b     'abc123 def'  '123' (ends at word boundary)
 
 \B is the complement: it matches at any position that is NOT a word boundary.
 ```
@@ -306,48 +306,48 @@ Pattern   Text          Matches
 ## 3.5 Escape Sequences
 
 ```
-Escape   Matches
-------   ----------------------------------------------------------------
-\d       Any digit: [0-9]
-\D       Any non-digit
-\w       Any word character: [a-zA-Z0-9_]
-\W       Any non-word character
-\s       Whitespace: space (32), tab (9), CR (13), LF (10)
-\S       Non-whitespace
-\h       Horizontal whitespace: space (32), tab (9), NBSP (160)
-\v       Vertical whitespace: LF (10), VT (11), FF (12), CR (13)
-\H       Any character but horizontal whitespace
-\V       Any character but vertical whitespace
-\N       Any character but a line break (CR or LF), even in (?s) mode. A count
-         may follow it, as in \N{3}, but \N{U+41} and \N{name} are a compile
-         error: write \x41 for a character by its code
-\R       Generic line break: \r\n as a pair, or lone \r or lone \n
-\K       Reset match start -- see section 5.8
-\b       Word boundary (zero-width -- see section 3.4)
-\B       Non-word boundary (zero-width -- see section 3.4)
-\A \z \Z \G  Start and end of the text, and where the last match ended
-             (zero-width -- see section 3.4)
-\n       Line feed (ASCII 10)
-\r       Carriage return (ASCII 13)
-\t       Horizontal tab (ASCII 9)
-\a       Bell / alert (ASCII 7)
-\e       Escape character (ASCII 27)
-\f       Form feed (ASCII 12)
-\0       Null character (ASCII 0). A digit straight after it is a compile
-         error: \012 is an octal code in some other engines. Use \x0A for
-         that character, and \x001 for a null followed by a 1.
-\xNN     Character with hex code NN (e.g. \x41 = 'A', \xFF = char 255)
-\1-\9    Backreference to capturing group N. The pattern must have that group
-\10+     Multi-digit backreferences (e.g. \12 = group 12). A second digit is
-         only taken while a group of that number exists: with one group,
-         (a)\10 is group 1 followed by a literal 0.
-\k<n>    Named backreference -- \k<groupname>
-\g       Another way to write a backreference (see section 3.10) or a call
-         of a group (see section 3.11)
-\p{..}   A character with a property, such as \p{Lu}, a capital letter.
-         \P{..} is any other character (see section 3.13)
-\cX      A control character: \cA is character 1, \cZ is character 26
-\Q...\E  Everything between \Q and \E is plain text (see below)
+  Escape   Matches
+  ------   ----------------------------------------------------------------
+  \d       Any digit: [0-9]
+  \D       Any non-digit
+  \w       Any word character: [a-zA-Z0-9_]
+  \W       Any non-word character
+  \s       Whitespace: space (32), tab (9), CR (13), LF (10)
+  \S       Non-whitespace
+  \h       Horizontal whitespace: space (32), tab (9), NBSP (160)
+  \v       Vertical whitespace: LF (10), VT (11), FF (12), CR (13)
+  \H       Any character but horizontal whitespace
+  \V       Any character but vertical whitespace
+  \N       Any character but a line break (CR or LF), even in (?s) mode. A count
+           may follow it, as in \N{3}, but \N{U+41} and \N{name} are a compile
+           error: write \x41 for a character by its code
+  \R       Generic line break: \r\n as a pair, or lone \r or lone \n
+  \K       Reset match start -- see section 5.8
+  \b       Word boundary (zero-width -- see section 3.4)
+  \B       Non-word boundary (zero-width -- see section 3.4)
+  \A \z \Z \G  Start and end of the text, and where the last match ended
+               (zero-width -- see section 3.4)
+  \n       Line feed (ASCII 10)
+  \r       Carriage return (ASCII 13)
+  \t       Horizontal tab (ASCII 9)
+  \a       Bell / alert (ASCII 7)
+  \e       Escape character (ASCII 27)
+  \f       Form feed (ASCII 12)
+  \0       Null character (ASCII 0). A digit straight after it is a compile
+           error: \012 is an octal code in some other engines. Use \x0A for
+           that character, and \x001 for a null followed by a 1.
+  \xNN     Character with hex code NN (e.g. \x41 = 'A', \xFF = char 255)
+  \1-\9    Backreference to capturing group N. The pattern must have that group
+  \10+     Multi-digit backreferences (e.g. \12 = group 12). A second digit is
+           only taken while a group of that number exists: with one group,
+           (a)\10 is group 1 followed by a literal 0.
+  \k<n>    Named backreference -- \k<groupname>
+  \g       Another way to write a backreference (see section 3.10) or a call
+           of a group (see section 3.11)
+  \p{..}   A character with a property, such as \p{Lu}, a capital letter.
+           \P{..} is any other character (see section 3.13)
+  \cX      A control character: \cA is character 1, \cZ is character 26
+  \Q...\E  Everything between \Q and \E is plain text (see below)
 
 Any other letter after a \ is a compile error, so that a pattern written for
 another engine does not quietly mean something else. Any
@@ -359,8 +359,8 @@ PLAIN TEXT: \\Q...\\E
 ```
 Between \Q and \E no character has a special meaning:
 
-\Q(a+b)*2\E      finds the text (a+b)*2
-\Q$1.50\E\d*     finds $1.50, with any digits that follow
+  \Q(a+b)*2\E      finds the text (a+b)*2
+  \Q$1.50\E\d*     finds $1.50, with any digits that follow
 
 A quantifier after \E belongs to the last character only: \Qab\E+ is ab+.
 Without \E the plain text goes on to the end of the pattern. \Q...\E can be
@@ -417,13 +417,13 @@ Syntax              Type                Description
 Capturing groups are numbered left-to-right by the position of their opening
 parenthesis, starting at 1. Group 0 is always the entire match:
 
-Pattern: (\d{4})-(\d{2})-(\d{2})
-Text:    2026-02-06
+  Pattern: (\d{4})-(\d{2})-(\d{2})
+  Text:    2026-02-06
 
-Group 0: 2026-02-06    (full match)
-Group 1: 2026          (first ( )
-Group 2: 02            (second ( )
-Group 3: 06            (third ( )
+  Group 0: 2026-02-06    (full match)
+  Group 1: 2026          (first ( )
+  Group 2: 02            (second ( )
+  Group 3: 06            (third ( )
 
 Non-participating groups (e.g. an alternative branch that was not taken)
 return an empty string from getGroup().
@@ -435,7 +435,7 @@ return an empty string from getGroup().
 When you only need grouping for structure or repetition (not capture), use
 (?:...) to avoid consuming a group ID:
 
-(?:red|blue|green)+   matches one or more colour words without capturing
+  (?:red|blue|green)+   matches one or more colour words without capturing
 ```
 
 ### Quantifiers On Groups
@@ -443,9 +443,9 @@ When you only need grouping for structure or repetition (not capture), use
 ```
 Any quantifier can follow a closing parenthesis:
 
-(abc)+          one or more occurrences of 'abc'
-(\d{2}:){3}     three occurrences of two-digits-colon
-(?:foo|bar)?    optional match of either 'foo' or 'bar'
+  (abc)+          one or more occurrences of 'abc'
+  (\d{2}:){3}     three occurrences of two-digits-colon
+  (?:foo|bar)?    optional match of either 'foo' or 'bar'
 ```
 
 ### Group Nesting
@@ -454,18 +454,18 @@ Any quantifier can follow a closing parenthesis:
 Groups can be nested. Group IDs are assigned to opening parentheses in
 left-to-right order:
 
-Pattern: ((\d+)\.(\d+))
-Group 1: the whole decimal number   (outer group)
-Group 2: the integer part           (first inner group)
-Group 3: the fractional part        (second inner group)
+  Pattern: ((\d+)\.(\d+))
+  Group 1: the whole decimal number   (outer group)
+  Group 2: the integer part           (first inner group)
+  Group 3: the fractional part        (second inner group)
 ```
 
 ### Other Ways to Write a Named Group
 
 ```
-(?<year>\d{4})      the usual way
-(?P<year>\d{4})     the same, as in Python
-(?'year'\d{4})      the same, as in .NET
+  (?<year>\d{4})      the usual way
+  (?P<year>\d{4})     the same, as in Python
+  (?'year'\d{4})      the same, as in .NET
 
 All three make the same group.
 ```
@@ -499,10 +499,10 @@ Alternation has the lowest precedence. It extends to the nearest enclosing
 group boundary (or the start/end of the pattern). To limit its scope, use
 a non-capturing group:
 
-grey|gray               matches 'grey' or 'gray'
-gr(e|a)y                same effect (e or a only)
-grey|gray house         matches 'grey' or 'gray house' (not 'grey house')
-(grey|gray) house       matches 'grey house' or 'gray house'
+  grey|gray               matches 'grey' or 'gray'
+  gr(e|a)y                same effect (e or a only)
+  grey|gray house         matches 'grey' or 'gray house' (not 'grey house')
+  (grey|gray) house       matches 'grey house' or 'gray house'
 ```
 
 ### Alternation Performance
@@ -550,7 +550,7 @@ Pattern            Text              Result
 VitRegex supports variable-length lookbehind patterns -- the lookbehind
 sub-pattern does not have to match a fixed number of characters. For example:
 
-(?<=[A-Z]+)\d+    match digits preceded by one or more uppercase letters
+  (?<=[A-Z]+)\d+    match digits preceded by one or more uppercase letters
 
 The engine analyses the lookbehind sub-pattern at compile time to determine
 its minimum and maximum possible lengths. At match time, it tests positions
@@ -562,8 +562,8 @@ in that range behind the current point.
 ```
 The < character must be doubled in Clarion string literals:
 
-'(?<<=USD)'     means  (?<=USD)   in regex notation
-'(?<<!USD)'     means  (?<!USD)   in regex notation
+  '(?<<=USD)'     means  (?<=USD)   in regex notation
+  '(?<<!USD)'     means  (?<!USD)   in regex notation
 ```
 
 ## 3.9 Inline Modifiers
@@ -572,17 +572,17 @@ Mode flags can be set within the pattern itself using (?flags) notation. They
 affect all tokens that follow them in the same group scope.
 
 ```
-Modifier   Meaning
---------   -----------------------------------------------
-(?i)       Case-insensitive matching
-(?m)       Multiline -- ^ and $ match at line boundaries
-(?s)       Dot-all -- . matches newlines
-(?x)       Extended -- whitespace ignored, # comments. (?xx) is an error
-(?-i)      Disable case-insensitive mode
-(?-m)      Disable multiline mode
-(?-s)      Disable dot-all mode
-(?-x)      Disable extended mode
-(?#...)    A comment: everything up to the next ) is ignored
+  Modifier   Meaning
+  --------   -----------------------------------------------
+  (?i)       Case-insensitive matching
+  (?m)       Multiline -- ^ and $ match at line boundaries
+  (?s)       Dot-all -- . matches newlines
+  (?x)       Extended -- whitespace ignored, # comments. (?xx) is an error
+  (?-i)      Disable case-insensitive mode
+  (?-m)      Disable multiline mode
+  (?-s)      Disable dot-all mode
+  (?-x)      Disable extended mode
+  (?#...)    A comment: everything up to the next ) is ignored
 
 Modifiers can be combined: (?im) enables both case-insensitive and multiline.
 A - turns off the modes after it: (?i-s) turns case-insensitive mode on and
@@ -594,10 +594,10 @@ a(?i)+, is a compile error. (Braces there, as in a(?i){2}, are plain text.)
 To set a mode for a part of a pattern only, put a : after the letters and the
 part before the closing bracket:
 
-(?i:abc)      abc in capitals or small letters
-(?i:abc)DEF   the same, and then DEF in capitals only
-(?-i:abc)     abc in small letters only, also after (?i)
-(?i-s:a.c)    case-insensitive mode on and dot-all mode off, inside only
+  (?i:abc)      abc in capitals or small letters
+  (?i:abc)DEF   the same, and then DEF in capitals only
+  (?-i:abc)     abc in small letters only, also after (?i)
+  (?i-s:a.c)    case-insensitive mode on and dot-all mode off, inside only
 
 Such a group captures nothing, and it may have a quantifier: (?i:ab)+. It is a
 short form of (?:(?i)abc): a mode that is set inside a group ends with it.
@@ -611,16 +611,16 @@ A backreference matches the exact text that was captured by a previous
 capturing group in the same match attempt.
 
 ```
-Syntax        References
-------        ----------
-\1 .. \9      Capturing group N by number (multi-digit also supported)
-\10, \12...   Groups 10 and above
-\k<name>      Named capturing group
-\k{name}  \k'name'  \g{name}  (?P=name)
-              The same, written in other ways
-\g1  \g{1}    Capturing group 1. \g{1}0 is group 1 and then the digit 0
-\g{-1}        The last group that was opened before this place, \g{-2} the
-              one before that. It stays right when groups are added in front
+  Syntax        References
+  ------        ----------
+  \1 .. \9      Capturing group N by number (multi-digit also supported)
+  \10, \12...   Groups 10 and above
+  \k<name>      Named capturing group
+  \k{name}  \k'name'  \g{name}  (?P=name)
+                The same, written in other ways
+  \g1  \g{1}    Capturing group 1. \g{1}0 is group 1 and then the digit 0
+  \g{-1}        The last group that was opened before this place, \g{-2} the
+                one before that. It stays right when groups are added in front
 
 The number of a group that the pattern does not have is a compile error, as in
 (a)\2. The group may open later in the pattern.
@@ -640,13 +640,13 @@ Pattern           Text         Matches
 NUMBERED vs NAMED
 
 ```
-! Numbered backreference
-regex.findPos(text, '(\w+) \1', 1)
+  ! Numbered backreference
+  regex.findPos(text, '(\w+) \1', 1)
 
-! Named backreference (< doubled in Clarion literal)
-regex.findPos(text, '(?<<word>\w+) \k<<word>', 1)
-! \k<<name> may also name a group that opens later, inside a repetition
-regex.findPos(text, '(?:\k<<n>b|(?<<n>a))+', 1)    ! 'aab' matches whole
+  ! Named backreference (< doubled in Clarion literal)
+  regex.findPos(text, '(?<<word>\w+) \k<<word>', 1)
+  ! \k<<name> may also name a group that opens later, inside a repetition
+  regex.findPos(text, '(?:\k<<n>b|(?<<n>a))+', 1)    ! 'aab' matches whole
 ```
 
 IMPORTANT: Backreferences match the actual captured text at that point in the
@@ -684,15 +684,15 @@ When a group calls itself, or the pattern calls itself with (?R), it can match
 things that are nested to any depth. This finds a pair of brackets with all
 that is between them:
 
-\((?:[^()]++|(?R))*+\)
+  \((?:[^()]++|(?R))*+\)
 
-\(          an opening bracket
-[^()]++     text without brackets, or
-(?R)        another pair of brackets, found by the same pattern
-\)          the closing bracket
+  \(          an opening bracket
+  [^()]++     text without brackets, or
+  (?R)        another pair of brackets, found by the same pattern
+  \)          the closing bracket
 
-count = regex.matchAllRegex(st, '\((?:[^()]++|(?R))*+\)')
-! 'f(a,(b)) + g(c)' gives '(a,(b))' and '(c)'
+  count = regex.matchAllRegex(st, '\((?:[^()]++|(?R))*+\)')
+  ! 'f(a,(b)) + g(c)' gives '(a,(b))' and '(c)'
 
 Note the ++ and *+ in it. They keep the search quick, and they let it work on
 a long text. Without them a very long text can reach maxRecursionDepth.
@@ -703,7 +703,7 @@ maxFlowSteps. Write \((?:[^()]++|(?R))*+\) instead.
 To match a whole text this way, call a group and not the whole pattern,
 because (?R) would repeat the ^ and $ as well:
 
-^(\((?:[^()]++|(?1))*+\))$
+  ^(\((?:[^()]++|(?1))*+\))$
 ```
 
 ### Building a Pattern From Parts
@@ -712,10 +712,10 @@ because (?R) would repeat the ^ and $ as well:
 (?(DEFINE)...) holds groups that match nothing where they stand. They are only
 there to be called. This finds an IP address:
 
-(?(DEFINE)(?<byte>25[0-5]|2[0-4]\d|1?\d?\d))\b(?&byte)(?:\.(?&byte)){3}\b
+  (?(DEFINE)(?<byte>25[0-5]|2[0-4]\d|1?\d?\d))\b(?&byte)(?:\.(?&byte)){3}\b
 
-regex.findPos(st, '(?(DEFINE)(?<<byte>25[0-5]|2[0-4]\d|1?\d?\d))' & |
-                  '\b(?&byte)(?:\.(?&byte)){{3}\b', 1)
+  regex.findPos(st, '(?(DEFINE)(?<<byte>25[0-5]|2[0-4]\d|1?\d?\d))' & |
+                    '\b(?&byte)(?:\.(?&byte)){{3}\b', 1)
 
 A group with {0} after it can be called in the same way.
 ```
@@ -766,14 +766,14 @@ Condition                       Holds when
 ### Examples
 
 ```
-Pattern                     Text         Matches
--------                     ----         -------
-^(\()?\d+(?(1)\))$          '(123)'      yes
-                            '123'        yes
-                            '(123'       no  -- the ) is missing
-^(?(?=\d)\d{3}|[a-z]+)$     '123'        yes -- starts with a digit
-                            'abcde'      yes
-                            '12'         no  -- three digits are needed
+  Pattern                     Text         Matches
+  -------                     ----         -------
+  ^(\()?\d+(?(1)\))$          '(123)'      yes
+                              '123'        yes
+                              '(123'       no  -- the ) is missing
+  ^(?(?=\d)\d{3}|[a-z]+)$     '123'        yes -- starts with a digit
+                              'abcde'      yes
+                              '12'         no  -- three digits are needed
 
 In the first one, (\()? is an opening bracket that may be there, and (?(1)\))
 asks for the closing bracket only when it was.
@@ -788,21 +788,21 @@ When one of the two ways has a | of its own, put it in a group:
 letters above character 127, such as an e with an accent.
 
 ```
-Syntax         Matches one character that
-------         --------------------------
-\p{L}          is a letter of any kind
-\p{Lu}         is a capital letter
-\p{Ll}         is a small letter
-\p{N}  \p{Nd}  is a number / is a digit
-\p{P}          is punctuation
-\p{S}  \p{Sc}  is a symbol / is a currency sign
-\p{Z}  \p{Zs}  is a separator / is a space
-\p{C}  \p{Cc}  is a control or other special character / is a control one
-\p{Greek}      belongs to the Greek script. Others: Latin, Cyrillic, Hebrew,
-               Arabic, Thai, Common
-\p{Any}        is any character at all
-\P{L}          is NOT a letter. \p{^L} is the same
-\pL            is a letter: one letter needs no { }
+  Syntax         Matches one character that
+  ------         --------------------------
+  \p{L}          is a letter of any kind
+  \p{Lu}         is a capital letter
+  \p{Ll}         is a small letter
+  \p{N}  \p{Nd}  is a number / is a digit
+  \p{P}          is punctuation
+  \p{S}  \p{Sc}  is a symbol / is a currency sign
+  \p{Z}  \p{Zs}  is a separator / is a space
+  \p{C}  \p{Cc}  is a control or other special character / is a control one
+  \p{Greek}      belongs to the Greek script. Others: Latin, Cyrillic, Hebrew,
+                 Arabic, Thai, Common
+  \p{Any}        is any character at all
+  \P{L}          is NOT a letter. \p{^L} is the same
+  \pL            is a letter: one letter needs no { }
 
 Long names work as well: \p{Letter}, \p{Uppercase_Letter}, \p{Punctuation}.
 Capitals, spaces, _ and - in a name make no difference. All of this can stand
@@ -810,15 +810,15 @@ inside [...]: [\p{L}\d_] is a letter, a digit or an underscore.
 
 In a Clarion string literal the { is doubled:
 
-regex.findPos(st, '\p{{Lu}\p{{Ll}+', 1)      ! a word with a capital
+  regex.findPos(st, '\p{{Lu}\p{{Ll}+', 1)      ! a word with a capital
 
 THE CODE PAGE
 
 Which letter a character above 127 is depends on the code page. VitRegex uses
 the one of Windows. For a text in another code page, set codePage first:
 
-regex.codePage = 1253                       ! Greek
-regex.codePage = 0                          ! that of Windows (the default)
+  regex.codePage = 1253                       ! Greek
+  regex.codePage = 0                          ! that of Windows (the default)
 
 VitRegex knows the code pages 874 and 1250 to 1258. In any other one, \p{...}
 finds only characters below 128. This includes UTF-8 (65001), where a letter

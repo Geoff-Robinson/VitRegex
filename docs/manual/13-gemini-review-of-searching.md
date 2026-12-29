@@ -59,7 +59,7 @@ throughout matchAll, split, and replace (if advanceTo \>= x and if matchEnd \<
 matchStart) properly force the engine to step forward by 1 character when a
 zero-width match is detected.
 
-The Trace Ecosystem \[in the debug/tracing version\]
+The Trace Ecosystem \[in the debug/tracing version\]\
 The granular trace logging (? self.stTmp.trace(...)) woven throughout the
 backtracking and lookaround logic provides an invaluable X-ray of the execution
 path. Keeping these intact is essential for validating complex atomic groups

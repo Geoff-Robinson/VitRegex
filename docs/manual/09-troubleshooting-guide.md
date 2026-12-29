@@ -122,12 +122,12 @@ CHECKS:
 PROBLEM: Stack overflow or recursion limit exceeded
 
 ```
-CHECKS:
-  1. The pattern may be encountering catastrophic backtracking. Simplify
-     the pattern or add possessive quantifiers.
-  2. Consider lowering maxRecursionDepth to get a clean error earlier
-     rather than a crash, and set maxSearchTime when a search takes too long.
-  3. Validate input length before passing very large strings to the engine.
+  CHECKS:
+    1. The pattern may be encountering catastrophic backtracking. Simplify
+       the pattern or add possessive quantifiers.
+    2. Consider lowering maxRecursionDepth to get a clean error earlier
+       rather than a crash, and set maxSearchTime when a search takes too long.
+    3. Validate input length before passing very large strings to the engine.
 
 BUG REPORTING
   Hopefully there are no bugs but should you encounter what you believe is a
@@ -136,11 +136,11 @@ BUG REPORTING
   of actual compilable code with the regex and data you are testing against
   and your expected result versus the actual result.
 
-Note I am sometimes away travelling without my computer so I may not always
-respond instantly.  Also remember you have all the source code (which is well
-commented) including the separate debug/tracing version as well as this
-documentation so you can always roll up your sleeves and dig into the code,
-but hopefully that will never be necessary.
+  Note I am sometimes away travelling without my computer so I may not always
+  respond instantly.  Also remember you have all the source code (which is well
+  commented) including the separate debug/tracing version as well as this
+  documentation so you can always roll up your sleeves and dig into the code,
+  but hopefully that will never be necessary.
 
-My email is Vitessegr at gmail dot com.
+  My email is Vitessegr at gmail dot com.
 ```

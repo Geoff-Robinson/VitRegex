@@ -211,7 +211,7 @@ group starts. Before, it gave the place where the name ends.
 Replacements
 - '${' starts a group name only when a name and a closing brace follow. A name
 cannot hold a blank, '$', '{', '}' or '\\'. Anything else stays as text:
-before, '${ $1 ${n}!' lost everything up to the closing brace.
+before, `'${ $1 ${n}!'` lost everything up to the closing brace.
 
 Speed
 - A pattern that starts with something repeated without limit, such as
@@ -630,6 +630,7 @@ matches the text 'a{1 2}'. Before, it was read as a quantifier. Blanks
 next to a brace or the comma are still allowed: 'a{1, 2}'.
 
 Now refused at compile time
+
 These compiled before, into a pattern that could never match or into a
 different pattern, without a message:
 - a quantifier on a position ('^ $ \\b \\B \\A \\z \\Z \\G \\K'), as in '\\b+'
@@ -774,8 +775,8 @@ first way each repetition could match and never tried another, so
 (a\|ab)\*c did not match 'abc' and ^(?:\\d+\\.?)+\\d$ did not match '1.23'.
 When the rest of the pattern fails, the repetitions are now matched again
 in other ways ("Strategy 4" in tryMatch). Two guards: if the recursion
-limit is reached, or more than maxFlowSteps (a new property, default
-100000) repetitions have been closed in one search, the group is matched
+limit is reached, or more than maxFlowSteps (a new property, default 100000)
+repetitions have been closed in one search, the group is matched
 the previous way, so a long run of repetitions still matches and a
 pattern such as (a+)+$ cannot take for ever.
 - fix: a group could keep the text of a repetition that was given up.
@@ -873,12 +874,16 @@ the removed group are unaffected.
 - added zeroWidthTokenBitmap to speed checking for zero width tokens
 so:
 
-case z
-of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+```
+  case z
+  of 78 orof 69 orof 66 orof 86 orof 75 orof 80 orof 84 orof 74 orof 70
+```
 
 replaced by:
 
-if band(val(zeroWidthTokenBitmap\[bshift(z, -3) + 1\]), bshift(1, band(z, 7)))
+```
+  if band(val(zeroWidthTokenBitmap[bshift(z, -3) + 1]), bshift(1, band(z, 7)))
+```
 
 - in v1.07 change for PCRE compatibility, we altered ^ and $ (multiline)
 to correctly treat only \<10\> and \<13\> as line separators but . (when
@@ -889,18 +894,18 @@ PCRE compatibility.
 ## Version 1.16 -- 13th April 2026
 
 ```
-VitRegex.clw                            7118 lines
-VitRegex debug version with tracing.clw 7416 lines
+   VitRegex.clw                            7118 lines
+   VitRegex debug version with tracing.clw 7416 lines
 
 - where there were invalid character-class ranges like [z-a] or [7-4] or
-[\x61-\x41] the code silently matched nothing as the bitmap setting loop
-would not execute and those characters were silently excluded. I decided
-that this could lead to hard-to-diagnose bugs for users so the compiler
-has been changed to throw an error and the compilation fails hence forcing
-the user (programmer) to correct the regex.  The message is of the form:
-[VitRegex.compileRegex] Invalid character class range:
-       start ('zz') > end ('xx') in: <regex>
-where zz and xx are the decimal values of the characters.
+  [\x61-\x41] the code silently matched nothing as the bitmap setting loop
+  would not execute and those characters were silently excluded. I decided
+  that this could lead to hard-to-diagnose bugs for users so the compiler
+  has been changed to throw an error and the compilation fails hence forcing
+  the user (programmer) to correct the regex.  The message is of the form:
+   [VitRegex.compileRegex] Invalid character class range:
+          start ('zz') > end ('xx') in: <regex>
+  where zz and xx are the decimal values of the characters.
 ```
 
 - in extended mode comments are skipped (ie. between # and EOL).  The code
@@ -953,8 +958,8 @@ this first required token match in the haystack.
 - added further comments in the code to aid future maintenance
 
 - in the debug/tracing version there are traces for each call of tryMatch.
-There are 53 of these:
-  5 from findPos and 48 recursive calls from tryMatch itself.
+There are 53 of these:\
+5 from findPos and 48 recursive calls from tryMatch itself.\
 These 53 calls have had some descriptive comments added to aid tracing
 the code.
 
@@ -984,9 +989,7 @@ create a wrong answer it would remove an optimisation and slow things down.
 
 - fixed missed optimisation in analyseFirstCharSet, non-alternating group
 section - needed to add one so
-  x = self.patterns.linkIndex + 1
-rather than
-  x = self.patterns.linkIndex
+`x = self.patterns.linkIndex + 1` rather than `x = self.patterns.linkIndex`
 as the loop was fetching the assertion's closing ) token (type G), which
 is \*not\* in the consuming-token case list hence the correct first
 character set was never computed.  Note this was a performance miss, not
@@ -1021,9 +1024,9 @@ so have added an extra parameter, pEndPos, to scanForAlternation.
 
 ```
 So:
-   scanForAlternation    Procedure(long pStartPos), bool
+    scanForAlternation    Procedure(long pStartPos), bool
 is now
-   scanForAlternation    Procedure(long pStartPos, long pEndPos=0), bool
+    scanForAlternation    Procedure(long pStartPos, long pEndPos=0), bool
 ```
 
 so when pEndPos is zero (the default when not supplied), which is the case
@@ -1053,17 +1056,25 @@ was not done but completely skipped. We now do this by looking at the
 first token inside the group.
 
 - found another similar comment in analyseFirstCharSet:
-! Merge this token's first chars into merged set
-! (Simplified: just handle literals and char classes for now)
-This meant that patterns like \\d, \\w, \\R, etc were not optimised as the
+
+  ```
+  ! Merge this token's first chars into merged set
+  ! (Simplified: just handle literals and char classes for now)
+  ```
+
+  This meant that patterns like \\d, \\w, \\R, etc were not optimised as the
 group-alternation only handled L (literals) and C (Character classes).
 The code has now been expanded to do a full optimisation.
 
 - and found yet another similar earlier comment again in analyseFirstCharSet:
-! Groups are complex - could contain alternation, optional elements, etc.
-! For now, skip optimisation if branch starts with a group
-! (Could be enhanced later to recursively analyse the group)
-So again the time has come to flesh this out for a fuller optimisation.
+
+  ```
+  ! Groups are complex - could contain alternation, optional elements, etc.
+  ! For now, skip optimisation if branch starts with a group
+  ! (Could be enhanced later to recursively analyse the group)
+  ```
+
+  So again the time has come to flesh this out for a fuller optimisation.
 Note that this is in the top-level alternation branch-scanning loop
 (where scanForAlternation(1) is true), and up to now it aborted entirely
 whenever a top-level branch started with a group so things like
@@ -1072,11 +1083,11 @@ whenever a top-level branch started with a group so things like
 ## Version 1.12 -- 29th March 2026
 
 ```
-VitRegex.clw                            6566 lines
-VitRegex debug version with tracing.clw 6836 lines
+   VitRegex.clw                            6566 lines
+   VitRegex debug version with tracing.clw 6836 lines
 
 - changes in linkPatterns() to replace queue       (StackQ)
-                               with vitDynaLong (bracketPos)
+                                  with vitDynaLong (bracketPos)
 - minor formatting changes and fixes here and there throughout
 ```
 
@@ -1155,17 +1166,17 @@ There are two potential downsides with this change:
 
 ```
 - slightly longer runtime as we need to isolate and set or get individual
- bits.  Clarion's bit operations are so fast that this time is negligible.
- Furthermore we (that's the royal "we") have been able to combine some
- checks by pre-merging bitmaps so using
-    tM_atomicOrLazy equate(2Ch) ! bits 2|3|5
-                                ! qIsLazy | qIsAtomic | isAtomicGroup
- where, for example, we previously had three checks
-     ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
- we can now do it in one check
-     ~band(flags, TM_atomicOrLazy)
- so it is possible that on balance things net out timewise or even
- possible that the new code is actually a *tiny* bit faster.
+  bits.  Clarion's bit operations are so fast that this time is negligible.
+  Furthermore we (that's the royal "we") have been able to combine some
+  checks by pre-merging bitmaps so using
+     tM_atomicOrLazy equate(2Ch) ! bits 2|3|5
+                                 ! qIsLazy | qIsAtomic | isAtomicGroup
+  where, for example, we previously had three checks
+      ~qIsAtomic and ~isAtomicGroup and ~qIsLazy
+  we can now do it in one check
+      ~band(flags, TM_atomicOrLazy)
+  so it is possible that on balance things net out timewise or even
+  possible that the new code is actually a *tiny* bit faster.
 ```
 
 - more complex code.  Unfortunately a side effect of optimising is often
@@ -1214,7 +1225,7 @@ warning but still treat following char as a literal
 - optimise some code relating to recently added POSIX support
 - some code cleanup and combining of separate tests
 - now testing for Trailing backslash at end of pattern which will now
-make compile fail with error:
+make compile fail with error:\
   '\[VitRegex.compileRegex\] Trailing backslash at end of pattern'
 - check that pStart=1 before calling st.split() on pure literal noCase path
 - optimisation: findPos:  remove redundant get(self.patterns, 1)
@@ -1334,5 +1345,5 @@ Features:
 VitRegex.clw                            2318 lines
 VitRegex debug version with tracing.clw 2358 lines
 
-early beta with very limited circulation
+    early beta with very limited circulation
 ```

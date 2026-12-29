@@ -23,13 +23,13 @@ When you call findPos(), match(), replace() etc. inside a loop with the same
 pattern string, the expensive compilation cost is paid only on the very first
 iteration:
 
-! This is efficient -- pattern compiles once, matches N times
-loop x = 1 to records(filesQ)
-  get(filesQ, x)
-  if regex.findPos(clip(filesQ.name), '\.log$', 1)
-    ! process log file
+  ! This is efficient -- pattern compiles once, matches N times
+  loop x = 1 to records(filesQ)
+    get(filesQ, x)
+    if regex.findPos(clip(filesQ.name), '\.log$', 1)
+      ! process log file
+    end
   end
-end
 
 (clip: a fixed STRING is searched with the spaces that fill it, and with them
 '.log' is not at the end.)
@@ -37,13 +37,13 @@ end
 of course it is even more efficient to do the compile outside the loop as
 it then does not need to check if it is the same pattern:
 
-regex.compileRegex('\.log$')
-loop x = 1 to records(filesQ)
-  get(filesQ, x)
-  if regex.findPos(clip(filesQ.name))
-    ! process log file
+  regex.compileRegex('\.log$')
+  loop x = 1 to records(filesQ)
+    get(filesQ, x)
+    if regex.findPos(clip(filesQ.name))
+      ! process log file
+    end
   end
-end
 
 but the point here is that if you do the version specifying the regex
 pattern within the loop you will not be greatly punished.
@@ -201,9 +201,9 @@ is used to compile many different patterns over its lifetime.
 
 ## 6.11 Template Pre-Compilation
 
-The replacement template passed to replace() (e.g. '$1 $2', '${{name}') is
+The replacement template passed to replace() (e.g. `'$1 $2'`, `'${{name}'`) is
 analysed and converted to a binary token list before the search loop begins.
-Substitution tokens ($1, $2, ${name}, etc.) are resolved to their types and
+Substitution tokens (`$1`, `$2`, `${name}`, etc.) are resolved to their types and
 indices once, not once per match.
 
 For a replace() call that makes thousands of substitutions, this eliminates
@@ -236,10 +236,10 @@ Hex escapes:              \xNN
 A pattern like 'report\.csv' is compiled as three literal tokens: 'report',
 '.' and 'csv'. The joined prefix gives:
 
-- Prefix extraction: 'report\.csv\s+\d+' yields prefix 'report.csv'
-  for fast-forward optimisation.
-- Memory comparison: each merged literal is compared in one operation
-  rather than character by character.
+  - Prefix extraction: 'report\.csv\s+\d+' yields prefix 'report.csv'
+    for fast-forward optimisation.
+  - Memory comparison: each merged literal is compared in one operation
+    rather than character by character.
 
 Escape sequences that are NOT single characters (\d \w \s \b \K \R etc.)
 correctly terminate the coalescing sequence and are compiled as their own

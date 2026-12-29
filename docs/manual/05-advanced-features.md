@@ -19,7 +19,7 @@ is a compile error.
 ### Declaring Named Groups
 
 ```
-regex.compileRegex('(?<<year>\d{{4})-(?<<month>\d{{2})-(?<<day>\d{{2})')
+  regex.compileRegex('(?<<year>\d{{4})-(?<<month>\d{{2})-(?<<day>\d{{2})')
 ```
 
 ### Accessing Named Groups
@@ -27,15 +27,15 @@ regex.compileRegex('(?<<year>\d{{4})-(?<<month>\d{{2})-(?<<day>\d{{2})')
 ```
 By name (recommended):
 
-regex.findPos('Published: 2026-02-06', 1)
-year  = regex.getNamedGroup('year')
-month = regex.getNamedGroup('month')
-day   = regex.getNamedGroup('day')
+  regex.findPos('Published: 2026-02-06', 1)
+  year  = regex.getNamedGroup('year')
+  month = regex.getNamedGroup('month')
+  day   = regex.getNamedGroup('day')
 
 By resolved number (if you need the index for other purposes):
 
-yearIdx = regex.getGroupIndex('year')    ! => 1
-year    = regex.getGroup(yearIdx)
+  yearIdx = regex.getGroupIndex('year')    ! => 1
+  year    = regex.getGroup(yearIdx)
 ```
 
 ### Using Named Groups in Replacements
@@ -44,8 +44,8 @@ year    = regex.getGroup(yearIdx)
 In a replacement template, reference named groups as ${name}. In Clarion
 string literals, { must be doubled:
 
-regex.replace(st, '(?<<y>\d{{4})-(?<<m>\d{{2})-(?<<d>\d{{2})',
-              '${{d}/${{m}/${{y}', 1)
+  regex.replace(st, '(?<<y>\d{{4})-(?<<m>\d{{2})-(?<<d>\d{{2})',
+                '${{d}/${{m}/${{y}', 1)
 
 Do not leave out the 1 at the end, the start position. Without it Clarion takes
 the pattern for the replacement text, and nothing is replaced.
@@ -58,8 +58,8 @@ When the same name is used in multiple branches of an alternation, only one
 branch will match. getNamedGroup() returns the group that took part, and
 \k<name> later in the pattern means that same group:
 
-regex.compileRegex('(?<<val>\d+)|(?<<val>[A-Z]+)')
-! After matching, getNamedGroup('val') returns whichever branch matched
+  regex.compileRegex('(?<<val>\d+)|(?<<val>[A-Z]+)')
+  ! After matching, getNamedGroup('val') returns whichever branch matched
 ```
 
 ## 5.2 Atomic Groups and Possessive Quantifiers
@@ -73,17 +73,17 @@ catastrophic backtracking at the cost of some flexibility.
 ```
 Append + to any quantifier to make it possessive:
 
-\d++         one or more digits, possessive
-[a-z]*+      zero or more lowercase letters, possessive
-(\w+)++      one or more word-character groups, possessive
+  \d++         one or more digits, possessive
+  [a-z]*+      zero or more lowercase letters, possessive
+  (\w+)++      one or more word-character groups, possessive
 
 Example -- why it matters:
 
-Pattern  '\d++X'   on text '123A'
+  Pattern  '\d++X'   on text '123A'
 
-With greedy \d+:      engine tries 123, then 12, then 1, then fails
-With possessive \d++: engine grabs 123, sees 'A' not 'X', fails immediately
-                      (no backtracking -- faster failure)
+  With greedy \d+:      engine tries 123, then 12, then 1, then fails
+  With possessive \d++: engine grabs 123, sees 'A' not 'X', fails immediately
+                        (no backtracking -- faster failure)
 ```
 
 ### Atomic Groups
@@ -92,16 +92,16 @@ With possessive \d++: engine grabs 123, sees 'A' not 'X', fails immediately
 An atomic group (?>...) has the same effect as a possessive quantifier but
 applied to a group:
 
-(?>red|blue|green)    match one of these words, no backtracking
+  (?>red|blue|green)    match one of these words, no backtracking
 
 This is particularly useful when an alternation has already succeeded and you
 know no other branch should be tried:
 
-Pattern: (?>Mon|Tue|Wed|Thu|Fri|Sat|Sun)day
-Text:    'Friday'
+  Pattern: (?>Mon|Tue|Wed|Thu|Fri|Sat|Sun)day
+  Text:    'Friday'
 
-Without atomic: engine might try Mon-, backtrack, try Tue-, etc.
-With atomic:    engine matches 'Fri' (in order), commits, then matches 'day'
+  Without atomic: engine might try Mon-, backtrack, try Tue-, etc.
+  With atomic:    engine matches 'Fri' (in order), commits, then matches 'day'
 ```
 
 ### When to Use Possessive / Atomic
@@ -141,9 +141,9 @@ pattern ends with something that could also appear inside the match.
 
 A better alternative in many cases is an explicit exclusion:
 
-'"[^"]+"'      match a quoted string with no quotes inside (fastest)
-'".*?"'        match lazy -- workable but performs more backtracking
-'".*"'         match greedy -- often matches too much
+  '"[^"]+"'      match a quoted string with no quotes inside (fastest)
+  '".*?"'        match lazy -- workable but performs more backtracking
+  '".*"'         match greedy -- often matches too much
 ```
 
 ### Multiple Lazy Quantifiers
@@ -151,8 +151,8 @@ A better alternative in many cases is an explicit exclusion:
 ```
 With multiple lazy quantifiers, the leftmost one expands first:
 
-Pattern: '.+? .+?'   Text: 'a b c d'
-Matches: 'a b'    (leftmost .+? gets 'a', rightmost gets 'b')
+  Pattern: '.+? .+?'   Text: 'a b c d'
+  Matches: 'a b'    (leftmost .+? gets 'a', rightmost gets 'b')
 ```
 
 ## 5.4 Lookahead and Lookbehind
@@ -165,9 +165,9 @@ POSITIVE LOOKAHEAD (?=...)
 Use when you want to match text that is FOLLOWED BY something, without
 including the follower in the match:
 
-'\w+(?=\(\))'       match a function name followed by ()
-'\d+(?=\s*kg)'      match a number followed by 'kg' (with optional space)
-'[A-Z]\w*(?=:)'     match a word followed by a colon (e.g. a label)
+  '\w+(?=\(\))'       match a function name followed by ()
+  '\d+(?=\s*kg)'      match a number followed by 'kg' (with optional space)
+  '[A-Z]\w*(?=:)'     match a word followed by a colon (e.g. a label)
 ```
 
 NEGATIVE LOOKAHEAD (?!...)
@@ -175,9 +175,9 @@ NEGATIVE LOOKAHEAD (?!...)
 ```
 Use when you want to match text that is NOT followed by something:
 
-'\bcat(?!fish)'     match 'cat' but not when followed by 'fish'
-'(?<<![\d.])\d+\b(?!\.\d)'
-                    match a whole number that is not a part of a decimal
+  '\bcat(?!fish)'     match 'cat' but not when followed by 'fish'
+  '(?<<![\d.])\d+\b(?!\.\d)'
+                      match a whole number that is not a part of a decimal
 ```
 
 POSITIVE LOOKBEHIND (?\<=...)
@@ -186,8 +186,8 @@ POSITIVE LOOKBEHIND (?\<=...)
 Use when you want to match text that is PRECEDED BY something, without
 including the predecessor in the match:
 
-'(?<<=\$)\d+'        match digits preceded by a dollar sign
-'(?<<=\bDr\.? )\w+'  match a name after a title
+  '(?<<=\$)\d+'        match digits preceded by a dollar sign
+  '(?<<=\bDr\.? )\w+'  match a name after a title
 ```
 
 NEGATIVE LOOKBEHIND (?\<!...)
@@ -195,8 +195,8 @@ NEGATIVE LOOKBEHIND (?\<!...)
 ```
 Use when you want to match text NOT preceded by something:
 
-'(?<<!\d)\d+'        match a digit run NOT preceded by another digit
-'(?<<![A-Z])[A-Z]'  match a capital letter not preceded by a capital
+  '(?<<!\d)\d+'        match a digit run NOT preceded by another digit
+  '(?<<![A-Z])[A-Z]'  match a capital letter not preceded by a capital
 ```
 
 ### Combining Assertions
@@ -205,7 +205,7 @@ Use when you want to match text NOT preceded by something:
 Assertions can be combined -- a position can be tested from multiple
 directions simultaneously:
 
-'(?<<=USD)(?<<!\$USD)\d+'   digits preceded by 'USD' but not by '$USD'
+  '(?<<=USD)(?<<!\$USD)\d+'   digits preceded by 'USD' but not by '$USD'
 
 Each assertion is tested independently at the current position, and all must
 pass for the engine to proceed.
@@ -216,7 +216,7 @@ pass for the engine to proceed.
 ```
 VitRegex supports lookbehinds whose content does not have a fixed length:
 
-'(?<<=\d+\.)\d+'     digits preceded by any number of digits and a dot
+  '(?<<=\d+\.)\d+'     digits preceded by any number of digits and a dot
 
 The engine computes minimum and maximum lengths of the lookbehind at compile
 time and tests each possible length at match time, the shortest first.
@@ -240,8 +240,8 @@ COMPARISON WITH \\K
 For the common case of "match something preceded by a fixed prefix, and
 exclude the prefix from the result", \K is often simpler than a lookbehind:
 
-Lookbehind: '(?<<=Price:\s*)\d+'    -- variable-length, more complex
-\K form:    'Price:\s*\K\d+'        -- often easier to read
+  Lookbehind: '(?<<=Price:\s*)\d+'    -- variable-length, more complex
+  \K form:    'Price:\s*\K\d+'        -- often easier to read
 
 The practical difference: lookbehind asserts a condition without consuming,
 while \K consumes the prefix but then resets the reported match start.
@@ -266,24 +266,24 @@ to improve readability.
 ### Example
 
 ```
-Without extended mode:
+  Without extended mode:
 
-'(?<<year>\d{{4})-(?<<month>\d{{2})-(?<<day>\d{{2})'
+    '(?<<year>\d{{4})-(?<<month>\d{{2})-(?<<day>\d{{2})'
 
-With extended mode (?x) using a StringTheory for multi-line clarity:
+  With extended mode (?x) using a StringTheory for multi-line clarity:
 
-st.setValue('(?x)               # enable extended mode' & crlf & |
-            '(?<<year>  \d{{4}) # four digit year'      & crlf & |
-            '-                  # separator'            & crlf & |
-            '(?<<month> \d{{2}) # two digit month'      & crlf & |
-            '-                  # separator'            & crlf & |
-            '(?<<day>   \d{{2}) # two digit day')
-regex.compileRegex(st)
+    st.setValue('(?x)               # enable extended mode' & crlf & |
+                '(?<<year>  \d{{4}) # four digit year'      & crlf & |
+                '-                  # separator'            & crlf & |
+                '(?<<month> \d{{2}) # two digit month'      & crlf & |
+                '-                  # separator'            & crlf & |
+                '(?<<day>   \d{{2}) # two digit day')
+    regex.compileRegex(st)
 
 NOTES: The (?x) flag must appear at the point in the pattern where you want
        extended mode to begin. It can be disabled later with (?-x) if needed.
 
-in this example crlf is just a variable or equate with '<13,10>'
+       in this example crlf is just a variable or equate with '<13,10>'
 ```
 
 ## 5.6 Case Insensitive Matching
@@ -306,8 +306,8 @@ of literal prefixes and required text, so that is done once for a call.
 ### Example
 
 ```
-pos = regex.findPos('Hello World', '(?i)hello world', 1)
-! pos = 1   (matches despite case difference)
+  pos = regex.findPos('Hello World', '(?i)hello world', 1)
+  ! pos = 1   (matches despite case difference)
 ```
 
 ### Partial Case Insensitivity
@@ -316,7 +316,7 @@ pos = regex.findPos('Hello World', '(?i)hello world', 1)
 (?i) affects only the tokens that follow it. You can mix case-sensitive and
 case-insensitive sections:
 
-'PREFIX-(?i)[a-z]+-(?-i)\d+'
+  'PREFIX-(?i)[a-z]+-(?-i)\d+'
 
 In the above, PREFIX- is matched case-sensitively, then one or more letters
 case-insensitively, then digits case-sensitively again.
@@ -337,9 +337,9 @@ not between the CR and LF).
 
 EXAMPLE
 
-st.setValue('Line one' & crlf & 'Line two' & crlf & 'Line three')
-count = regex.matchAllRegex(st, '(?m)^\w+')
-! matches: 'Line', 'Line', 'Line'  (first word of each line)
+  st.setValue('Line one' & crlf & 'Line two' & crlf & 'Line three')
+  count = regex.matchAllRegex(st, '(?m)^\w+')
+  ! matches: 'Line', 'Line', 'Line'  (first word of each line)
 ```
 
 DOTALL MODE (?s)
@@ -350,17 +350,17 @@ dot-all mode, the dot matches every character including CR and LF.
 
 EXAMPLE
 
-! Without (?s), .+ stops at the first newline
-regex.match(text, '.+', 1)
+  ! Without (?s), .+ stops at the first newline
+  regex.match(text, '.+', 1)
 
-! With (?s), .+ spans multiple lines
-regex.match(text, '(?s).+', 1)
+  ! With (?s), .+ spans multiple lines
+  regex.match(text, '(?s).+', 1)
 
 PRACTICAL USE
 
 Dotall is often combined with lazy matching to extract multi-line blocks:
 
-'(?s)<<div>.+?<</div>'    extract content of <div> tags including newlines
+  '(?s)<<div>.+?<</div>'    extract content of <div> tags including newlines
 ```
 
 ## 5.8 Reset Match Start (\\K)
@@ -375,13 +375,13 @@ succeed), but it is excluded from the match result returned to the caller.
 ```
 Without \K:
 
-Pattern 'Price: \d+'  on text 'The Price: 42'
-Matches 'Price: 42'  (the prefix is included in the result)
+  Pattern 'Price: \d+'  on text 'The Price: 42'
+  Matches 'Price: 42'  (the prefix is included in the result)
 
 With \K:
 
-Pattern 'Price: \K\d+'  on text 'The Price: 42'
-Matches '42'  (the prefix located the position but is not part of the result)
+  Pattern 'Price: \K\d+'  on text 'The Price: 42'
+  Matches '42'  (the prefix located the position but is not part of the result)
 
 The reported match start position (matchGroups[1].startPos and the return
 value of findPos()) reflects the \K reset position, not the original start
@@ -393,19 +393,19 @@ of the overall match.
 ```
 Replacing only the part after a fixed prefix:
 
-st.setValue('ID-12345 and ID-67890')
-regex.replace(st, 'ID-\K\d+', 'XXXXX', 1)
-! Result: 'ID-XXXXX and ID-XXXXX'
-! The 'ID-' prefix is preserved because \K means only the digits are replaced
+  st.setValue('ID-12345 and ID-67890')
+  regex.replace(st, 'ID-\K\d+', 'XXXXX', 1)
+  ! Result: 'ID-XXXXX and ID-XXXXX'
+  ! The 'ID-' prefix is preserved because \K means only the digits are replaced
 
 Extracting values after labels:
 
-stResult.setValue(regex.match(st, 'Price:\s*\K[\d.]+', 1))
-! Returns '42.50' from 'Price: 42.50'
+  stResult.setValue(regex.match(st, 'Price:\s*\K[\d.]+', 1))
+  ! Returns '42.50' from 'Price: 42.50'
 
 Case-insensitive prefix, case-sensitive extraction:
 
-stResult.setValue(regex.match(st, '(?i)prefix-(?-i)\Kdata', 1))
+  stResult.setValue(regex.match(st, '(?i)prefix-(?-i)\Kdata', 1))
 ```
 
 MULTIPLE \\K IN A PATTERN
@@ -414,7 +414,7 @@ MULTIPLE \\K IN A PATTERN
 If \K appears more than once in a pattern, the last one encountered along the
 successful match path sets the final reported start position:
 
-Pattern 'aa\Kbb\Kcc'  on 'aabbcc'  =>  reports 'cc' starting after second \K
+  Pattern 'aa\Kbb\Kcc'  on 'aabbcc'  =>  reports 'cc' starting after second \K
 
 This matches PCRE2 behaviour.
 ```
@@ -425,10 +425,10 @@ This matches PCRE2 behaviour.
 Groups that appear before \K still capture normally. Only the reported outer
 match start is affected, not the captures themselves:
 
-Pattern '(\w+)\s+\K(\w+)'  on 'hello world'
-getGroup(0) = 'world'    (reported match starts at \K position)
-getGroup(1) = 'hello'    (group 1 captured before \K, still available)
-getGroup(2) = 'world'    (group 2)
+  Pattern '(\w+)\s+\K(\w+)'  on 'hello world'
+  getGroup(0) = 'world'    (reported match starts at \K position)
+  getGroup(1) = 'hello'    (group 1 captured before \K, still available)
+  getGroup(2) = 'world'    (group 2)
 ```
 
 \\K vs LOOKBEHIND
@@ -437,14 +437,14 @@ getGroup(2) = 'world'    (group 2)
 \K and positive lookbehind (?<=...) both allow you to exclude a leading
 context from the match result. The key differences are:
 
-Feature              \K                  Lookbehind (?<=...)
--------              --                  -------------------
-Syntax               inline in pattern   separate assertion group
-Variable length      yes                 yes (VitRegex supports this)
-Prefix in output     excluded            excluded
-Groups before it     captured normally   groups inside it are captured
-Use in replace()     prefix preserved    prefix preserved
-Readability          often simpler       more explicit about intent
+  Feature              \K                  Lookbehind (?<=...)
+  -------              --                  -------------------
+  Syntax               inline in pattern   separate assertion group
+  Variable length      yes                 yes (VitRegex supports this)
+  Prefix in output     excluded            excluded
+  Groups before it     captured normally   groups inside it are captured
+  Use in replace()     prefix preserved    prefix preserved
+  Readability          often simpler       more explicit about intent
 
 For simple fixed-prefix cases, \K is typically more concise. For complex
 conditions that must hold behind the current position without being consumed,
@@ -463,19 +463,19 @@ so a failed attempt does not leave a stale value affecting the next one.
 ### Example Test Cases
 
 ```
-! Basic \K: reported start is after the prefix
-matchPos = regex.findPos(st, 'foo\Kbar', 1)  ! => 4 (not 1)
+  ! Basic \K: reported start is after the prefix
+  matchPos = regex.findPos(st, 'foo\Kbar', 1)  ! => 4 (not 1)
 
-! match() returns only the part after \K
-stResult.setValue(regex.match(st, 'a+\Kb+', 1))  ! 'aaabbb' => 'bbb'
+  ! match() returns only the part after \K
+  stResult.setValue(regex.match(st, 'a+\Kb+', 1))  ! 'aaabbb' => 'bbb'
 
-! replace() preserves prefix, replaces suffix
-st.setValue('ID-111 and ID-222 and ID-333')
-regex.replace(st, 'ID-\K\d+', 'XXX', 1)
-! Result: 'ID-XXX and ID-XXX and ID-XXX'
+  ! replace() preserves prefix, replaces suffix
+  st.setValue('ID-111 and ID-222 and ID-333')
+  regex.replace(st, 'ID-\K\d+', 'XXX', 1)
+  ! Result: 'ID-XXX and ID-XXX and ID-XXX'
 
-! matchAll with \K
-st.setValue('abc123 abc456 abc789')
-count = regex.matchAllRegex(st, 'abc\K\d+')
-! count = 3, results: '123', '456', '789'
+  ! matchAll with \K
+  st.setValue('abc123 abc456 abc789')
+  count = regex.matchAllRegex(st, 'abc\K\d+')
+  ! count = 3, results: '123', '456', '789'
 ```

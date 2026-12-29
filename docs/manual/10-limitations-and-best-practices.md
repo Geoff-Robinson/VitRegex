@@ -34,56 +34,56 @@ Forms that are not supported:
 ### Best Practices
 
 ```
-1. Compile once, match many times.
-   If you are testing the same pattern against many strings, compile with
-   compileRegex() once and use the no-pattern overloads of findPos() / match()
-   in the loop. The caching helps but explicit compilation is clearest.
+ 1. Compile once, match many times.
+    If you are testing the same pattern against many strings, compile with
+    compileRegex() once and use the no-pattern overloads of findPos() / match()
+    in the loop. The caching helps but explicit compilation is clearest.
 
-2. Use possessive quantifiers on clearly bounded spans.
-   Anywhere you write (\d+) or (\w+) and you know the group ends at a
-   definite boundary, write (\d++) or (\w++) to prevent backtracking.
+ 2. Use possessive quantifiers on clearly bounded spans.
+    Anywhere you write (\d+) or (\w+) and you know the group ends at a
+    definite boundary, write (\d++) or (\w++) to prevent backtracking.
 
-3. Prefer explicit character classes over .*.
-   [^,]+ is faster and safer than .*? when the content you want cannot
-   contain a comma. Similarly [^\r\n]+ is better than .+ for a single line.
+ 3. Prefer explicit character classes over .*.
+    [^,]+ is faster and safer than .*? when the content you want cannot
+    contain a comma. Similarly [^\r\n]+ is better than .+ for a single line.
 
-4. Anchor patterns where the match position is known.
-   If you know the match should start at the beginning of the string, use ^.
-   If you know it should cover the whole string, use both ^ and $.
+ 4. Anchor patterns where the match position is known.
+    If you know the match should start at the beginning of the string, use ^.
+    If you know it should cover the whole string, use both ^ and $.
 
-5. Test patterns with regex101.com before coding.
-   The PCRE2 flavour is the closest to VitRegex. Confirm the pattern and
-   inspect group captures before writing Clarion code.
+ 5. Test patterns with regex101.com before coding.
+    The PCRE2 flavour is the closest to VitRegex. Confirm the pattern and
+    inspect group captures before writing Clarion code.
 
-6. Use debugInfo() when a pattern behaves unexpectedly.
-   The dump of compiled tokens often immediately reveals a miscompiled
-   pattern or an unexpected quantifier.
+ 6. Use debugInfo() when a pattern behaves unexpectedly.
+    The dump of compiled tokens often immediately reveals a miscompiled
+    pattern or an unexpected quantifier.
 
-7. Watch for Clarion escaping pitfalls.
-   The most common mistake is forgetting to double { in quantifiers like
-   \d{4}. Write '\d{{4}' in Clarion. See Appendix H.
+ 7. Watch for Clarion escaping pitfalls.
+    The most common mistake is forgetting to double { in quantifiers like
+    \d{4}. Write '\d{{4}' in Clarion. See Appendix H.
 
-8. Guard against catastrophic backtracking from user input. ***
-   If your application allows users to enter regex patterns, consider
-   setting maxSearchTime, which limits the time of a search, lowering
-   maxMatchSteps and maxFlowSteps, and validating pattern syntax before using it on
-   large texts.
+ 8. Guard against catastrophic backtracking from user input. ***
+    If your application allows users to enter regex patterns, consider
+    setting maxSearchTime, which limits the time of a search, lowering
+    maxMatchSteps and maxFlowSteps, and validating pattern syntax before using it on
+    large texts.
 
-*** consider this dangerous - analogous to SQL injection!!
-    Be careful...
+    *** consider this dangerous - analogous to SQL injection!!
+        Be careful...
 
-Catastrophic regex patterns, often called "Evil Regexes" are
-regular expressions that cause exponential backtracking when
-matching fails, consuming excessive CPU, causing system
-slowdowns or application crashes.
+        Catastrophic regex patterns, often called "Evil Regexes" are
+        regular expressions that cause exponential backtracking when
+        matching fails, consuming excessive CPU, causing system
+        slowdowns or application crashes.
 
-Do a web search on "Regex Denial of Service (ReDoS)"
+        Do a web search on "Regex Denial of Service (ReDoS)"
 
-9. Use StringTheory overloads for large text.  Lots of VitRegex methods
-   have various overloads so use StringTheory where possible to read in
-   files using st.loadFile() rather than reading into a fixed string
-   variable using DOS or ASCII drivers, and then use that st object
-   directly with the relevant VitRegex method.
+ 9. Use StringTheory overloads for large text.  Lots of VitRegex methods
+    have various overloads so use StringTheory where possible to read in
+    files using st.loadFile() rather than reading into a fixed string
+    variable using DOS or ASCII drivers, and then use that st object
+    directly with the relevant VitRegex method.
 
 10. Use named groups in complex patterns.
     Named groups make patterns self-documenting and protect against breakage
@@ -105,9 +105,9 @@ Do a web search on "Regex Denial of Service (ReDoS)"
     intact, \K is cleaner than capturing the prefix and re-emitting it in
     the replacement template. Compare:
 
-With capture:  regex.replace(st, '(ID-)\d+', '$1XXXXX', 1)
-With \K:       regex.replace(st, 'ID-\K\d+', 'XXXXX', 1)
+      With capture:  regex.replace(st, '(ID-)\d+', '$1XXXXX', 1)
+      With \K:       regex.replace(st, 'ID-\K\d+', 'XXXXX', 1)
 
-Both achieve the same result; the \K form is shorter and avoids
-allocating a capture group for the prefix.
+    Both achieve the same result; the \K form is shorter and avoids
+    allocating a capture group for the prefix.
 ```

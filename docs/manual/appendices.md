@@ -61,10 +61,10 @@ Elements are ORed -- the class matches if ANY element matches.
 
 SPECIAL BEHAVIOUR INSIDE [ ]
 
-]    Must be first (after optional ^) to be literal: []abc] or [^]abc]
--    Must be first, last, or after a range end to be literal: [-abc] or [abc-]
-^    Only special as the very first character; literal elsewhere: [a^b]
-\    Always starts an escape sequence
+  ]    Must be first (after optional ^) to be literal: []abc] or [^]abc]
+  -    Must be first, last, or after a range end to be literal: [-abc] or [abc-]
+  ^    Only special as the very first character; literal elsewhere: [a^b]
+  \    Always starts an escape sequence
 
 BITMAP IMPLEMENTATION
 
@@ -96,10 +96,10 @@ QUANTIFIER PLACEMENT
   - A character class:             [abc]{3}   [a-z]*
   - A group:                       (\w+)+   (?:foo|bar)?
 
-A quantifier cannot follow another quantifier: a** a+* a{2}* and a{2}{3}
-are compile errors (*? and *+ are the lazy and possessive forms). Nor can
-it be put on a position (^ $ \b \B \A \z \Z \G \K) or on a lookahead or
-lookbehind, which match no characters.
+  A quantifier cannot follow another quantifier: a** a+* a{2}* and a{2}{3}
+  are compile errors (*? and *+ are the lazy and possessive forms). Nor can
+  it be put on a position (^ $ \b \B \A \z \Z \G \K) or on a lookahead or
+  lookbehind, which match no characters.
 ```
 
 ## C. Escape Sequence Reference
@@ -243,11 +243,11 @@ CLARION SYNTAX
 
 The < character is doubled in Clarion string literals:
 
-Standard notation    Clarion string literal
------------------    ----------------------
-(?<=USD)             '(?<<=USD)'
-(?<!USD)             '(?<<!USD)'
-(?<year>\d+)         '(?<<year>\d+)'
+  Standard notation    Clarion string literal
+  -----------------    ----------------------
+  (?<=USD)             '(?<<=USD)'
+  (?<!USD)             '(?<<!USD)'
+  (?<year>\d+)         '(?<<year>\d+)'
 
 NESTING
 
@@ -335,29 +335,29 @@ When \K is used in the pattern, $0 (the full match) contains only the text
 from the \K position onward. The prefix matched before \K is not part of the
 replacement scope and is automatically preserved in the output:
 
-Pattern:     'ID-\K\d+'    Replacement: 'XXXXX'
-Input:       'ID-12345'
-Output:      'ID-XXXXX'    ('ID-' preserved, digits replaced)
+  Pattern:     'ID-\K\d+'    Replacement: 'XXXXX'
+  Input:       'ID-12345'
+  Output:      'ID-XXXXX'    ('ID-' preserved, digits replaced)
 
 CLARION SYNTAX
 
 In Clarion string literals, { must be doubled:
 
-Standard replacement   Clarion string literal
---------------------   ----------------------
-${year}                '${{year}'
-$1/$2/$3               '$1/$2/$3'   (no doubling needed for / or digits)
-$$                     '$$'
+  Standard replacement   Clarion string literal
+  --------------------   ----------------------
+  ${year}                '${{year}'
+  $1/$2/$3               '$1/$2/$3'   (no doubling needed for / or digits)
+  $$                     '$$'
 
 EXAMPLES
 
-Input text: 'John Smith'
-Pattern:    '(\w+) (\w+)'
+  Input text: 'John Smith'
+  Pattern:    '(\w+) (\w+)'
 
-Replacement '$2, $1'    => 'Smith, John'
-Replacement '$0 ($1)'   => 'John Smith (John)'
-Replacement '[$&]'      => '[John Smith]'
-Replacement '$$10.00'   => '$10.00'  (literal dollar then '10.00')
+  Replacement '$2, $1'    => 'Smith, John'
+  Replacement '$0 ($1)'   => 'John Smith (John)'
+  Replacement '[$&]'      => '[John Smith]'
+  Replacement '$$10.00'   => '$10.00'  (literal dollar then '10.00')
 
 PRE-COMPILATION
 
@@ -539,8 +539,8 @@ regex in other languages.
 ```
 If you are replacing manual parsing code (loops with instring(), sub(), etc.):
 
-OLD:  Find the position of '://' then extract up to the next space
-NEW:  regex.match(url, 'https?://\S+', 1)
+  OLD:  Find the position of '://' then extract up to the next space
+  NEW:  regex.match(url, 'https?://\S+', 1)
 
 Common replacements:
   instring() + sub()        ->  findPos() + getGroup()
@@ -583,12 +583,12 @@ PCRE / PCRE2:
     fixed length).
   - \K and \R and \G are supported by VitRegex.
 
-- A counted group whose contents can match nothing: the engines do not agree
-  what the count means there. (b||a){2,3} on 'ab' matches 'ab' in VitRegex
-  and Perl, and 'a' in PCRE2. Write the group so that it always takes a
-  character, here (b|a){0,3}, and all of them agree.
+  - A counted group whose contents can match nothing: the engines do not agree
+    what the count means there. (b||a){2,3} on 'ab' matches 'ab' in VitRegex
+    and Perl, and 'a' in PCRE2. Write the group so that it always takes a
+    character, here (b|a){0,3}, and all of them agree.
 
-- Possessive quantifiers on \d, \w and the like are supported: \d++ works.
+  - Possessive quantifiers on \d, \w and the like are supported: \d++ works.
 
 JavaScript (ECMAScript):
   - $ also matches before a line end that ends the text: ^\d+$ accepts '123'
@@ -630,10 +630,10 @@ POSIX (grep, awk):
 ```
 When writing patterns as Clarion string literals, remember:
 
-- \  does NOT need doubling (unlike C, Java, etc. string literals)
-- {  MUST be doubled:  '\d{{4}'  for \d{4}
-- <  MUST be doubled:  '(?<<year>...)'  for (?<year>...)
-- '  MUST be doubled for apostrophes inside string literals
+  - \  does NOT need doubling (unlike C, Java, etc. string literals)
+  - {  MUST be doubled:  '\d{{4}'  for \d{4}
+  - <  MUST be doubled:  '(?<<year>...)'  for (?<year>...)
+  - '  MUST be doubled for apostrophes inside string literals
 
 This is the reverse of most languages where \ must be doubled. Clarion
 treats \ as a non-special character in string literals, which actually
